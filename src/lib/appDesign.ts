@@ -69,6 +69,13 @@ export function applyAppDesign(value: AppDesign) {
   try { localStorage.setItem(KEY, current); } catch { /* persistence may be unavailable */ }
   publish();
 }
+/** Меняет только сам идентификатор композиции (для облачной синхронизации без перезаписи пользовательских палитр и формы). */
+export function setAppDesignOnly(value: AppDesign) {
+  markSyncKey(prefDocKey("design"));
+  current = normalizeAppDesign(value);
+  try { localStorage.setItem(KEY, current); } catch { /* persistence may be unavailable */ }
+  publish();
+}
 /** Used by Device's explicit full appearance reset; does not restore a previous theme. */
 export function resetAppDesign() {
   markSyncKey(prefDocKey("design"));

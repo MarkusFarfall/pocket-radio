@@ -121,11 +121,35 @@ const toUser = (u: SbUser): AuthUser => ({
   provider: "supabase",
 });
 
+let refreshInFlight: Promise<SbSession> | null = null;
+let refreshTokenInFlight: string | null = null;
+
+function rememberSession(): boolean {
+  try {
+    return localStorage.getItem(SKEY) !== null || sessionStorage.getItem(SKEY) === null;
+  } catch {
+    return true;
+  }
+}
+
 async function refresh(s: SbSession): Promise<SbSession> {
-  const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: s.refresh_token } });
-  const next = normalizeSession(raw);
-  save(next, !!localStorage.getItem(SKEY));
-  return next;
+  if (refreshInFlight && refreshTokenInFlight === s.refresh_token) return refreshInFlight;
+  const p = (async () => {
+    const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: s.refresh_token } });
+    const next = normalizeSession(raw);
+    save(next, rememberSession());
+    return next;
+  })();
+  refreshInFlight = p;
+  refreshTokenInFlight = s.refresh_token;
+  try {
+    return await p;
+  } finally {
+    if (refreshInFlight === p) {
+      refreshInFlight = null;
+      refreshTokenInFlight = null;
+    }
+  }
 }
 
 /** Действующий access-token (при необходимости обновляется). Нужен для запросов к REST API. */
@@ -184,6 +208,8 @@ export const supabaseProvider: AuthProvider = {
 
   async signOut() {
     const s = load();
+    refreshInFlight = null;
+    refreshTokenInFlight = null;
     save(null);
     if (s) {
       try {
@@ -209,10 +235,11 @@ export const supabaseProvider: AuthProvider = {
   async changePassword(_userId, current, next) {
     const s = load();
     if (!s?.user.email) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
-    // проверяем текущий пароль повторным входом
-    await call("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password: current } });
-    const token = await getAccessToken();
-    await call("/auth/v1/user", { method: "PUT", token: token ?? undefined, body: { password: next } });
+    // проверяем текущий пароль повторным входом и сохраняем выданную свежую сессию
+    const verified = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password: current } });
+    const fresh = normalizeSession(verified);
+    save(fresh, rememberSession());
+    await call("/auth/v1/user", { method: "PUT", token: fresh.access_token, body: { password: next } });
   },
 
   async requestPasswordReset(email) {
@@ -222,10 +249,13 @@ export const supabaseProvider: AuthProvider = {
   async deleteAccount(_userId, password) {
     const s = load();
     if (!s?.user.email) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
-    await call("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password } });
-    const token = await getAccessToken();
+    const verified = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password } });
+    const fresh = normalizeSession(verified);
+    save(fresh, rememberSession());
     // функция delete_my_account() создаётся в supabase/schema.sql
-    await call("/rest/v1/rpc/delete_my_account", { method: "POST", token: token ?? undefined, body: {} });
+    await call("/rest/v1/rpc/delete_my_account", { method: "POST", token: fresh.access_token, body: {} });
+    refreshInFlight = null;
+    refreshTokenInFlight = null;
     save(null);
   },
 

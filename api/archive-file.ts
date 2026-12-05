@@ -62,8 +62,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const path = file.split("/").map((part) => encodeURIComponent(part)).join("/");
   const upstreamUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${path}`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60_000);
-  const abortOnClose = () => controller.abort();
+  let timedOut = false;
+  let clientClosed = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60_000);
+  const abortOnClose = () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      controller.abort();
+    }
+  };
   res.once("close", abortOnClose);
 
   try {
@@ -134,15 +144,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         controller.abort();
         return res.end();
       }
-      if (!res.write(Buffer.from(value))) await new Promise<void>((resolve) => res.once("drain", resolve));
+      if (!res.write(Buffer.from(value))) {
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            res.off("drain", done);
+            res.off("close", done);
+            resolve();
+          };
+          res.once("drain", done);
+          res.once("close", done);
+        });
+        if (clientClosed || res.writableEnded || res.destroyed) return;
+      }
     }
     return res.end();
   } catch (error) {
-    if (controller.signal.aborted || (error instanceof Error && error.name === "TimeoutError")) {
+    if (clientClosed || res.writableEnded || res.destroyed) return;
+    if (res.headersSent) return res.end();
+    if (timedOut || controller.signal.aborted || (error instanceof Error && error.name === "TimeoutError")) {
       return res.status(504).json({ error: "Internet Archive превысил время ожидания" });
     }
-    if (!res.headersSent) return res.status(502).json({ error: "Не удалось прочитать файл Internet Archive" });
-    return res.end();
+    return res.status(502).json({ error: "Не удалось прочитать файл Internet Archive" });
   } finally {
     clearTimeout(timeout);
     res.off("close", abortOnClose);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type UIEvent } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode, type Ref, type UIEventHandler } from "react";
 import { ChevronLeft, ChevronRight, Keyboard, PanelRight, Plus, Wifi, WifiOff } from "lucide-react";
 import type { Station } from "../lib/types";
 import type { Tab } from "../views/shared";
@@ -28,6 +28,8 @@ interface Props {
   openPlayer: () => void;
   onEdit: (s: Station) => void;
   onQr: (s: Station) => void;
+  mainRef?: Ref<HTMLElement>;
+  onScroll?: UIEventHandler<HTMLElement>;
   style?: CSSProperties;
   children: ReactNode;
 }
@@ -84,22 +86,11 @@ function Library({ stations, onPlay }: { stations: Station[]; onPlay: (s: Statio
  * Компоновка «Студия» для компьютера: слева — разделы и библиотека, в центре — страница,
  * справа — «Сейчас играет», внизу — док-плеер.
  */
-export function Studio({ tab, onTab, back, forward, canBack, canForward, stations, online, onPlay, onAdd, openHelp, openAccount, openPlayer, onEdit, onQr, style, children }: Props) {
+export function Studio({ tab, onTab, back, forward, canBack, canForward, stations, online, onPlay, onAdd, openHelp, openAccount, openPlayer, onEdit, onQr, mainRef, onScroll, style, children }: Props) {
   const dp = useDesktopPrefs();
   const wide = useMedia("(min-width: 1280px)");
   const p = usePlayer();
-  const scroller = useRef<HTMLElement>(null);
-  const scrollPositions = useRef(new Map<Tab, number>());
   const showPanel = dp.panel && wide && !!p.station;
-
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = scrollPositions.current.get(tab) ?? 0;
-  }, [tab]);
-
-  const rememberScroll = (event: UIEvent<HTMLElement>) => {
-    scrollPositions.current.set(tab, event.currentTarget.scrollTop);
-  };
 
   const round = "h-9 w-9 rounded-full text-ink transition enabled:hover:bg-surface-2 disabled:opacity-30";
 
@@ -173,7 +164,7 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
               )}
             </div>
           </header>
-          <main ref={scroller} onScroll={rememberScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
+          <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
             <div className="mx-auto max-w-[1360px] pt-1">{children}</div>
           </main>
         </div>

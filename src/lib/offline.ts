@@ -52,48 +52,50 @@ export async function reconcileOfflineCache(): Promise<void> {
     // Не стираем данные при временной ошибке доступа к хранилищу.
     return;
   }
-  if (scope !== activeDbName() || !rows.length) return;
+  if (scope !== activeDbName()) return;
 
-  const legacyUrls = new Map<string, string>();
-  try {
-    const [stations, playlists] = await Promise.all([
-      db.stations.bulkGet(rows.map((row) => row.stationId)),
-      db.settings.where(":id").startsWith("pl:").toArray(),
-    ]);
-    if (scope !== activeDbName()) return;
-    stations.forEach((station, i) => {
-      if (station?.url) legacyUrls.set(rows[i].stationId, station.url);
-    });
-    for (const row of playlists) {
-      const playlist = row.value as { items?: { id?: string; url?: string }[] };
-      for (const item of playlist.items ?? []) {
-        if (item?.id && item.url) legacyUrls.set(`pli:${item.id}`, item.url);
-      }
-    }
-  } catch {
-    // Новые ключи всё равно можно проверить без таблицы источников.
-  }
-
-  for (const row of rows) {
-    if (scope !== activeDbName()) return;
-    if (writes.has(writeKey(scope, row.stationId))) continue;
+  if (rows.length) {
+    const legacyUrls = new Map<string, string>();
     try {
-      const key = audioCacheKeyFor(scope, row.stationId);
-      if (await cache.match(key)) continue;
-      const legacyUrl = legacyUrls.get(row.stationId);
-      const legacy = legacyUrl ? await cache.match(legacyUrl) : undefined;
-      if (legacy) {
-        // Если миграция не удалась из-за квоты, старая запись остаётся воспроизводимой.
-        try {
-          await cache.put(key, legacy.clone());
-        } catch {
-          /* используем legacy-ключ до следующей сверки */
+      const [stations, playlists] = await Promise.all([
+        db.stations.bulkGet(rows.map((row) => row.stationId)),
+        db.settings.where(":id").startsWith("pl:").toArray(),
+      ]);
+      if (scope !== activeDbName()) return;
+      stations.forEach((station, i) => {
+        if (station?.url) legacyUrls.set(rows[i].stationId, station.url);
+      });
+      for (const row of playlists) {
+        const playlist = row.value as { items?: { id?: string; url?: string }[] };
+        for (const item of playlist.items ?? []) {
+          if (item?.id && item.url) legacyUrls.set(`pli:${item.id}`, item.url);
         }
-        continue;
       }
-      await db.offline.delete(row.stationId);
     } catch {
-      // Сбой отдельного cache.match — неизвестность, а не доказательство потери файла.
+      // Новые ключи всё равно можно проверить без таблицы источников.
+    }
+
+    for (const row of rows) {
+      if (scope !== activeDbName()) return;
+      if (writes.has(writeKey(scope, row.stationId))) continue;
+      try {
+        const key = audioCacheKeyFor(scope, row.stationId);
+        if (await cache.match(key)) continue;
+        const legacyUrl = legacyUrls.get(row.stationId);
+        const legacy = legacyUrl ? await cache.match(legacyUrl) : undefined;
+        if (legacy) {
+          // Если миграция не удалась из-за квоты, старая запись остаётся воспроизводимой.
+          try {
+            await cache.put(key, legacy.clone());
+          } catch {
+            /* используем legacy-ключ до следующей сверки */
+          }
+          continue;
+        }
+        await db.offline.delete(row.stationId);
+      } catch {
+        // Сбой отдельного cache.match — неизвестность, а не доказательство потери файла.
+      }
     }
   }
 
@@ -178,10 +180,16 @@ export async function putOfflineBlob(stationId: string, url: string, body: BodyI
   const scope = activeDbName();
   return writing(scope, stationId, async () => {
     const cache = await caches.open(CACHE);
+    const cacheKey = audioCacheKeyFor(scope, stationId);
     assertScope(scope);
-    await cache.put(audioCacheKeyFor(scope, stationId), new Response(body, { headers: { "Content-Type": type, "Content-Length": String(size) } }));
-    assertScope(scope);
-    await db.offline.put({ stationId, size, ts: Date.now() });
+    try {
+      await cache.put(cacheKey, new Response(body, { headers: { "Content-Type": type, "Content-Length": String(size) } }));
+      assertScope(scope);
+      await db.offline.put({ stationId, size, ts: Date.now() });
+    } catch (e) {
+      await cache.delete(cacheKey).catch(() => undefined);
+      throw e;
+    }
     void url;
   });
 }
@@ -209,45 +217,50 @@ async function saveVod(station: Station, onProgress: (loaded: number, total: num
   }
   let size = 0;
   const cache = await caches.open(CACHE);
-  if (res.body) {
-    // tee(): одна ветка сразу пишется в Cache API, вторая только считает прогресс.
-    // Большой альбом больше не собирается целиком в оперативной памяти.
-    const [cacheBody, progressBody] = res.body.tee();
-    let saveError: unknown;
-    // Поглощаем ошибку здесь: при отмене чтения иначе может остаться unhandled rejection.
-    const saving = cache
-      .put(audioCacheKeyFor(scope, station.id), new Response(cacheBody, { headers: { "Content-Type": type, ...(total ? { "Content-Length": String(total) } : {}) } }))
-      .catch((e) => {
-        saveError = e;
-      });
-    const reader = progressBody.getReader();
-    try {
-      for (;;) {
-        if (saveError) throw saveError;
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        onProgress(size, total);
+  const cacheKey = audioCacheKeyFor(scope, station.id);
+  try {
+    if (res.body) {
+      // tee(): одна ветка сразу пишется в Cache API, вторая только считает прогресс.
+      // Большой альбом больше не собирается целиком в оперативной памяти.
+      const [cacheBody, progressBody] = res.body.tee();
+      let saveError: unknown;
+      // Поглощаем ошибку здесь: при отмене чтения иначе может остаться unhandled rejection.
+      const saving = cache
+        .put(cacheKey, new Response(cacheBody, { headers: { "Content-Type": type, ...(total ? { "Content-Length": String(total) } : {}) } }))
+        .catch((e) => {
+          saveError = e;
+        });
+      const reader = progressBody.getReader();
+      try {
+        for (;;) {
+          if (saveError) throw saveError;
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          onProgress(size, total);
+        }
+      } catch (e) {
+        await reader.cancel().catch(() => undefined);
+        await saving;
+        throw e;
       }
-    } catch (e) {
-      await reader.cancel().catch(() => undefined);
       await saving;
-      throw e;
+      if (saveError) throw saveError;
+    } else {
+      const blob = await res.blob();
+      size = blob.size;
+      await cache.put(cacheKey, new Response(blob, { headers: { "Content-Type": type, "Content-Length": String(size) } }));
     }
-    await saving;
-    if (saveError) throw saveError;
-  } else {
-    const blob = await res.blob();
-    size = blob.size;
-    await cache.put(audioCacheKeyFor(scope, station.id), new Response(blob, { headers: { "Content-Type": type, "Content-Length": String(size) } }));
+    if (!size) {
+      throw new Error("Сервер вернул пустой аудиофайл");
+    }
+    assertScope(scope);
+    await db.offline.put({ stationId: station.id, size, ts: Date.now() });
+    return size;
+  } catch (e) {
+    await cache.delete(cacheKey).catch(() => undefined);
+    throw e;
   }
-  if (!size) {
-    await cache.delete(audioCacheKeyFor(scope, station.id));
-    throw new Error("Сервер вернул пустой аудиофайл");
-  }
-  assertScope(scope);
-  await db.offline.put({ stationId: station.id, size, ts: Date.now() });
-  return size;
 }
 
 export async function removeVod(station: Pick<Station, "id" | "url">) {

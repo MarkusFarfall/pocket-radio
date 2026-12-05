@@ -5,7 +5,7 @@ import { provider } from "./auth";
 import { CloudError, probeDocs, restJson, type CloudReadiness } from "./cloud";
 import { applyDocs, buildAllDocs, buildDoc, metaForDoc, type SyncDoc } from "./syncDocs";
 import { docKind, hashDoc } from "./syncKeys";
-import { markSyncAll, onSyncSignal } from "./syncBus";
+import { consumePendingSyncKeys, markSyncAll, onSyncSignal } from "./syncBus";
 
 /**
  * Полная синхронизация аккаунта.
@@ -42,10 +42,16 @@ export interface SyncState {
 
 const AUTO_KEY = "pr.sync.auto";
 const PULL_KEY = "pr.sync.pull";
+const CURSOR_KEY = "pr.sync.cursor";
 const AT_KEY = "pr.sync.at";
 const LEGACY_KEY = "pr.sync.legacy";
 const PAGE = 500;
 const PUSH_BYTES = 320_000;
+
+interface PullCursor {
+  stamp: string;
+  key: string;
+}
 
 const initialPref = (key: string) => {
   try {
@@ -110,17 +116,26 @@ export function setAutoSync(value: boolean) {
   if (value) void queueCycle("manual");
 }
 
-const readPull = (userId: string) => {
+const readCursor = (userId: string): PullCursor | null => {
   try {
-    return localStorage.getItem(`${PULL_KEY}:${userId}`);
+    const raw = localStorage.getItem(`${CURSOR_KEY}:${userId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PullCursor>;
+      if (typeof parsed?.stamp === "string" && parsed.stamp) {
+        return { stamp: parsed.stamp, key: typeof parsed.key === "string" ? parsed.key : "" };
+      }
+    }
+    const legacy = localStorage.getItem(`${PULL_KEY}:${userId}`);
+    return legacy ? { stamp: legacy, key: "" } : null;
   } catch {
     return null;
   }
 };
 
-const savePull = (userId: string, value: string) => {
+const saveCursor = (userId: string, cursor: PullCursor) => {
   try {
-    localStorage.setItem(`${PULL_KEY}:${userId}`, value);
+    localStorage.setItem(`${CURSOR_KEY}:${userId}`, JSON.stringify(cursor));
+    localStorage.setItem(`${PULL_KEY}:${userId}`, cursor.stamp);
   } catch {
     /* необязательный чекпоинт */
   }
@@ -166,7 +181,7 @@ interface Engine {
   dbName: string;
   stopped: boolean;
   pending: Set<string>;
-  lastPull: string | null;
+  cursor: PullCursor | null;
   lastPullCheck: number;
   lastFull: number;
   timers: number[];
@@ -186,12 +201,13 @@ export function startSync(userId: string, force = false): () => void {
   if (!force && !syncAvailable()) return () => undefined;
   if (engine && engine.userId === userId && !engine.stopped) return () => stopSync();
   stopSync();
+  const buffered = consumePendingSyncKeys();
   const created: Engine = {
     userId,
     dbName: activeDbName(),
     stopped: false,
-    pending: new Set(),
-    lastPull: readPull(userId),
+    pending: new Set(buffered),
+    cursor: readCursor(userId),
     lastPullCheck: 0,
     lastFull: 0,
     timers: [],
@@ -208,7 +224,7 @@ export function startSync(userId: string, force = false): () => void {
     lastSyncAt: readAt(userId),
     pushed: 0,
     pulled: 0,
-    pending: 0,
+    pending: created.pending.size,
   });
 
   created.unsubscribe = onSyncSignal((keys) => {
@@ -379,22 +395,34 @@ async function migrateLegacy(current: Engine) {
 
 /* ----------------------------------- pull ----------------------------------- */
 
+const pgQuote = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
 async function pullDocs(current: Engine, initial: boolean): Promise<number> {
   current.lastPullCheck = Date.now();
-  const initialPull = initial && !current.lastPull;
+  const initialPull = initial && !current.cursor;
   let applied = 0;
   let offset = 0;
   let pages = 0;
-  let maxStamp = current.lastPull;
+  let cursor = current.cursor ? { ...current.cursor } : null;
 
   while (!current.stopped && pages < 40) {
     pages++;
-    const filter = current.lastPull ? `&updated_at=gte.${encodeURIComponent(current.lastPull)}` : "";
-    const path = `/sync_docs?select=key,data,deleted,updated_at&order=updated_at.asc,key.asc&limit=${PAGE}&offset=${offset}${filter}`;
+    let filter = "";
+    let pageOffset = offset;
+    if (cursor?.stamp) {
+      if (cursor.key) {
+        const orExpr = `(updated_at.gt.${pgQuote(cursor.stamp)},and(updated_at.eq.${pgQuote(cursor.stamp)},key.gt.${pgQuote(cursor.key)}))`;
+        filter = `&or=${encodeURIComponent(orExpr)}`;
+        pageOffset = 0;
+      } else {
+        filter = `&updated_at=gte.${encodeURIComponent(cursor.stamp)}`;
+      }
+    }
+    const path = `/sync_docs?select=key,data,deleted,updated_at&order=updated_at.asc,key.asc&limit=${PAGE}&offset=${pageOffset}${filter}`;
     const rows = await restJson<SyncDoc[]>(path);
     if (!Array.isArray(rows) || !rows.length) break;
 
-    const prepared = await selectDocsToApply(rows, initialPull);
+    const prepared = await selectDocsToApply(rows, initialPull, current.pending);
     if (prepared.docs.length) {
       const outcome = await applyDocs(prepared.docs);
       applied += outcome.keys.length;
@@ -405,16 +433,20 @@ async function pullDocs(current: Engine, initial: boolean): Promise<number> {
     if (prepared.skipped.length) await rememberRemote(prepared.skipped, prepared.at);
 
     const last = rows[rows.length - 1];
-    if (last?.updated_at && (!maxStamp || last.updated_at > maxStamp)) maxStamp = last.updated_at;
-    offset += rows.length;
+    if (last?.updated_at) {
+      const nextKey = last.key ?? "";
+      const unchanged = cursor !== null && cursor.stamp === last.updated_at && cursor.key === nextKey;
+      cursor = { stamp: last.updated_at, key: nextKey };
+      current.cursor = cursor;
+      saveCursor(current.userId, cursor);
+      if (unchanged) break;
+    } else {
+      offset += rows.length;
+    }
     if (rows.length < PAGE) break;
     await sleep(0);
   }
 
-  if (maxStamp && maxStamp !== current.lastPull) {
-    current.lastPull = maxStamp;
-    savePull(current.userId, maxStamp);
-  }
   return applied;
 }
 
@@ -424,28 +456,63 @@ interface PreparedDocs {
   at: number;
 }
 
+interface LocalSnapshotEntry {
+  hash: string;
+  deleted: boolean;
+  updatedAt: number;
+}
+
+function recordUpdatedAt(data: unknown): number {
+  return data && typeof data === "object" && typeof (data as { updatedAt?: unknown }).updatedAt === "number"
+    ? (data as { updatedAt: number }).updatedAt
+    : 0;
+}
+
 /**
  * Оставляет только те документы, которые действительно нужно применить.
- * Локально изменённый документ (его отпечаток не совпадает с журналом) не затирается
- * облаком — он уйдёт наверх следующим шагом.
+ * Локально изменённый документ (его отпечаток не совпадает с журналом или он в очереди pending)
+ * не затирается облаком — он уйдёт наверх следующим шагом.
  */
-async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean): Promise<PreparedDocs> {
+async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKeys: ReadonlySet<string>): Promise<PreparedDocs> {
   const keys = rows.map((row) => row.key);
   const metas = await db.syncMeta.bulkGet(keys);
   const docs: SyncDoc[] = [];
   const skipped: SyncDoc[] = [];
-  let local: Map<string, { hash: string }> | null = null;
+  let local: Map<string, LocalSnapshotEntry> | null = null;
   let at = 0;
+
+  const ensureLocal = async () => {
+    if (!local) {
+      const all = await buildAllDocs();
+      local = new Map(
+        [...all.values()].map((item) => [
+          item.key,
+          {
+            hash: item.deleted ? "" : hashDoc(item.data),
+            deleted: !!item.deleted,
+            updatedAt: recordUpdatedAt(item.data),
+          },
+        ])
+      );
+    }
+    return local;
+  };
 
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    if (!docKind(row.key)) continue;
+    const kind = docKind(row.key);
+    if (!kind) continue;
     const meta = metas[index];
     const remoteHash = row.deleted ? "" : hashDoc(row.data);
     const stamp = row.updated_at ? Date.parse(row.updated_at) : 0;
     if (Number.isFinite(stamp)) at = Math.max(at, stamp);
 
     if (meta && meta.hash === remoteHash && (meta.deleted === 1) === !!row.deleted) {
+      skipped.push(row);
+      continue;
+    }
+    // Явное неотправленное локальное изменение этого ключа важнее входящей копии.
+    if (dirtyKeys.has(row.key)) {
       skipped.push(row);
       continue;
     }
@@ -457,12 +524,35 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean): Promise
         continue;
       }
     }
-    if (!meta || meta.deleted === 1) {
+    if (meta && meta.deleted === 1) {
+      // Если запись была удалена ранее, но уже пересоздана локально — не стираем её старым облаком.
+      const map = await ensureLocal();
+      const current = map.get(row.key);
+      if (current && !current.deleted) {
+        skipped.push(row);
+        continue;
+      }
+      if (row.deleted) {
+        skipped.push(row);
+        continue;
+      }
+      docs.push(row);
+      continue;
+    }
+    if (!meta) {
       // Первое подключение устройства: облако применяется как есть, но не удаляет
-      // локальные записи, которых в облаке ещё нет.
+      // несуществующие записи и не затирает более свежие локальные станции/плейлисты.
       if (row.deleted) {
         const existing = await buildDoc(row.key);
         if (!existing) {
+          skipped.push(row);
+          continue;
+        }
+      } else if (kind === "station" || kind === "playlist") {
+        const map = await ensureLocal();
+        const current = map.get(row.key);
+        const remoteUpdatedAt = recordUpdatedAt(row.data);
+        if (current && !current.deleted && current.updatedAt > 0 && remoteUpdatedAt > 0 && current.updatedAt > remoteUpdatedAt) {
           skipped.push(row);
           continue;
         }
@@ -470,13 +560,10 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean): Promise
       docs.push(row);
       continue;
     }
-    if (!local) {
-      const all = await buildAllDocs();
-      local = new Map([...all.values()].map((item) => [item.key, { hash: item.deleted ? "" : hashDoc(item.data) }]));
-    }
-    const current = local.get(row.key);
-    if (current && current.hash !== meta.hash) {
-      // Есть неотправленное локальное изменение — оно важнее облачной копии.
+    const map = await ensureLocal();
+    const current = map.get(row.key);
+    if ((!current && !row.deleted) || (current && current.hash !== meta.hash)) {
+      // Есть неотправленное локальное удаление или изменение — оно важнее облачной копии.
       skipped.push(row);
       continue;
     }

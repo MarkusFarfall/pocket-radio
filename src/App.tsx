@@ -96,7 +96,7 @@ export default function App() {
   useLayoutEffect(() => {
     const main = mainRef.current;
     if (main) main.scrollTop = tabScrollPositions.current.get(tab) ?? 0;
-  }, [tab, design]);
+  }, [tab, design, studio]);
 
   const rememberMainScroll = useCallback((event: UIEvent<HTMLElement>) => {
     tabScrollPositions.current.set(tab, event.currentTarget.scrollTop);
@@ -370,6 +370,8 @@ export default function App() {
           openPlayer={() => setPlayerOpen(true)}
           onEdit={openEdit}
           onQr={setQrStation}
+          mainRef={mainRef}
+          onScroll={rememberMainScroll}
           style={glow}
         >
           {pageMount}

@@ -4,8 +4,9 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v4";
+const VERSION = "v5";
 const SHELL = "radio-shell-" + VERSION;
+const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
 const IMG_CACHE = "radio-img-v1";
 const IMG_LIMIT = 220;
@@ -27,7 +28,18 @@ async function imageStrategy(req) {
     .catch(() => hit || Response.error());
   return hit || net;
 }
-const PRECACHE = ["./", "manifest.webmanifest", "icon-512.jpg"];
+const PRECACHE = ["./", "manifest.webmanifest", "icon-512.jpg", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+
+async function trimShellCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= SHELL_LIMIT) return;
+  const removable = keys.filter((k) => {
+    const p = new URL(k.url).pathname;
+    return p.startsWith("/assets/");
+  });
+  const drop = removable.slice(0, Math.max(0, keys.length - SHELL_LIMIT));
+  if (drop.length) await Promise.all(drop.map((k) => cache.delete(k)));
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -56,19 +68,26 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  // This heartbeat must always reach the network; a cached copy would misreport offline as online.
-  if (url.pathname === "/connectivity.txt") return;
+  // Heartbeat and API endpoints must always hit the network directly and never pollute the app shell cache.
+  if (url.pathname === "/connectivity.txt" || url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
   if (req.destination === "audio" || req.destination === "video" || req.headers.has("range")) return;
 
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put("./", copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL).then((c) => c.put("./", copy));
+          }
           return res;
         })
-        .catch(() => caches.match("./").then((r) => r || caches.match(req)))
+        .catch(() =>
+          caches
+            .match("./")
+            .then((r) => r || caches.match(req))
+            .then((r) => r || Response.error())
+        )
     );
     return;
   }
@@ -77,11 +96,14 @@ self.addEventListener("fetch", (event) => {
     caches.open(SHELL).then((cache) =>
       cache.match(req).then((hit) => {
         const net = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone());
+          .then(async (res) => {
+            if (res && res.ok) {
+              await cache.put(req, res.clone());
+              await trimShellCache(cache);
+            }
             return res;
           })
-          .catch(() => hit);
+          .catch(() => hit || Response.error());
         return hit || net;
       })
     )

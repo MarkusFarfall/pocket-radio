@@ -4,6 +4,8 @@ import { player } from "../player";
 import { provider } from "./index";
 import type { AuthProvider, AuthUser, ResetInput } from "./types";
 import { clearAudioScope } from "../offline";
+import { clearPendingSyncKeys } from "../syncBus";
+import { activateProfilePrefs } from "../syncPrefs";
 
 type Phase = "booting" | "auth" | "ready";
 
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const asGuestOrAuth = () => {
       if (localStorage.getItem(GUEST_KEY) === "1") {
         switchDb(null);
+        activateProfilePrefs("guest");
         setGuest(true);
         setPhase("ready");
       } else setPhase("auth");
@@ -80,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!alive) return;
         if (u) {
           switchDb(u.id);
+          activateProfilePrefs(u.id);
           setUser(u);
           setPhase("ready");
         } else asGuestOrAuth();
@@ -99,8 +103,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const enter = useCallback((u: AuthUser) => {
+  const enter = useCallback((u: AuthUser, inheritGuestPrefs = false) => {
+    clearPendingSyncKeys();
     switchDb(u.id);
+    activateProfilePrefs(u.id, { inheritCurrent: inheritGuestPrefs });
     localStorage.removeItem(GUEST_KEY);
     setGuest(false);
     setUser(u);
@@ -119,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (o: SignUpOpts) => {
       const r = await provider.signUp({ login: o.login, password: o.password, displayName: o.displayName, remember: o.remember });
       if (!r.user) return { needsConfirm: true };
-      enter(r.user);
+      enter(r.user, o.importGuest);
       if (o.importGuest) {
         try {
           await copyGuestIntoCurrent();
@@ -156,6 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await quiesce();
     await provider.signOut();
+    clearPendingSyncKeys();
+    switchDb(null);
+    activateProfilePrefs("guest");
     localStorage.removeItem(GUEST_KEY);
     setPhase("auth");
     setUser(null);
@@ -172,6 +181,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await provider.deleteAccount(u.id, password);
       await clearAudioScope(userDbName(u.id));
+      clearPendingSyncKeys();
+      activateProfilePrefs("guest", { removeScope: u.id });
       localStorage.removeItem(GUEST_KEY);
       setPhase("auth");
       setUser(null);
@@ -183,8 +194,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const continueAsGuest = useCallback(() => {
+    clearPendingSyncKeys();
     localStorage.setItem(GUEST_KEY, "1");
     switchDb(null);
+    activateProfilePrefs("guest");
     setUser(null);
     setGuest(true);
     setPhase("ready");

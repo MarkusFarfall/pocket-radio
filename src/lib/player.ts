@@ -88,6 +88,7 @@ export interface TimeState {
 interface Track {
   syncId: string;
   stationId: string;
+  stationSyncId: string;
   stationName: string;
   stationLogo?: string;
   genre: string;
@@ -133,6 +134,7 @@ class Engine {
   private chain: Promise<unknown> = Promise.resolve();
   private blobUrl: string | null = null;
   private loadAbort: AbortController | null = null;
+  private seekAbort: AbortController | null = null;
   private metaTimer: number | null = null;
   private sleepTimer: number | null = null;
   private lastResumeSave = 0;
@@ -751,6 +753,18 @@ class Engine {
     if (!this.state.isLive) {
       this.audio.defaultPlaybackRate = r;
       this.audio.playbackRate = r;
+      const dur = isFinite(this.audio.duration) ? this.audio.duration : 0;
+      if ("mediaSession" in navigator && dur > 0) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: dur,
+            position: Math.min(this.audio.currentTime, dur),
+            playbackRate: r > 0 ? r : 1,
+          });
+        } catch {
+          /* ignore */
+        }
+      }
     }
   }
 
@@ -916,6 +930,8 @@ class Engine {
   private teardownSource() {
     this.loadAbort?.abort();
     this.loadAbort = null;
+    this.seekAbort?.abort();
+    this.seekAbort = null;
     if (this.metaTimer) clearInterval(this.metaTimer);
     this.metaTimer = null;
     if (this.hls) {
@@ -952,7 +968,10 @@ class Engine {
 
     if (st.kind === "vod") {
       const blob = await cachedBlobUrl(st);
-      if (my !== this.token) return;
+      if (my !== this.token) {
+        if (blob) URL.revokeObjectURL(blob);
+        return;
+      }
       if (blob) {
         this.blobUrl = blob;
         url = blob;
@@ -1041,7 +1060,16 @@ class Engine {
     }
     if (st.kind === "vod" && resumePosition && resumePosition > 3) {
       const pos = resumePosition;
-      a.addEventListener("loadedmetadata", () => (a.currentTime = Math.min(pos, (a.duration || pos) - 1)), { once: true });
+      const seekCtrl = new AbortController();
+      this.seekAbort = seekCtrl;
+      a.addEventListener(
+        "loadedmetadata",
+        () => {
+          if (my !== this.token) return;
+          a.currentTime = Math.min(pos, Math.max(0, (a.duration || pos) - 1));
+        },
+        { once: true, signal: seekCtrl.signal }
+      );
     }
   }
 
@@ -1065,6 +1093,7 @@ class Engine {
       this.track = {
         syncId: uid(),
         stationId: st.id,
+        stationSyncId: st.syncId ?? st.id,
         stationName: st.name,
         stationLogo: st.logo,
         genre: st.genre,
@@ -1245,8 +1274,9 @@ class Engine {
     }
     const st = this.state.station;
     if (st) {
-      void db.stations.update(st.id, { resumePos: 0, resumeUpdatedAt: Date.now() });
-      if (!st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
+      void db.stations.update(st.id, { resumePos: 0, resumeUpdatedAt: Date.now() }).then((updated) => {
+        if (updated && !st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
+      });
       this.progressSink?.(st, 0);
     }
     this.set({ status: "paused" });
@@ -1262,12 +1292,14 @@ class Engine {
     const st = this.state.station;
     if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 5000 && a.currentTime > 1) {
       this.lastResumeSave = Date.now();
-      void db.stations.update(st.id, { resumePos: Math.floor(a.currentTime), resumeUpdatedAt: Date.now() });
-      if (!st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
+      void db.stations.update(st.id, { resumePos: Math.floor(a.currentTime), resumeUpdatedAt: Date.now() }).then((updated) => {
+        if (updated && !st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
+      });
       this.progressSink?.(st, a.currentTime);
       if ("mediaSession" in navigator && dur) {
         try {
-          navigator.mediaSession.setPositionState({ duration: dur, position: Math.min(a.currentTime, dur), playbackRate: 1 });
+          const rate = a.playbackRate > 0 ? a.playbackRate : this.state.rate > 0 ? this.state.rate : 1;
+          navigator.mediaSession.setPositionState({ duration: dur, position: Math.min(a.currentTime, dur), playbackRate: rate });
         } catch {
           /* ignore */
         }
@@ -1335,12 +1367,14 @@ class Engine {
         if (t.id === undefined) t.id = await db.sessions.add(rec);
         else await db.sessions.update(t.id, { endedAt: rec.endedAt, seconds: rec.seconds });
         markSyncKey(sessionDocKey(t.syncId));
-        if (delta > 0)
-          await db.stations.where("id").equals(t.stationId).modify((s) => {
-            s.totalSeconds = (s.totalSeconds || 0) + delta / 1000;
-          });
-        // Треки плейлистов не станции каталога: у них свои документы прогресса.
-        if (!t.stationId.startsWith("pli:")) markSyncKey(stationDocKey(t.stationId));
+        const updated =
+          delta > 0
+            ? await db.stations.where("id").equals(t.stationId).modify((s) => {
+                s.totalSeconds = (s.totalSeconds || 0) + delta / 1000;
+              })
+            : 0;
+        // Треки плейлистов и временные превью из «Обзора» не станции каталога.
+        if (updated > 0 && !t.stationId.startsWith("pli:")) markSyncKey(stationDocKey(t.stationSyncId || t.stationId));
       } catch {
         /* БД недоступна */
       }
