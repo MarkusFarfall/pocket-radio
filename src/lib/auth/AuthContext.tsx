@@ -17,6 +17,12 @@ interface SignUpOpts {
   displayName: string;
   remember: boolean;
   importGuest: boolean;
+  /** Отложить показ шага recovery / переход в ready до завершения входной моушен-сцены */
+  deferCommit?: boolean;
+}
+
+interface SignInOpts {
+  deferCommit?: boolean;
 }
 
 interface Ctx {
@@ -28,10 +34,11 @@ interface Ctx {
   scope: string;
   /** код восстановления, который нужно показать после регистрации */
   pendingRecovery: string | null;
-  signIn(login: string, password: string, remember: boolean): Promise<void>;
-  signUp(o: SignUpOpts): Promise<{ needsConfirm: boolean }>;
+  signIn(login: string, password: string, remember: boolean, opts?: SignInOpts): Promise<AuthUser>;
+  signUp(o: SignUpOpts): Promise<{ user: AuthUser; recoveryCode?: string }>;
+  /** Завершает отложенный вход / регистрацию после проигрывания моушен-анимации */
+  commitAuthTransition(recoveryCode?: string): void;
   resetPassword(i: ResetInput): Promise<void>;
-  requestReset(email: string): Promise<void>;
   ackRecovery(): void;
   signOut(): Promise<void>;
   deleteAccount(password: string): Promise<void>;
@@ -112,11 +119,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(u);
   }, []);
 
+  const commitAuthTransition = useCallback((recoveryCode?: string) => {
+    if (recoveryCode) {
+      setPending(recoveryCode);
+    } else {
+      setPhase("ready");
+    }
+  }, []);
+
   const signIn = useCallback(
-    async (login: string, password: string, remember: boolean) => {
+    async (login: string, password: string, remember: boolean, opts?: SignInOpts) => {
       const u = await provider.signIn({ login, password, remember });
       enter(u);
-      setPhase("ready");
+      if (!opts?.deferCommit) {
+        setPhase("ready");
+      }
+      return u;
     },
     [enter]
   );
@@ -124,7 +142,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(
     async (o: SignUpOpts) => {
       const r = await provider.signUp({ login: o.login, password: o.password, displayName: o.displayName, remember: o.remember });
-      if (!r.user) return { needsConfirm: true };
       enter(r.user, o.importGuest);
       if (o.importGuest) {
         try {
@@ -133,9 +150,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           /* перенос необязателен */
         }
       }
-      if (r.recoveryCode) setPending(r.recoveryCode);
-      else setPhase("ready");
-      return { needsConfirm: false };
+      if (!o.deferCommit) {
+        if (r.recoveryCode) setPending(r.recoveryCode);
+        else setPhase("ready");
+      }
+      return r;
     },
     [enter]
   );
@@ -149,10 +168,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [enter]
   );
-
-  const requestReset = useCallback(async (email: string) => {
-    if (provider.requestPasswordReset) await provider.requestPasswordReset(email);
-  }, []);
 
   const ackRecovery = useCallback(() => {
     setPending(null);
@@ -175,8 +190,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const u = userRef.current;
     if (!u) return;
     await quiesce();
-    // Закрываем пользовательскую Dexie до Dexie.delete(), иначе удаление может зависнуть
-    // в ожидании самой же открытой вкладки. При ошибке возвращаем прежнюю базу.
     switchDb(null);
     try {
       await provider.deleteAccount(u.id, password);
@@ -208,18 +221,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPhase("auth");
   }, []);
 
+  const scope = user ? user.id : "guest";
   const value = useMemo<Ctx>(
     () => ({
       phase,
       user,
       guest,
       provider,
-      scope: user?.id ?? "guest",
+      scope,
       pendingRecovery: pending,
       signIn,
       signUp,
+      commitAuthTransition,
       resetPassword,
-      requestReset,
       ackRecovery,
       signOut,
       deleteAccount,
@@ -227,7 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       openAuth,
       updateUser: setUser,
     }),
-    [phase, user, guest, pending, signIn, signUp, resetPassword, requestReset, ackRecovery, signOut, deleteAccount, continueAsGuest, openAuth]
+    [phase, user, guest, pending, signIn, signUp, commitAuthTransition, resetPassword, ackRecovery, signOut, deleteAccount, continueAsGuest, openAuth, scope]
   );
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;

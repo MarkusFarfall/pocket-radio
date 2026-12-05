@@ -114,7 +114,7 @@ export function Modal({
         {title !== undefined && (
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
             <h2 className="font-display text-lg font-bold tracking-tight">{title}</h2>
-            <button onClick={onClose} className="rounded-full p-2 text-muted transition hover:bg-surface-2 hover:text-ink" aria-label="Закрыть">
+            <button type="button" onClick={onClose} className="rounded-full p-2 text-muted transition hover:bg-surface-2 hover:text-ink" aria-label="Закрыть">
               <X size={20} />
             </button>
           </div>
@@ -130,6 +130,7 @@ export function Modal({
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
+      type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
@@ -159,6 +160,7 @@ export function Chip({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
         "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition",
@@ -199,6 +201,7 @@ export function Toasts() {
           <span className="min-w-0 flex-1">{t.msg}</span>
           {t.action && (
             <button
+              type="button"
               onClick={() => {
                 t.action!.run();
                 dismissToast(t.id);

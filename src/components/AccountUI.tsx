@@ -372,7 +372,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
                 ) : (
                   <div className="space-y-2 rounded-xl border border-bad/40 bg-bad/5 p-3.5">
                     <p className="text-xs text-muted">
-                      Для подтверждения введите {provider.loginKind === "email" ? "email" : "логин"} <b className="text-ink">{user.login}</b> и пароль.
+                      Для подтверждения введите логин <b className="text-ink">{user.login}</b> и пароль.
                     </p>
                     <input className={inputCls} value={delLogin} onChange={(e) => setDelLogin(e.target.value)} placeholder={user.login} autoComplete="off" />
                     <input className={inputCls} type="password" value={delPwd} onChange={(e) => setDelPwd(e.target.value)} placeholder="Пароль" autoComplete="current-password" />

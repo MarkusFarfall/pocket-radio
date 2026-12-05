@@ -25,10 +25,10 @@ Production-проект: [pocket-radio](https://supabase.com/dashboard/project/z
    в **Project Settings → Environment Variables** (Production и Preview). Переменные `VITE_*`
    вшиваются в клиент на этапе `vite build`. Если указана только одна из пары URL/key, Supabase
    считается не настроенным.
-5. Пересоберите приложение (`npm run build`). Вход и регистрация пойдут через Supabase, логином станет email.
-6. **Authentication → URL Configuration**: добавьте адрес, где опубликовано приложение (Site URL и Redirect URLs) —
-   иначе ссылки из писем (подтверждение email, сброс пароля) будут вести не туда.
-7. По желанию отключите подтверждение email: **Authentication → Providers → Email → Confirm email**.
+5. Пересоберите приложение (`npm run build`). Вход и регистрация работают строго по паре **Логин + Пароль** без почтовых писем:
+   - новые аккаунты заводятся по любому свободному логину (`markus_fm`, `radio_night` и т.д.) и получают 16-символьный код восстановления;
+   - пользователи, которые раньше регистрировались по email (`name@domain.com`), продолжают входить по этому же значению как по логину (миграция `supabase/migrations/20261202_login_only_auth.sql` автоматически заполняет `public.profiles.login`).
+6. При обновлении уже существующего проекта выполните `supabase/migrations/20261202_login_only_auth.sql` (или полный `supabase/schema.sql`) в **SQL Editor** и при желании отключите **Authentication → Providers → Email → Confirm email**.
 
 ## Как это устроено
 

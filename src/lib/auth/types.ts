@@ -1,4 +1,4 @@
-export type AuthErrorCode = "validation" | "exists" | "credentials" | "locked" | "confirm" | "network" | "unsupported" | "unknown";
+export type AuthErrorCode = "validation" | "exists" | "credentials" | "locked" | "network" | "unsupported" | "unknown";
 
 export class AuthError extends Error {
   code: AuthErrorCode;
@@ -11,7 +11,7 @@ export class AuthError extends Error {
 
 export interface AuthUser {
   id: string;
-  /** логин (локальный аккаунт) или email (Supabase) */
+  /** Логин пользователя (для старых облачных аккаунтов может совпадать с прежним email) */
   login: string;
   displayName: string;
   /** оттенок аватара 0–359 */
@@ -45,32 +45,27 @@ export interface ResetInput {
 }
 
 /**
- * Единый интерфейс «поставщика аккаунтов».
- * Сейчас работают два: local (всё в браузере) и supabase (облако; включается переменными окружения).
- * Чтобы подключить другой бэкенд (Firebase, свой API), достаточно реализовать этот интерфейс.
+ * Единый интерфейс «поставщика аккаунтов» (только логин + пароль, без почтовых писем).
+ * Пользователи, ранее зарегистрированные по email, входят по этому же значению как по логину.
  */
 export interface AuthProvider {
   id: "local" | "supabase";
   label: string;
-  /** что вводит пользователь в поле «логин» */
-  loginKind: "login" | "email";
+  loginKind: "login";
   capabilities: {
     recoveryCode: boolean;
-    emailReset: boolean;
     changePassword: boolean;
     deleteAccount: boolean;
     cloudSync: boolean;
   };
   restore(): Promise<AuthUser | null>;
-  /** user === null означает «нужно подтвердить email» */
-  signUp(i: SignUpInput): Promise<{ user: AuthUser | null; recoveryCode?: string }>;
+  signUp(i: SignUpInput): Promise<{ user: AuthUser; recoveryCode?: string }>;
   signIn(i: SignInInput): Promise<AuthUser>;
   signOut(): Promise<void>;
   updateProfile(userId: string, patch: { displayName?: string; hue?: number }): Promise<AuthUser>;
   changePassword(userId: string, current: string, next: string): Promise<void>;
   newRecoveryCode?(userId: string, password: string): Promise<string>;
   resetPassword?(i: ResetInput): Promise<{ user: AuthUser; recoveryCode: string }>;
-  requestPasswordReset?(email: string): Promise<void>;
   deleteAccount(userId: string, password: string): Promise<void>;
   listKnown(): Promise<KnownAccount[]>;
   /** Изменение сессии в другой вкладке. Собственные действия сюда не приходят. */

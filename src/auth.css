@@ -1,0 +1,1067 @@
+/* ==========================================================================
+   Pocket Radio — Minimalist 3D & Kinetic Motion Auth ("Monolith Frequency")
+   ========================================================================== */
+
+.auth-universe {
+  --auth-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --auth-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --auth-rx: 0deg;
+  --auth-ry: 0deg;
+  --auth-px: 0px;
+  --auth-py: 0px;
+  --auth-mx: 50%;
+  --auth-my: 50%;
+  --auth-card-rx: 0deg;
+  --auth-card-ry: 0deg;
+  --auth-signal-hue: 14;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--ink);
+  isolation: isolate;
+}
+
+/* Subtle architectural grid & ambient depth field */
+.auth-ambient-backdrop {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.auth-ambient-grid {
+  position: absolute;
+  inset: -12%;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 4.5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ink) 4.5%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 75% at 50% 45%, #000 25%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 75% at 50% 45%, #000 25%, transparent 85%);
+  transform: translate3d(calc(var(--auth-px) * -0.35), calc(var(--auth-py) * -0.35), 0);
+  will-change: transform;
+}
+
+.auth-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(80px);
+  opacity: 0.38;
+  transition: background-color 0.7s var(--auth-ease-out), opacity 0.5s ease;
+  will-change: transform;
+}
+
+.dark .auth-ambient-orb {
+  opacity: 0.28;
+}
+
+.auth-ambient-orb-a {
+  width: min(44rem, 85vw);
+  height: min(44rem, 85vw);
+  left: -12%;
+  top: -18%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 42%, transparent) 0%, transparent 70%);
+  transform: translate3d(calc(var(--auth-px) * 0.9), calc(var(--auth-py) * 0.9), 0);
+}
+
+.auth-ambient-orb-b {
+  width: min(36rem, 75vw);
+  height: min(36rem, 75vw);
+  right: -10%;
+  bottom: -18%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 14%, var(--accent) 22%) 0%, transparent 72%);
+  transform: translate3d(calc(var(--auth-px) * -0.7), calc(var(--auth-py) * -0.7), 0);
+}
+
+/* Main responsive layout grid */
+.auth-shell {
+  min-height: 100dvh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .auth-shell {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  }
+}
+
+/* ==========================================================================
+   Left Desktop Stage — 3D Interactive Monolith Tuner with 5 Parallax Planes
+   ========================================================================== */
+
+.auth-stage {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(2rem, 3.4vw, 3.5rem);
+  border-right: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  overflow: hidden;
+  user-select: none;
+}
+
+@media (min-width: 1024px) {
+  .auth-stage {
+    display: flex;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+  }
+}
+
+.auth-stage-top,
+.auth-stage-bottom {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.auth-telemetry-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.38rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.auth-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  animation: auth-beacon 2.2s ease-in-out infinite;
+}
+
+/* 3D Perspective Viewport */
+.auth-monolith-viewport {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1300px;
+  padding: 1.5rem 0;
+}
+
+.auth-monolith-rig {
+  position: relative;
+  width: min(100%, 430px);
+  aspect-ratio: 1 / 1.06;
+  transform-style: preserve-3d;
+  transform:
+    rotateX(var(--auth-rx))
+    rotateY(var(--auth-ry));
+  will-change: transform;
+}
+
+/* Layer -1: Deep shadow & rear halo (Z = -65px) */
+.auth-layer-halo {
+  position: absolute;
+  inset: 8%;
+  border-radius: 2.25rem;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 72%);
+  filter: blur(36px);
+  transform: translateZ(-65px) translate3d(calc(var(--auth-px) * -0.5), calc(var(--auth-py) * -0.5), 0);
+  transition: opacity 0.4s ease;
+}
+
+/* Layer 0: Architectural Outer Wireframe Orbit (Z = -28px) */
+.auth-layer-orbit-back {
+  position: absolute;
+  inset: -5%;
+  border-radius: 2.5rem;
+  border: 1px dashed color-mix(in srgb, var(--ink) 13%, transparent);
+  transform: translateZ(-28px);
+  pointer-events: none;
+}
+
+.auth-corner-tick {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.auth-corner-tick.tl { top: -1px; left: -1px; border-top: 1.5px solid; border-left: 1.5px solid; border-top-left-radius: 6px; }
+.auth-corner-tick.tr { top: -1px; right: -1px; border-top: 1.5px solid; border-right: 1.5px solid; border-top-right-radius: 6px; }
+.auth-corner-tick.bl { bottom: -1px; left: -1px; border-bottom: 1.5px solid; border-left: 1.5px solid; border-bottom-left-radius: 6px; }
+.auth-corner-tick.br { bottom: -1px; right: -1px; border-bottom: 1.5px solid; border-right: 1.5px solid; border-bottom-right-radius: 6px; }
+
+/* Layer 1: Primary Matte Monolith Chassis (Z = 0px) */
+.auth-monolith-chassis {
+  position: absolute;
+  inset: 0;
+  border-radius: 2rem;
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--surface) 95%, #fff 5%), color-mix(in srgb, var(--surface-2) 88%, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow:
+    0 30px 70px -24px rgb(0 0 0 / 0.24),
+    0 2px 6px rgb(0 0 0 / 0.05),
+    inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent);
+  transform-style: preserve-3d;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.65rem;
+}
+
+.dark .auth-monolith-chassis {
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--surface) 92%, #fff 6%), color-mix(in srgb, var(--bg) 94%, #000));
+  box-shadow:
+    0 36px 80px -22px rgb(0 0 0 / 0.72),
+    0 0 0 1px color-mix(in srgb, #fff 6%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+
+/* Dynamic Specular Glare on Chassis */
+.auth-monolith-glare {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--auth-mx) var(--auth-my),
+    color-mix(in srgb, var(--ink) 7%, transparent),
+    transparent 65%
+  );
+}
+.dark .auth-monolith-glare {
+  background: radial-gradient(
+    420px circle at var(--auth-mx) var(--auth-my),
+    rgb(255 255 255 / 0.08),
+    transparent 65%
+  );
+}
+
+/* Layer 2: Elevated 3D Rotary Tuner & Acoustic Ring Assembly (Z = 34px) */
+.auth-tuner-core {
+  position: relative;
+  margin: auto;
+  width: min(250px, 68%);
+  aspect-ratio: 1;
+  transform-style: preserve-3d;
+  transform: translateZ(34px);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+}
+.auth-tuner-core:active {
+  cursor: grabbing;
+}
+
+.auth-orbital-ring {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  transition: transform 0.65s var(--auth-ease-spring), border-color 0.4s ease, opacity 0.4s ease;
+}
+
+.auth-orbital-ring-1 {
+  inset: -10%;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  transform: translateZ(-12px);
+}
+
+.auth-orbital-ring-2 {
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--surface) 75%, transparent), transparent 72%);
+}
+
+.auth-orbital-ring-3 {
+  inset: 14%;
+  border-radius: 9999px;
+  background: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  box-shadow:
+    0 18px 36px -14px rgb(0 0 0 / 0.28),
+    inset 0 2px 5px rgb(0 0 0 / 0.06);
+  transform: translateZ(18px);
+}
+.dark .auth-orbital-ring-3 {
+  box-shadow:
+    0 20px 42px -12px rgb(0 0 0 / 0.8),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+/* Mode expansion when switching to Register / Reset */
+.auth-universe[data-auth-mode="register"] .auth-orbital-ring-1 {
+  transform: translateZ(6px) scale(1.06);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.auth-universe[data-auth-mode="reset"] .auth-orbital-ring-1 {
+  transform: translateZ(10px) scale(0.95) rotate(45deg);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* Precision Dial Needle */
+.auth-dial-rotor {
+  position: absolute;
+  inset: 14%;
+  border-radius: 9999px;
+  transform: translateZ(24px) rotate(var(--auth-dial-angle, -32deg));
+  transition: transform 0.55s var(--auth-ease-spring);
+  pointer-events: none;
+}
+
+.auth-dial-needle {
+  position: absolute;
+  top: 10px;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
+}
+
+/* Center Frequency Readout (Z = 46px) */
+.auth-dial-readout {
+  position: relative;
+  transform: translateZ(46px);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Layer 3: Floating Glass Telemetry Cards in 3D Space (Z = 62px) */
+.auth-floating-badge {
+  position: absolute;
+  z-index: 6;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 16px 34px -14px rgb(0 0 0 / 0.25);
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.auth-floating-badge-top {
+  top: -4%;
+  right: -8%;
+  transform: translateZ(62px) translate3d(calc(var(--auth-px) * 0.35), calc(var(--auth-py) * 0.35), 0);
+}
+
+.auth-floating-badge-bottom {
+  top: 44%;
+  left: -11%;
+  transform: translateZ(54px) translate3d(calc(var(--auth-px) * 0.25), calc(var(--auth-py) * 0.25), 0);
+}
+
+@media (max-width: 1240px) {
+  .auth-floating-badge-top { top: -3%; right: -2%; }
+  .auth-floating-badge-bottom { top: 44%; left: -3%; }
+}
+
+/* ==========================================================================
+   Right Vault — Minimalist Spotlight Card & Kinetic Form Controls
+   ========================================================================== */
+
+.auth-vault-column {
+  position: relative;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(1.25rem, env(safe-area-inset-top)) clamp(1rem, 4vw, 3rem) max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.auth-vault-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+
+.auth-vault-center {
+  width: 100%;
+  max-width: 27.5rem;
+  margin: auto;
+  padding: 1.25rem 0;
+  perspective: 1100px;
+}
+
+.auth-vault-card {
+  position: relative;
+  border-radius: 1.75rem;
+  padding: clamp(1.35rem, 4.5vw, 2.25rem);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  box-shadow:
+    0 24px 60px -26px rgb(0 0 0 / 0.18),
+    inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent);
+  transform: rotateX(var(--auth-card-rx)) rotateY(var(--auth-card-ry));
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.dark .auth-vault-card {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow:
+    0 28px 70px -24px rgb(0 0 0 / 0.68),
+    inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+
+/* Cursor-tracking spotlight hairline on card border */
+.auth-vault-card::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    320px circle at var(--card-mx, 50%) var(--card-my, 0%),
+    color-mix(in srgb, var(--accent) 65%, var(--ink) 25%),
+    transparent 68%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.75;
+}
+
+/* Mobile Compact 3D Tuner Strip (< 1024px) */
+.auth-mobile-tuner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.15rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--surface-2) 90%, transparent), color-mix(in srgb, var(--surface) 95%, transparent));
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1.25rem;
+  transform: perspective(700px) rotateX(calc(var(--auth-rx) * 0.4)) rotateY(calc(var(--auth-ry) * 0.4));
+}
+
+/* Sliding Segmented Control (Login / Register) */
+.auth-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.auth-segmented-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 0.72rem;
+  background: var(--surface);
+  box-shadow:
+    0 4px 14px -4px rgb(0 0 0 / 0.14),
+    0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+  transition: transform 0.42s var(--auth-ease-spring);
+  pointer-events: none;
+}
+
+.auth-segmented[data-active="register"] .auth-segmented-thumb {
+  transform: translateX(100%);
+}
+
+/* Minimalist Precision Inputs */
+.auth-input-wrap {
+  position: relative;
+  border-radius: 0.95rem;
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.22s var(--auth-ease-out);
+}
+
+.auth-input-wrap:hover {
+  border-color: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+
+.auth-input-wrap:focus-within {
+  border-color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.16);
+}
+
+/* Laser accent line along bottom edge on focus */
+.auth-input-wrap::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.34s var(--auth-ease-spring);
+  pointer-events: none;
+}
+
+.auth-input-wrap:focus-within::after {
+  transform: scaleX(1);
+}
+
+.auth-input-wrap[data-invalid="true"] {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 14%, transparent);
+}
+.auth-input-wrap[data-invalid="true"]::after {
+  background: var(--bad);
+  transform: scaleX(1);
+}
+
+.auth-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0.82rem 0.95rem;
+  font-size: 0.94rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.auth-input::placeholder {
+  color: color-mix(in srgb, var(--muted) 72%, transparent);
+}
+
+/* Primary Kinetic Action Button */
+.auth-submit-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 0.95rem;
+  padding: 0.92rem 1.25rem;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.94rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  box-shadow: 0 14px 30px -12px color-mix(in srgb, var(--ink) 45%, transparent);
+  transition:
+    transform 0.26s var(--auth-ease-spring),
+    box-shadow 0.26s ease,
+    opacity 0.2s ease;
+}
+
+.auth-submit-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 22%,
+    color-mix(in srgb, var(--accent) 38%, rgba(255, 255, 255, 0.28)) 50%,
+    transparent 78%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.65s var(--auth-ease-out);
+  pointer-events: none;
+}
+
+.auth-submit-btn:hover:not(:disabled)::before {
+  transform: translateX(120%);
+}
+
+.auth-submit-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 18px 36px -12px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+
+.auth-submit-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.988);
+}
+
+.auth-submit-btn:disabled {
+  opacity: 0.55;
+}
+
+/* Staggered Kinetic Entrance & Mode Transitions */
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes auth-stage-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes auth-beacon {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.55; }
+}
+
+@keyframes auth-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+@keyframes auth-ring-pulse {
+  0% { transform: scale(0.88); opacity: 0.65; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+.auth-stagger {
+  animation: auth-rise 0.52s var(--auth-ease-out) both;
+  animation-delay: calc(var(--stagger, 0) * 48ms);
+}
+
+.auth-stage-anim {
+  animation: auth-stage-enter 0.72s var(--auth-ease-out) both;
+}
+
+.auth-shake {
+  animation: auth-shake 0.36s var(--auth-ease-out);
+}
+
+.auth-pulse-wave {
+  animation: auth-ring-pulse 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Frequency Preset Pills on Stage */
+.auth-freq-pill {
+  padding: 0.34rem 0.65rem;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--muted);
+  transition: all 0.22s var(--auth-ease-out);
+}
+
+.auth-freq-pill:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.auth-freq-pill[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+/* ==========================================================================
+   3D Motion Portal — Кинематографичная сцена Входа и Регистрации
+   ========================================================================== */
+
+.auth-shell-recede {
+  transform: scale(0.95) translate3d(0, 10px, 0);
+  opacity: 0.08;
+  filter: blur(10px);
+  pointer-events: none;
+  transition:
+    transform 0.55s var(--auth-ease-out),
+    opacity 0.45s ease,
+    filter 0.45s ease;
+}
+
+.auth-shell {
+  transition:
+    transform 0.5s var(--auth-ease-out),
+    opacity 0.4s ease,
+    filter 0.4s ease;
+}
+
+.auth-portal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 1.5rem;
+  isolation: isolate;
+  animation: auth-portal-in 0.28s var(--auth-ease-out) both;
+}
+
+.auth-portal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--bg) 84%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 96%, #000 4%) 78%
+  );
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+}
+
+.auth-portal-overlay[data-exiting="true"] {
+  animation: auth-portal-out 0.34s var(--auth-ease-out) forwards;
+}
+
+@keyframes auth-portal-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes auth-portal-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.06); }
+}
+
+/* Isolated 3D Perspective Background Stage (never occludes foreground centerpiece) */
+.auth-portal-3d-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  perspective: 950px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.auth-tunnel-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  transform-style: preserve-3d;
+}
+
+.auth-tunnel-gate {
+  position: absolute;
+  width: min(74vw, 470px);
+  aspect-ratio: 1;
+  border-radius: 2.5rem;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  box-shadow:
+    0 0 40px color-mix(in srgb, var(--accent) 10%, transparent),
+    inset 0 0 32px color-mix(in srgb, var(--accent) 8%, transparent);
+  opacity: 0;
+  animation: auth-gate-fly 1.85s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation-delay: calc(var(--gate-i, 0) * 180ms);
+}
+
+.auth-tunnel-gate:nth-child(even) {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+}
+
+@keyframes auth-gate-fly {
+  0% {
+    opacity: 0;
+    transform: rotateX(14deg) rotateZ(-8deg) scale(0.36);
+  }
+  32% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(0deg) rotateZ(0deg) scale(1.72);
+  }
+}
+
+/* Horizontal Laser Scanline */
+.auth-scanline {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 5%,
+    color-mix(in srgb, var(--accent) 55%, transparent) 25%,
+    var(--accent) 50%,
+    color-mix(in srgb, var(--accent) 55%, transparent) 75%,
+    transparent 95%
+  );
+  box-shadow: 0 0 24px 2px var(--accent);
+  pointer-events: none;
+  animation: auth-laser-sweep 1.35s var(--auth-ease-out) both;
+}
+
+@keyframes auth-laser-sweep {
+  0% { top: 14%; opacity: 0; transform: scaleX(0.3); }
+  22% { opacity: 0.95; transform: scaleX(1); }
+  78% { top: 50%; opacity: 0.85; transform: scaleX(0.9); }
+  100% { top: 50%; opacity: 0; transform: scaleX(1.35); }
+}
+
+/* Foreground 3D Centerpiece Wrapper */
+.auth-portal-fg {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  perspective: 1100px;
+}
+
+/* Central Signal Lock Core (Login) */
+.auth-lock-core {
+  position: relative;
+  width: min(90vw, 370px);
+  border-radius: 2rem;
+  padding: 1.65rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  overflow: hidden;
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--surface) 94%, #fff 6%), color-mix(in srgb, var(--surface-2) 90%, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  box-shadow:
+    0 34px 80px -20px rgb(0 0 0 / 0.36),
+    inset 0 1px 0 color-mix(in srgb, #fff 32%, transparent);
+  transform-style: preserve-3d;
+  animation: auth-core-pop 0.72s var(--auth-ease-spring) both;
+}
+
+.dark .auth-lock-core {
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--surface) 92%, #fff 6%), color-mix(in srgb, var(--bg) 95%, #000));
+  box-shadow:
+    0 40px 90px -18px rgb(0 0 0 / 0.8),
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+
+@keyframes auth-core-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, -120px) rotateX(22deg) rotateY(14deg) scale(0.85);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 24px) rotateX(-4deg) rotateY(-3deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 16px) rotateX(2deg) rotateY(-2deg) scale(1);
+  }
+}
+
+.auth-radial-ring {
+  position: relative;
+  width: min(62vw, 224px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.auth-radial-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: auth-slow-spin 12s linear infinite;
+}
+
+@keyframes auth-slow-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ==========================================================================
+   3D Genesis Passcard (Регистрация — Рождение профиля и частоты)
+   ========================================================================== */
+
+.auth-gyro-stage {
+  position: relative;
+  width: min(86vw, 430px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  transform-style: preserve-3d;
+}
+
+.auth-gyro-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 62%, var(--ink) 20%);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 16%, transparent);
+  transform-style: preserve-3d;
+}
+
+.auth-gyro-ring-x {
+  animation: auth-gyro-x 1.55s var(--auth-ease-spring) both;
+}
+.auth-gyro-ring-y {
+  inset: 7%;
+  border-color: color-mix(in srgb, var(--ink) 34%, transparent);
+  animation: auth-gyro-y 1.55s var(--auth-ease-spring) both;
+}
+.auth-gyro-ring-z {
+  inset: 14%;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  animation: auth-gyro-z 1.55s var(--auth-ease-spring) both;
+}
+
+@keyframes auth-gyro-x {
+  0% { opacity: 0; transform: rotateX(78deg) rotateY(24deg) scale(0.62); }
+  55% { opacity: 0.95; transform: rotateX(26deg) rotateY(-12deg) scale(1.04); }
+  100% { opacity: 0.45; transform: rotateX(12deg) rotateY(-6deg) scale(1.12); }
+}
+
+@keyframes auth-gyro-y {
+  0% { opacity: 0; transform: rotateY(-78deg) rotateX(-24deg) scale(0.62); }
+  55% { opacity: 0.9; transform: rotateY(-22deg) rotateX(14deg) scale(1.03); }
+  100% { opacity: 0.38; transform: rotateY(-10deg) rotateX(6deg) scale(1.08); }
+}
+
+@keyframes auth-gyro-z {
+  0% { opacity: 0; transform: rotateZ(-140deg) scale(0.5); }
+  60% { opacity: 0.85; transform: rotateZ(14deg) scale(1.02); }
+  100% { opacity: 0.35; transform: rotateZ(0deg) scale(1.05); }
+}
+
+/* 3D Passcard */
+.auth-passcard {
+  position: relative;
+  z-index: 4;
+  width: min(90vw, 376px);
+  border-radius: 1.75rem;
+  padding: 1.5rem;
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--surface) 96%, #fff 4%), color-mix(in srgb, var(--surface-2) 92%, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  box-shadow:
+    0 34px 80px -20px rgb(0 0 0 / 0.36),
+    inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent);
+  transform-style: preserve-3d;
+  overflow: hidden;
+  animation: auth-passcard-flip 1.55s var(--auth-ease-spring) 0.22s both;
+}
+
+.dark .auth-passcard {
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--surface) 94%, #fff 6%), color-mix(in srgb, var(--bg) 95%, #000));
+  box-shadow:
+    0 40px 90px -18px rgb(0 0 0 / 0.78),
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+
+@keyframes auth-passcard-flip {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 34px, -180px) rotateY(-72deg) rotateX(18deg) scale(0.84);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 32px) rotateY(7deg) rotateX(-4deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 16px) rotateY(-3deg) rotateX(2deg) scale(1);
+  }
+}
+
+.auth-passcard-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 36%,
+    color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.36)) 50%,
+    transparent 64%
+  );
+  animation: auth-sheen-pass 1.35s var(--auth-ease-out) 0.45s both;
+}
+
+@keyframes auth-sheen-pass {
+  from { transform: translateX(-85%) rotate(8deg); }
+  to { transform: translateX(85%) rotate(8deg); }
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .auth-stagger,
+  .auth-stage-anim,
+  .auth-live-dot,
+  .auth-pulse-wave,
+  .auth-shake,
+  .auth-tunnel-gate,
+  .auth-scanline,
+  .auth-lock-core,
+  .auth-radial-svg,
+  .auth-gyro-ring,
+  .auth-passcard,
+  .auth-passcard-sheen {
+    animation: none !important;
+  }
+  .auth-monolith-rig,
+  .auth-vault-card,
+  .auth-mobile-tuner,
+  .auth-ambient-grid,
+  .auth-ambient-orb {
+    transform: none !important;
+  }
+}
+
+[data-motion="reduced"] .auth-monolith-rig,
+[data-motion="reduced"] .auth-vault-card,
+[data-motion="reduced"] .auth-mobile-tuner,
+[data-motion="reduced"] .auth-ambient-grid,
+[data-motion="reduced"] .auth-ambient-orb {
+  transform: none !important;
+}

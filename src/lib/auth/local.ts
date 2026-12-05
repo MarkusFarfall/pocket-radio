@@ -114,7 +114,7 @@ export const localProvider: AuthProvider = {
   id: "local",
   label: "Локальный аккаунт",
   loginKind: "login",
-  capabilities: { recoveryCode: true, emailReset: false, changePassword: true, deleteAccount: true, cloudSync: false },
+  capabilities: { recoveryCode: true, changePassword: true, deleteAccount: true, cloudSync: false },
 
   async restore() {
     const s = readSession();
@@ -132,7 +132,7 @@ export const localProvider: AuthProvider = {
   },
 
   async signUp({ login, password, displayName, remember }) {
-    const lerr = validateLogin(login, "login");
+    const lerr = validateLogin(login);
     if (lerr) throw new AuthError("validation", lerr);
     const perr = validatePassword(password, login);
     if (perr) throw new AuthError("validation", perr);

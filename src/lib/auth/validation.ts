@@ -23,12 +23,16 @@ const COMMON = new Set([
   "пароль123",
 ]);
 
-export function validateLogin(raw: string, kind: "login" | "email"): string | null {
+/**
+ * Проверка логина. Поддерживает как обычные логины (`markus_fm`), так и старые логины
+ * в формате бывшей почты (`user@domain.com`), чтобы существующие пользователи входили без ограничений.
+ */
+export function validateLogin(raw: string): string | null {
   const v = raw.trim();
-  if (!v) return kind === "email" ? "Введите email" : "Введите логин";
-  if (kind === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? null : "Введите корректный email";
+  if (!v) return "Введите логин";
   if (v.length < 3) return "Логин — минимум 3 символа";
-  if (v.length > 32) return "Логин — не длиннее 32 символов";
+  const maxLen = v.includes("@") ? 120 : 48;
+  if (v.length > maxLen) return `Логин — не длиннее ${maxLen} символов`;
   if (!/^[\p{L}\p{N}_.@+-]+$/u.test(v)) return "Допустимы буквы, цифры и символы _ . - @ +";
   return null;
 }

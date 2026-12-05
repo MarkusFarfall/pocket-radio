@@ -1,17 +1,21 @@
+import { generateRecoveryCode, normalizeRecovery } from "./crypto";
 import { AuthError, type AuthProvider, type AuthUser } from "./types";
+import { validateLogin, validatePassword } from "./validation";
 
 /**
  * Supabase Auth через открытый REST (GoTrue), без SDK.
  *
- * Production использует стандартный Pocket Radio Supabase проект; переменные VITE_SUPABASE_*
- * перекрывают значения по умолчанию. В dev поставщик по умолчанию локальный (см. auth/index.ts).
- *
- * Данные (станции, статистика) лежат локально; синхронизация с облаком — в ../sync.ts.
+ * Авторизация работает строго по схеме «Логин + Пароль» без писем:
+ * - новые логины без `@` прозрачно маппятся во внутренний технический идентификатор GoTrue
+ *   `<slug>@login.pocketradio.app`, а исходный логин сохраняется в `user_metadata.login` и `public.profiles.login`;
+ * - пользователи, ранее зарегистрированные по почте (`name@domain.com`), входят по этой же строке как по логину.
  */
 
 const DEFAULT_URL = "https://zcohgsqefkygwvyzrico.supabase.co";
 const DEFAULT_ANON =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpjb2hnc3FlZmt5Z3d2eXpyaWNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMjYwMzMsImV4cCI6MjEwNjcwMjAzM30.WlbQlR8Ud1XxwfThW-M6VxTnh_ROetUbU-n8iV36WCw";
+
+const SYNTHETIC_DOMAIN = "login.pocketradio.app";
 
 const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? "";
 const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? "";
@@ -35,12 +39,43 @@ export const supabaseConfigured =
   validEndpoint(URL_) && KEY_.length > 20 && !hasPlaceholder(URL_) && !hasPlaceholder(KEY_);
 export const supabaseConfig = { url: URL_, key: KEY_ };
 
+/**
+ * Преобразует пользовательский логин во внутренний GoTrue-идентификатор.
+ * Если в логине уже есть `@` (старый аккаунт, зарегистрированный по почте), используется как есть.
+ */
+export function loginToAuthIdentifier(rawLogin: string): string {
+  const clean = rawLogin.trim().toLowerCase();
+  if (clean.includes("@")) return clean;
+  if (/^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$/.test(clean) && !clean.includes("..") && !clean.startsWith("u-")) {
+    return `${clean}@${SYNTHETIC_DOMAIN}`;
+  }
+  const bytes = new TextEncoder().encode(clean);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `u-${hex}@${SYNTHETIC_DOMAIN}`;
+}
+
+function decodeSyntheticLocalPart(localPart: string): string {
+  if (localPart.startsWith("u-") && /^[0-9a-f]+$/.test(localPart.slice(2)) && localPart.length % 2 === 0) {
+    try {
+      const hex = localPart.slice(2);
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) {
+        bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      }
+      return new TextDecoder().decode(bytes);
+    } catch {
+      return localPart;
+    }
+  }
+  return localPart;
+}
+
 interface SbUser {
   id: string;
   email?: string;
   created_at?: string;
   last_sign_in_at?: string;
-  user_metadata?: { display_name?: string; hue?: number };
+  user_metadata?: { login?: string; display_name?: string; hue?: number };
 }
 interface SbSession {
   access_token: string;
@@ -70,11 +105,20 @@ function mapError(status: number, data: unknown): AuthError {
   const d = (data ?? {}) as { msg?: string; message?: string; error_description?: string; error_code?: string };
   const raw = d.msg || d.error_description || d.message || "";
   const code = d.error_code || "";
-  if (/invalid login credentials/i.test(raw)) return new AuthError("credentials", "Неверный email или пароль");
-  if (/email not confirmed/i.test(raw) || code === "email_not_confirmed") return new AuthError("confirm", "Подтвердите email — мы отправили вам письмо со ссылкой");
-  if (/already registered|already been registered/i.test(raw) || code === "user_already_exists") return new AuthError("exists", "Этот email уже зарегистрирован");
-  if (/password should be|weak_password/i.test(raw) || code === "weak_password") return new AuthError("validation", "Пароль не прошёл проверку сервера: сделайте его длиннее и сложнее");
-  if (status === 429 || /rate limit/i.test(raw)) return new AuthError("locked", "Слишком много запросов. Подождите немного и повторите");
+  if (/invalid login credentials|invalid recovery/i.test(raw)) return new AuthError("credentials", "Неверный логин или пароль");
+  if (/invalid_recovery_code/i.test(raw)) return new AuthError("credentials", "Неверный логин или код восстановления");
+  if (/email not confirmed/i.test(raw) || code === "email_not_confirmed") {
+    return new AuthError("unsupported", "Для входа без почты выполните обновлённый SQL из supabase/schema.sql");
+  }
+  if (/already registered|already been registered/i.test(raw) || code === "user_already_exists") {
+    return new AuthError("exists", "Этот логин уже занят");
+  }
+  if (/password should be|weak_password/i.test(raw) || code === "weak_password") {
+    return new AuthError("validation", "Пароль не прошёл проверку сервера: сделайте его длиннее и сложнее");
+  }
+  if (status === 429 || /rate limit/i.test(raw)) {
+    return new AuthError("locked", "Слишком много запросов. Подождите немного и повторите");
+  }
   if (status === 401 || status === 403) return new AuthError("credentials", "Сессия недействительна. Войдите снова");
   return new AuthError("unknown", raw || `Ошибка сервера (${status})`);
 }
@@ -111,15 +155,30 @@ function normalizeSession(raw: Record<string, unknown>): SbSession {
   };
 }
 
-const toUser = (u: SbUser): AuthUser => ({
-  id: u.id,
-  login: u.email ?? "",
-  displayName: u.user_metadata?.display_name || (u.email ?? "").split("@")[0] || "Пользователь",
-  hue: typeof u.user_metadata?.hue === "number" ? u.user_metadata.hue : 20,
-  createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
-  lastLoginAt: u.last_sign_in_at ? Date.parse(u.last_sign_in_at) : undefined,
-  provider: "supabase",
-});
+function extractUserLogin(u: SbUser): string {
+  const metaLogin = u.user_metadata?.login?.trim();
+  if (metaLogin) return metaLogin;
+  const em = (u.email ?? "").trim();
+  const suffix = `@${SYNTHETIC_DOMAIN}`;
+  if (em.toLowerCase().endsWith(suffix)) {
+    return decodeSyntheticLocalPart(em.slice(0, -suffix.length));
+  }
+  return em;
+}
+
+const toUser = (u: SbUser): AuthUser => {
+  const login = extractUserLogin(u);
+  const fallbackName = login.includes("@") ? login.split("@")[0] : login;
+  return {
+    id: u.id,
+    login,
+    displayName: u.user_metadata?.display_name || fallbackName || "Пользователь",
+    hue: typeof u.user_metadata?.hue === "number" ? u.user_metadata.hue : 20,
+    createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
+    lastLoginAt: u.last_sign_in_at ? Date.parse(u.last_sign_in_at) : undefined,
+    provider: "supabase",
+  };
+};
 
 let refreshInFlight: Promise<SbSession> | null = null;
 let refreshTokenInFlight: string | null = null;
@@ -167,11 +226,23 @@ export function currentUserId(): string | null {
   return load()?.user.id ?? null;
 }
 
+async function persistCloudRecoveryCode(token: string, recoveryCode: string): Promise<void> {
+  try {
+    await call("/rest/v1/rpc/set_my_recovery_code", {
+      method: "POST",
+      token,
+      body: { p_code: normalizeRecovery(recoveryCode) },
+    });
+  } catch {
+    /* если миграция БД ещё не применена на сервере, регистрация не должна ломаться */
+  }
+}
+
 export const supabaseProvider: AuthProvider = {
   id: "supabase",
   label: "Облачный аккаунт (Supabase)",
-  loginKind: "email",
-  capabilities: { recoveryCode: false, emailReset: true, changePassword: true, deleteAccount: true, cloudSync: true },
+  loginKind: "login",
+  capabilities: { recoveryCode: true, changePassword: true, deleteAccount: true, cloudSync: true },
 
   async restore() {
     const s = load();
@@ -188,19 +259,40 @@ export const supabaseProvider: AuthProvider = {
   },
 
   async signUp({ login, password, displayName, remember }) {
+    const cleanLogin = login.trim();
+    const lerr = validateLogin(cleanLogin);
+    if (lerr) throw new AuthError("validation", lerr);
+    const perr = validatePassword(password, cleanLogin);
+    if (perr) throw new AuthError("validation", perr);
+
     const hue = Math.floor(Math.random() * 360);
+    const defaultName = (displayName?.trim() || (cleanLogin.includes("@") ? cleanLogin.split("@")[0] : cleanLogin)).slice(0, 40);
     const raw = await call<Record<string, unknown>>("/auth/v1/signup", {
       method: "POST",
-      body: { email: login.trim(), password, data: { display_name: displayName?.trim() || login.split("@")[0], hue } },
+      body: {
+        email: loginToAuthIdentifier(cleanLogin),
+        password,
+        data: { login: cleanLogin, display_name: defaultName, hue },
+      },
     });
-    if (!raw.access_token) return { user: null }; // включено подтверждение email
+    if (!raw.access_token) {
+      throw new AuthError(
+        "unsupported",
+        "На сервере включено подтверждение почты. Выполните обновлённый SQL из supabase/schema.sql или отключите Confirm Email в Supabase."
+      );
+    }
     const s = normalizeSession(raw);
     save(s, remember);
-    return { user: toUser(s.user) };
+    const recoveryCode = generateRecoveryCode();
+    await persistCloudRecoveryCode(s.access_token, recoveryCode);
+    return { user: toUser(s.user), recoveryCode };
   },
 
   async signIn({ login, password, remember }) {
-    const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", { method: "POST", body: { email: login.trim(), password } });
+    const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email: loginToAuthIdentifier(login), password },
+    });
     const s = normalizeSession(raw);
     save(s, remember);
     return toUser(s.user);
@@ -228,22 +320,63 @@ export const supabaseProvider: AuthProvider = {
     if (patch.hue !== undefined) data.hue = patch.hue;
     const u = await call<SbUser>("/auth/v1/user", { method: "PUT", token, body: { data } });
     const s = load();
-    if (s) save({ ...s, user: u }, !!localStorage.getItem(SKEY));
+    if (s) save({ ...s, user: u }, rememberSession());
     return toUser(u);
   },
 
   async changePassword(_userId, current, next) {
     const s = load();
     if (!s?.user.email) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
-    // проверяем текущий пароль повторным входом и сохраняем выданную свежую сессию
     const verified = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password: current } });
     const fresh = normalizeSession(verified);
     save(fresh, rememberSession());
     await call("/auth/v1/user", { method: "PUT", token: fresh.access_token, body: { password: next } });
   },
 
-  async requestPasswordReset(email) {
-    await call("/auth/v1/recover", { method: "POST", body: { email: email.trim() } });
+  async newRecoveryCode(_userId, password) {
+    const s = load();
+    if (!s?.user.email) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
+    const verified = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email: s.user.email, password },
+    });
+    const fresh = normalizeSession(verified);
+    save(fresh, rememberSession());
+    const code = generateRecoveryCode();
+    await call("/rest/v1/rpc/set_my_recovery_code", {
+      method: "POST",
+      token: fresh.access_token,
+      body: { p_code: normalizeRecovery(code) },
+    });
+    return code;
+  },
+
+  async resetPassword({ login, recoveryCode, password }) {
+    const cleanLogin = login.trim();
+    const lerr = validateLogin(cleanLogin);
+    if (lerr) throw new AuthError("validation", lerr);
+    const perr = validatePassword(password, cleanLogin);
+    if (perr) throw new AuthError("validation", perr);
+
+    await call("/rest/v1/rpc/reset_password_with_recovery_code", {
+      method: "POST",
+      body: {
+        p_login: cleanLogin,
+        p_auth_email: loginToAuthIdentifier(cleanLogin),
+        p_code: normalizeRecovery(recoveryCode),
+        p_new_password: password,
+      },
+    });
+
+    const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email: loginToAuthIdentifier(cleanLogin), password },
+    });
+    const fresh = normalizeSession(raw);
+    save(fresh, true);
+    const nextCode = generateRecoveryCode();
+    await persistCloudRecoveryCode(fresh.access_token, nextCode);
+    return { user: toUser(fresh.user), recoveryCode: nextCode };
   },
 
   async deleteAccount(_userId, password) {
@@ -252,7 +385,6 @@ export const supabaseProvider: AuthProvider = {
     const verified = await call<Record<string, unknown>>("/auth/v1/token?grant_type=password", { method: "POST", body: { email: s.user.email, password } });
     const fresh = normalizeSession(verified);
     save(fresh, rememberSession());
-    // функция delete_my_account() создаётся в supabase/schema.sql
     await call("/rest/v1/rpc/delete_my_account", { method: "POST", token: fresh.access_token, body: {} });
     refreshInFlight = null;
     refreshTokenInFlight = null;
