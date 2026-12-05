@@ -15,6 +15,7 @@ interface SignUpOpts {
   login: string;
   password: string;
   displayName: string;
+  avatar?: string;
   hue?: number;
   remember: boolean;
   importGuest: boolean;
@@ -146,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login: o.login,
         password: o.password,
         displayName: o.displayName,
+        avatar: o.avatar,
         hue: o.hue,
         remember: o.remember,
       });

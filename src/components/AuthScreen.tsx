@@ -34,6 +34,7 @@ import { useAuth } from "../lib/auth/AuthContext";
 import { AuthError } from "../lib/auth";
 import type { KnownAccount } from "../lib/auth/types";
 import { passwordStrength, validateLogin, validatePassword } from "../lib/auth/validation";
+import { INITIALS_AVATAR_ID, STOCK_AVATARS, defaultAvatarIdFor, getStockAvatar } from "../lib/avatars";
 import { guestSummary } from "../lib/db";
 import { download } from "../lib/m3u";
 import { effective, setThemePrefs, useThemePrefs } from "../lib/themes";
@@ -55,6 +56,7 @@ interface MotionSceneState {
   mode: "login" | "register";
   login: string;
   displayName: string;
+  avatar?: string;
   frequency: number;
   onFinish: () => void;
 }
@@ -407,9 +409,18 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="relative z-10 mt-5 flex items-center gap-3.5">
-                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-xl font-bold text-white shadow-lg">
-                  {titleName.slice(0, 1).toUpperCase()}
-                </span>
+                {(() => {
+                  const st = getStockAvatar(scene.avatar ?? defaultAvatarIdFor(scene.login));
+                  return st ? (
+                    <span className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#16171d] shadow-lg">
+                      <img src={st.src} alt="" className="h-full w-full object-cover" draggable={false} />
+                    </span>
+                  ) : (
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-xl font-bold text-white shadow-lg">
+                      {titleName.slice(0, 1).toUpperCase()}
+                    </span>
+                  );
+                })()}
                 <div className="min-w-0 flex-1 text-left">
                   <div className="truncate font-display text-xl font-bold tracking-tight text-white">{titleName}</div>
                   <div className="truncate font-mono text-xs text-white/60">@{cleanCallsign}</div>
@@ -974,6 +985,7 @@ export function AuthScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [known, setKnown] = useState<KnownAccount[]>([]);
   const [guestData, setGuestData] = useState(0);
+  const [selectedAvatar, setSelectedAvatar] = useState<string>(STOCK_AVATARS[0].id);
 
   const [manualFreq, setManualFreq] = useState(102.8);
   const [cipher, setCipher] = useState(false);
@@ -1013,8 +1025,9 @@ export function AuthScreen() {
     [password, login]
   );
 
-  const previewCallsign = login.trim() || "ваш_позывной";
+  const previewCallsign = login.trim() || "новый";
   const previewTitle = name.trim() || login.trim() || "Новый слушатель";
+  const previewStockAvatar = getStockAvatar(selectedAvatar);
 
   useEffect(() => {
     provider.listKnown().then(setKnown).catch(() => {});
@@ -1135,6 +1148,7 @@ export function AuthScreen() {
         mode: "login",
         login: u.login,
         displayName: u.displayName,
+        avatar: u.avatar,
         frequency: deriveFrequency(u.login, activeFrequency),
         onFinish: () => {
           setMotionScene(null);
@@ -1169,6 +1183,7 @@ export function AuthScreen() {
         login,
         password,
         displayName: name,
+        avatar: selectedAvatar,
         remember,
         importGuest: importGuest && guestData > 0,
         deferCommit: !skipAnim,
@@ -1178,6 +1193,7 @@ export function AuthScreen() {
         mode: "register",
         login: r.user.login,
         displayName: r.user.displayName,
+        avatar: r.user.avatar,
         frequency: deriveFrequency(r.user.login, activeFrequency),
         onFinish: () => {
           setMotionScene(null);
@@ -1275,11 +1291,8 @@ export function AuthScreen() {
 
           <main className="auth-vault-center">
             <div ref={cardRef} onPointerMove={onCardPointerMove} className="auth-vault-card">
-              {/* Верхняя контрастная обсидиановая OLED-шапка карточки с боковыми перфорациями */}
+              {/* Верхняя контрастная обсидиановая OLED-шапка карточки */}
               <div className="auth-deck-cap" aria-hidden="true">
-                <span className="auth-deck-notch left" />
-                <span className="auth-deck-notch right" />
-
                 <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] font-semibold tracking-[0.14em] uppercase">
                   <span className="inline-flex items-center gap-2 text-white/85">
                     <span className="auth-live-dot" />
@@ -1415,18 +1428,27 @@ export function AuthScreen() {
                       </div>
                     )}
 
-                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живая карточка частотного пропуска */}
+                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живая карточка частотного пропуска + стоковые ИИ-аватары */}
                     {view === "register" && (
                       <div className="auth-pass-studio auth-stagger mt-4" style={{ "--stagger": 1 } as CSSProperties}>
                         <div className="auth-pass-studio-glow" />
 
                         <div className="relative z-10 flex items-center gap-3">
-                          <span
-                            aria-hidden="true"
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-base font-bold text-white shadow-md"
-                          >
-                            {previewTitle.slice(0, 1).toUpperCase()}
-                          </span>
+                          {previewStockAvatar ? (
+                            <span
+                              aria-hidden="true"
+                              className="h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#16171d] shadow-md"
+                            >
+                              <img src={previewStockAvatar.src} alt="" className="h-full w-full object-cover" draggable={false} />
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-base font-bold text-white shadow-md"
+                            >
+                              {previewTitle.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-sm font-bold text-white">{previewTitle}</span>
@@ -1440,6 +1462,61 @@ export function AuthScreen() {
                             </div>
                           </div>
                         </div>
+
+                        <div className="relative z-10 mt-3 border-t border-white/10 pt-2.5">
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <span className="font-mono text-[9.5px] tracking-[0.14em] text-white/55 uppercase">АВАТАР ПРОФИЛЯ</span>
+                            <span className="font-mono text-[9.5px] text-white/70">
+                              {previewStockAvatar ? previewStockAvatar.label : "Инициал"}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-6" role="radiogroup" aria-label="Аватар профиля">
+                            {STOCK_AVATARS.map((av) => {
+                              const active = selectedAvatar === av.id;
+                              return (
+                                <button
+                                  key={av.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  aria-label={`Аватар: ${av.label}`}
+                                  title={av.label}
+                                  onClick={() => {
+                                    pulse(0.45);
+                                    setSelectedAvatar(av.id);
+                                  }}
+                                  className={cn(
+                                    "relative mx-auto h-9 w-9 overflow-hidden rounded-xl border bg-[#16171d] transition hover:scale-105",
+                                    active
+                                      ? "border-accent ring-2 ring-accent/55"
+                                      : "border-white/12 opacity-80 hover:border-white/30 hover:opacity-100"
+                                  )}
+                                >
+                                  <img src={av.src} alt="" className="h-full w-full object-cover" draggable={false} />
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={selectedAvatar === INITIALS_AVATAR_ID}
+                              aria-label="Аватар: Буква"
+                              title="Буква имени"
+                              onClick={() => {
+                                pulse(0.45);
+                                setSelectedAvatar(INITIALS_AVATAR_ID);
+                              }}
+                              className={cn(
+                                "mx-auto flex h-9 w-9 items-center justify-center rounded-xl border bg-accent font-display text-xs font-bold text-white transition hover:scale-105",
+                                selectedAvatar === INITIALS_AVATAR_ID
+                                  ? "border-white ring-2 ring-accent/65"
+                                  : "border-white/15 opacity-80 hover:opacity-100"
+                              )}
+                            >
+                              {previewTitle.slice(0, 1).toUpperCase()}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -1449,27 +1526,36 @@ export function AuthScreen() {
                           Быстрый выбор профиля
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {known.map((k) => (
-                            <button
-                              key={k.login}
-                              type="button"
-                              onClick={() => {
-                                pulse(0.65);
-                                setLogin(k.login);
-                                setErrors({});
-                                document.getElementById("auth-password")?.focus();
-                              }}
-                              className={cn(
-                                "flex max-w-full items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-ink/35",
-                                login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
-                              )}
-                            >
-                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-white">
-                                {(k.displayName || k.login).slice(0, 1).toUpperCase()}
-                              </span>
-                              <span className="truncate">{k.displayName}</span>
-                            </button>
-                          ))}
+                          {known.map((k) => {
+                            const st = getStockAvatar(k.avatar ?? defaultAvatarIdFor(k.login));
+                            return (
+                              <button
+                                key={k.login}
+                                type="button"
+                                onClick={() => {
+                                  pulse(0.65);
+                                  setLogin(k.login);
+                                  setErrors({});
+                                  document.getElementById("auth-password")?.focus();
+                                }}
+                                className={cn(
+                                  "flex max-w-full items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-ink/35",
+                                  login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
+                                )}
+                              >
+                                {st ? (
+                                  <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full bg-[#16171d]">
+                                    <img src={st.src} alt="" className="h-full w-full object-cover" draggable={false} />
+                                  </span>
+                                ) : (
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-white">
+                                    {(k.displayName || k.login).slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <span className="truncate">{k.displayName}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

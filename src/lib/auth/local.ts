@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import { defaultAvatarIdFor, normalizeAvatarId } from "../avatars";
 import { userDbName } from "../db";
 import { AuthError, type AuthProvider, type AuthUser, type KnownAccount } from "./types";
 import { generateRecoveryCode, hashSecret, normalizeRecovery, randomId, verifySecret, type Secret } from "./crypto";
@@ -16,6 +17,7 @@ interface UserRow {
   login: string;
   loginKey: string;
   displayName: string;
+  avatar?: string;
   hue: number;
   pass: Secret;
   rec: Secret;
@@ -74,6 +76,7 @@ const toUser = (r: UserRow): AuthUser => ({
   id: r.id,
   login: r.login,
   displayName: r.displayName,
+  avatar: normalizeAvatarId(r.avatar) ?? defaultAvatarIdFor(r.login),
   hue: r.hue,
   createdAt: r.createdAt,
   lastLoginAt: r.lastLoginAt,
@@ -131,7 +134,7 @@ export const localProvider: AuthProvider = {
     return toUser(row);
   },
 
-  async signUp({ login, password, displayName, hue: inputHue, remember }) {
+  async signUp({ login, password, displayName, avatar, hue: inputHue, remember }) {
     const lerr = validateLogin(login);
     if (lerr) throw new AuthError("validation", lerr);
     const perr = validatePassword(password, login);
@@ -140,11 +143,13 @@ export const localProvider: AuthProvider = {
     const recoveryCode = generateRecoveryCode();
     const name = (displayName?.trim() || login.trim()).slice(0, 40);
     const resolvedHue = typeof inputHue === "number" ? ((Math.round(inputHue) % 360) + 360) % 360 : Math.floor(Math.random() * 360);
+    const resolvedAvatar = normalizeAvatarId(avatar) ?? defaultAvatarIdFor(login);
     const row: UserRow = {
       id: randomId(),
       login: login.trim(),
       loginKey: login.trim().toLowerCase(),
       displayName: name,
+      avatar: resolvedAvatar,
       hue: resolvedHue,
       pass: await hashSecret(password),
       rec: await hashSecret(normalizeRecovery(recoveryCode)),
@@ -186,6 +191,7 @@ export const localProvider: AuthProvider = {
       if (!n) throw new AuthError("validation", "Имя не может быть пустым");
       next.displayName = n.slice(0, 40);
     }
+    if (patch.avatar !== undefined) next.avatar = normalizeAvatarId(patch.avatar) ?? defaultAvatarIdFor(row.login);
     if (patch.hue !== undefined) next.hue = ((Math.round(patch.hue) % 360) + 360) % 360;
     await adb.users.update(row.id, next);
     return toUser((await adb.users.get(row.id))!);
@@ -254,7 +260,12 @@ export const localProvider: AuthProvider = {
   async listKnown(): Promise<KnownAccount[]> {
     try {
       const rows = await adb.users.orderBy("lastLoginAt").reverse().limit(4).toArray();
-      return rows.map((r) => ({ login: r.login, displayName: r.displayName, hue: r.hue }));
+      return rows.map((r) => ({
+        login: r.login,
+        displayName: r.displayName,
+        avatar: normalizeAvatarId(r.avatar) ?? defaultAvatarIdFor(r.login),
+        hue: r.hue,
+      }));
     } catch {
       return [];
     }

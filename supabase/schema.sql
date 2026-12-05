@@ -10,12 +10,14 @@ create table if not exists public.profiles (
   id           uuid primary key references auth.users (id) on delete cascade,
   login        text,
   display_name text,
+  avatar       text,
   hue          int  default 20,
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
 
 alter table public.profiles add column if not exists login text;
+alter table public.profiles add column if not exists avatar text;
 
 -- Бэкфилл: у всех ранее зарегистрированных по почте пользователей их прежний email становится логином
 insert into public.profiles (id, login, display_name, hue)
@@ -128,7 +130,7 @@ declare
   v_login text;
 begin
   v_login := coalesce(nullif(trim(new.raw_user_meta_data ->> 'login'), ''), lower(new.email));
-  insert into public.profiles (id, login, display_name, hue)
+  insert into public.profiles (id, login, display_name, avatar, hue)
   values (
     new.id,
     v_login,
@@ -137,11 +139,13 @@ begin
       nullif(trim(new.raw_user_meta_data ->> 'login'), ''),
       split_part(new.email, '@', 1)
     ),
+    nullif(trim(new.raw_user_meta_data ->> 'avatar'), ''),
     coalesce((new.raw_user_meta_data ->> 'hue')::int, 20)
   )
   on conflict (id) do update
     set login        = coalesce(nullif(public.profiles.login, ''), excluded.login),
-        display_name = coalesce(nullif(public.profiles.display_name, ''), excluded.display_name);
+        display_name = coalesce(nullif(public.profiles.display_name, ''), excluded.display_name),
+        avatar       = coalesce(excluded.avatar, public.profiles.avatar);
   return new;
 end;
 $$;

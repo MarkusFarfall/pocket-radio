@@ -14,7 +14,9 @@ export interface AuthUser {
   /** Логин пользователя (для старых облачных аккаунтов может совпадать с прежним email) */
   login: string;
   displayName: string;
-  /** оттенок аватара 0–359 */
+  /** идентификатор стокового аватара (или "initials") */
+  avatar?: string;
+  /** оттенок аватара 0–359 (для обратной совместимости) */
   hue: number;
   createdAt: number;
   lastLoginAt?: number;
@@ -24,6 +26,7 @@ export interface AuthUser {
 export interface KnownAccount {
   login: string;
   displayName: string;
+  avatar?: string;
   hue: number;
 }
 
@@ -31,6 +34,7 @@ export interface SignUpInput {
   login: string;
   password: string;
   displayName?: string;
+  avatar?: string;
   hue?: number;
   remember: boolean;
 }
@@ -63,7 +67,7 @@ export interface AuthProvider {
   signUp(i: SignUpInput): Promise<{ user: AuthUser; recoveryCode?: string }>;
   signIn(i: SignInInput): Promise<AuthUser>;
   signOut(): Promise<void>;
-  updateProfile(userId: string, patch: { displayName?: string; hue?: number }): Promise<AuthUser>;
+  updateProfile(userId: string, patch: { displayName?: string; avatar?: string; hue?: number }): Promise<AuthUser>;
   changePassword(userId: string, current: string, next: string): Promise<void>;
   newRecoveryCode?(userId: string, password: string): Promise<string>;
   resetPassword?(i: ResetInput): Promise<{ user: AuthUser; recoveryCode: string }>;

@@ -77,6 +77,12 @@ test.describe("Redesigned High-Contrast 3D Auth & Registration Pass Studio", () 
     await expect(page.getByText(/спектр профиля/i)).toHaveCount(0);
     await expect(page.getByText("от 3 символов")).toBeVisible();
 
+    // Select a stock minimalist AI avatar
+    const vinylRadio = page.getByRole("radio", { name: "Аватар: Винил" });
+    await vinylRadio.click();
+    await expect(vinylRadio).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".auth-pass-studio")).toContainText("Винил");
+
     await page.getByLabel("Логин", { exact: true }).fill("markus_studio");
     await page.getByLabel("Как вас называть").fill("Markus");
     await expect(page.locator(".auth-pass-studio")).toContainText("@markus_studio");

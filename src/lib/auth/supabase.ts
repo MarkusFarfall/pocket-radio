@@ -1,3 +1,4 @@
+import { defaultAvatarIdFor, normalizeAvatarId } from "../avatars";
 import { generateRecoveryCode, normalizeRecovery } from "./crypto";
 import { AuthError, type AuthProvider, type AuthUser } from "./types";
 import { validateLogin, validatePassword } from "./validation";
@@ -75,7 +76,7 @@ interface SbUser {
   email?: string;
   created_at?: string;
   last_sign_in_at?: string;
-  user_metadata?: { login?: string; display_name?: string; hue?: number };
+  user_metadata?: { login?: string; display_name?: string; avatar?: string; hue?: number };
 }
 interface SbSession {
   access_token: string;
@@ -173,6 +174,7 @@ const toUser = (u: SbUser): AuthUser => {
     id: u.id,
     login,
     displayName: u.user_metadata?.display_name || fallbackName || "Пользователь",
+    avatar: normalizeAvatarId(u.user_metadata?.avatar) ?? defaultAvatarIdFor(login),
     hue: typeof u.user_metadata?.hue === "number" ? u.user_metadata.hue : 20,
     createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
     lastLoginAt: u.last_sign_in_at ? Date.parse(u.last_sign_in_at) : undefined,
@@ -258,7 +260,7 @@ export const supabaseProvider: AuthProvider = {
     }
   },
 
-  async signUp({ login, password, displayName, hue: inputHue, remember }) {
+  async signUp({ login, password, displayName, avatar, hue: inputHue, remember }) {
     const cleanLogin = login.trim();
     const lerr = validateLogin(cleanLogin);
     if (lerr) throw new AuthError("validation", lerr);
@@ -266,13 +268,14 @@ export const supabaseProvider: AuthProvider = {
     if (perr) throw new AuthError("validation", perr);
 
     const hue = typeof inputHue === "number" ? ((Math.round(inputHue) % 360) + 360) % 360 : Math.floor(Math.random() * 360);
+    const resolvedAvatar = normalizeAvatarId(avatar) ?? defaultAvatarIdFor(cleanLogin);
     const defaultName = (displayName?.trim() || (cleanLogin.includes("@") ? cleanLogin.split("@")[0] : cleanLogin)).slice(0, 40);
     const raw = await call<Record<string, unknown>>("/auth/v1/signup", {
       method: "POST",
       body: {
         email: loginToAuthIdentifier(cleanLogin),
         password,
-        data: { login: cleanLogin, display_name: defaultName, hue },
+        data: { login: cleanLogin, display_name: defaultName, avatar: resolvedAvatar, hue },
       },
     });
     if (!raw.access_token) {
@@ -317,6 +320,7 @@ export const supabaseProvider: AuthProvider = {
     if (!token) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
     const data: Record<string, unknown> = {};
     if (patch.displayName !== undefined) data.display_name = patch.displayName.trim().slice(0, 40);
+    if (patch.avatar !== undefined) data.avatar = normalizeAvatarId(patch.avatar) ?? "initials";
     if (patch.hue !== undefined) data.hue = patch.hue;
     const u = await call<SbUser>("/auth/v1/user", { method: "PUT", token, body: { data } });
     const s = load();
