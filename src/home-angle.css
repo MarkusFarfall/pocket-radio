@@ -98,3 +98,158 @@
   box-shadow: none;
   border-color: color-mix(in srgb, var(--ink) 14%, var(--line));
 }
+
+/* ==========================================================================
+   Вторая партия AV6–AV10: другие визуальные языки
+   ========================================================================== */
+
+/* ---------- AV6 · ГОСТ-штамп: рамки 2px + нумерованные «листы» ---------- */
+.home-av-6,
+.home-av-6 * {
+  border-radius: 0 !important;
+}
+
+.home-av-6 {
+  counter-reset: hav-sheet;
+}
+
+.home-av-6 .home-col-card,
+.home-av-6 .home-activity-card {
+  counter-increment: hav-sheet;
+  position: relative;
+  border: 2px solid var(--ink);
+}
+
+.home-av-6 .home-col-card::before,
+.home-av-6 .home-activity-card::before {
+  content: "ЛИСТ " counter(hav-sheet);
+  position: absolute;
+  top: -9px;
+  left: 14px;
+  z-index: 1;
+  padding: 1px 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.home-av-6 .home-hero-deck {
+  border: 2px solid var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: 4px;
+}
+
+/* ---------- AV7 · Ступени: пиксельные ступенчатые углы ---------- */
+.home-av-7,
+.home-av-7 * {
+  border-radius: 0 !important;
+}
+
+.home-av-7 .home-hero-deck,
+.home-av-7 .home-col-card,
+.home-av-7 .home-activity-card {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 16px) 0,
+    calc(100% - 16px) 8px,
+    100% 8px,
+    100% 100%,
+    8px 100%,
+    8px calc(100% - 8px),
+    0 calc(100% - 8px)
+  );
+}
+
+.home-av-7 .home-pick-tile {
+  clip-path: polygon(0 0, calc(100% - 9px) 0, calc(100% - 9px) 5px, 100% 5px, 100% 100%, 5px 100%, 5px calc(100% - 5px), 0 calc(100% - 5px));
+}
+
+/* ---------- AV8 · Купон: квадратные выемки + перфорация ---------- */
+.home-av-8,
+.home-av-8 * {
+  border-radius: 0 !important;
+}
+
+.home-av-8 .home-col-card,
+.home-av-8 .home-activity-card {
+  position: relative;
+  clip-path: polygon(
+    0 0, 100% 0,
+    100% calc(50% - 9px), calc(100% - 10px) calc(50% - 9px),
+    calc(100% - 10px) calc(50% + 9px), 100% calc(50% + 9px),
+    100% 100%, 0 100%,
+    0 calc(50% + 9px), 10px calc(50% + 9px),
+    10px calc(50% - 9px), 0 calc(50% - 9px)
+  );
+}
+
+.home-av-8 .home-col-card::after,
+.home-av-8 .home-activity-card::after {
+  content: "";
+  position: absolute;
+  left: 2.2rem;
+  top: 0.7rem;
+  bottom: 0.7rem;
+  border-left: 1.5px dashed color-mix(in srgb, var(--ink) 26%, transparent);
+  pointer-events: none;
+}
+
+.home-av-8 .home-hero-deck {
+  clip-path: polygon(0 0, 100% 0, 100% calc(50% - 11px), calc(100% - 12px) calc(50% - 11px), calc(100% - 12px) calc(50% + 11px), 100% calc(50% + 11px), 100% 100%, 0 100%);
+}
+
+/* ---------- AV9 · Плашки: чернильные шапки секций ---------- */
+.home-av-9,
+.home-av-9 * {
+  border-radius: 0 !important;
+}
+
+.home-av-9 .home-col-head {
+  margin: -0.9rem -0.95rem 0.85rem;
+  padding: 0.55rem 0.95rem;
+  background: var(--ink);
+}
+
+.home-av-9 .home-col-head h2,
+.home-av-9 .home-col-head .home-col-title {
+  color: var(--bg);
+}
+
+.home-av-9 .home-col-head .home-sec-kicker,
+.home-av-9 .home-col-head .home-col-note {
+  color: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+.home-av-9 .home-hero-deck {
+  border: 2px solid var(--ink);
+}
+
+/* ---------- AV10 · Нео-брутализм: жёсткие тени ---------- */
+.home-av-10,
+.home-av-10 * {
+  border-radius: 0 !important;
+}
+
+.home-av-10 .home-hero-deck {
+  border: 2px solid var(--ink);
+  box-shadow: 8px 8px 0 0 var(--accent);
+}
+
+.home-av-10 .home-col-card,
+.home-av-10 .home-activity-card {
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 0 var(--ink);
+}
+
+.home-av-10 .home-pick-tile {
+  border: 1.5px solid var(--ink);
+  box-shadow: 3px 3px 0 0 var(--ink);
+}
+
+.home-av-10 .home-pick-tile:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 5px 5px 0 0 var(--ink);
+}
