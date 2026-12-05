@@ -1,17 +1,18 @@
 /* ==========================================================================
-   Pocket Radio — Base Home («Эфирный хаб в 1 клик»)
-   Tactile 3D industrial minimalism · Palette-aware Light & Dark surfaces
+   Pocket Radio — Base Home v3
+   Flat engineering-print hardware: no gradients, hairlines, dot grids,
+   mechanical keycaps, tuner needle sweeps and scanning lines.
    ========================================================================== */
 
 .home-hub-root {
   position: relative;
 }
 
-/* ---------- Staggered entrance motion ---------- */
-@keyframes home-rise-in {
+/* ---------- Kinetic staggered entrance ---------- */
+@keyframes home-stage-rise {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 14px, 0);
   }
   to {
     opacity: 1;
@@ -20,42 +21,137 @@
 }
 
 .home-enter-1 {
-  animation: home-rise-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-stage-rise 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .home-enter-2 {
-  animation: home-rise-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+  animation: home-stage-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
 }
 .home-enter-3 {
-  animation: home-rise-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
-}
-.home-enter-4 {
-  animation: home-rise-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+  animation: home-stage-rise 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
 }
 
-@keyframes home-tab-swap {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.995);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.home-tab-panel {
-  animation: home-tab-swap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* ---------- Live status beacon ---------- */
 @keyframes home-live-pulse {
   0%, 100% {
     transform: scale(1);
     opacity: 1;
   }
   50% {
-    transform: scale(1.32);
+    transform: scale(1.38);
+    opacity: 0.48;
+  }
+}
+
+@keyframes home-fav-pop {
+  0% {
+    transform: scale(0.82);
+  }
+  55% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes home-cursor-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes home-name-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes home-bracket-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes home-scan-idle {
+  0% {
+    top: 6px;
+    opacity: 0;
+  }
+  9% {
+    opacity: 0.11;
+  }
+  92% {
+    opacity: 0.11;
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+  }
+}
+
+/* The scan line travels the full deck height (animated `top`). */
+.home-hero-scan {
+  pointer-events: none;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 6px;
+  height: 1px;
+  background: var(--ink);
+  opacity: 0;
+  animation: home-scan-idle 9s linear 1.4s infinite;
+}
+
+.home-hero-scan--live {
+  background: var(--accent);
+  animation-duration: 5.5s;
+}
+
+@keyframes home-scan-live {
+  0% {
+    top: 6px;
+    opacity: 0;
+  }
+  9% {
     opacity: 0.55;
+  }
+  92% {
+    opacity: 0.55;
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+  }
+}
+
+.home-hero-scan--live {
+  animation-name: home-scan-live;
+}
+
+@keyframes home-needle-set {
+  from {
+    left: 2%;
+  }
+}
+
+@keyframes home-sig-dance {
+  0%, 100% {
+    height: 3px;
+  }
+  50% {
+    height: 11px;
   }
 }
 
@@ -64,170 +160,283 @@
   height: 7px;
   border-radius: 9999px;
   background: var(--accent);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .home-live-dot--active {
-  animation: home-live-pulse 1.9s ease-in-out infinite;
+  animation: home-live-pulse 1.8s ease-in-out infinite;
 }
 
-/* ---------- 3D Broadcast Receiver Deck ---------- */
-.home-hero-perspective {
-  perspective: 1200px;
-  min-width: 0;
+/* Blinking terminal cursor after «ON AIR» */
+.home-cursor-blink {
+  display: inline-block;
+  width: 6px;
+  height: 11px;
+  margin-left: 5px;
+  transform: translateY(1px);
+  background: var(--accent);
+  animation: home-cursor-blink 1.1s steps(1, start) infinite;
 }
 
+/* ---------- Section Architectural Index Header ---------- */
+.home-sec-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------- Flat Engineering-Print Receiver Card ---------- */
 .home-hero-deck {
-  --hero-rx: 0deg;
-  --hero-ry: 0deg;
-  --hero-mx: 28%;
-  --hero-my: 22%;
-  --hero-hue: 18;
   position: relative;
   min-width: 0;
   overflow: hidden;
   border-radius: 1.5rem;
-  background: linear-gradient(
-    152deg,
-    var(--surface) 0%,
-    color-mix(in srgb, var(--surface) 68%, var(--surface-2)) 58%,
-    var(--surface-2) 100%
-  );
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
   box-shadow:
-    0 20px 42px -22px rgb(28 25 20 / 0.18),
-    0 4px 12px -4px rgb(28 25 20 / 0.07),
-    0 1px 0 color-mix(in srgb, var(--surface) 88%, #ffffff) inset;
+    0 22px 44px -30px rgb(28 25 20 / 0.35),
+    0 1px 0 rgb(255 255 255 / 0.5) inset;
   color: var(--ink);
-  transform-style: preserve-3d;
-  transform: rotateX(var(--hero-rx)) rotateY(var(--hero-ry));
   transition:
-    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.36s ease,
-    border-color 0.25s ease;
+    border-color 0.28s ease,
+    box-shadow 0.28s ease;
+}
+
+.home-hero-deck:hover {
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--line));
 }
 
 .dark .home-hero-deck {
-  background: linear-gradient(
-    152deg,
-    color-mix(in srgb, var(--surface) 82%, var(--surface-2)) 0%,
-    var(--surface) 58%,
-    color-mix(in srgb, var(--surface) 72%, var(--bg)) 100%
-  );
-  border-color: color-mix(in srgb, var(--ink) 10%, var(--line));
   box-shadow:
-    0 24px 50px -24px rgb(0 0 0 / 0.72),
-    0 1px 0 rgb(255 255 255 / 0.07) inset;
+    0 26px 52px -30px rgb(0 0 0 / 0.8),
+    0 1px 0 rgb(255 255 255 / 0.06) inset;
 }
 
 .home-hero-deck--active {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
-/* Soft station-tinted aura + interactive pointer specular sheen */
-.home-hero-aura {
+/* Flat accent hairline along the top edge */
+.home-hero-topline {
   pointer-events: none;
   position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(360px circle at 12% 18%, hsl(var(--hero-hue) 78% 60% / 0.15), transparent 68%),
-    radial-gradient(420px circle at var(--hero-mx) var(--hero-my), color-mix(in srgb, var(--surface) 75%, transparent), transparent 64%);
-  opacity: 0.92;
+  top: 0;
+  left: 1.6rem;
+  right: 1.6rem;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0.9;
 }
 
-.dark .home-hero-aura {
-  background:
-    radial-gradient(380px circle at 12% 18%, hsl(var(--hero-hue) 78% 54% / 0.2), transparent 68%),
-    radial-gradient(440px circle at var(--hero-mx) var(--hero-my), rgb(255 255 255 / 0.06), transparent 64%);
+/* Corner registration brackets — draw in on mount, nudge on hover */
+.home-hero-bracket {
+  pointer-events: none;
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  opacity: 0;
+  animation: home-bracket-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Precision industrial grid watermark along top right */
+.home-hero-bracket.br-tl {
+  top: 9px;
+  left: 9px;
+  border-top: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-top-left-radius: 7px;
+}
+
+.home-hero-bracket.br-tr {
+  top: 9px;
+  right: 9px;
+  border-top: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-right: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-top-right-radius: 7px;
+}
+
+.home-hero-bracket.br-bl {
+  bottom: 9px;
+  left: 9px;
+  border-bottom: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-bottom-left-radius: 7px;
+}
+
+.home-hero-bracket.br-br {
+  bottom: 9px;
+  right: 9px;
+  border-bottom: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-right: 2px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  border-bottom-right-radius: 7px;
+}
+
+.home-hero-deck--active .home-hero-bracket {
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.home-hero-deck:hover .br-tl {
+  transform: translate(-3px, -3px);
+}
+.home-hero-deck:hover .br-tr {
+  transform: translate(3px, -3px);
+}
+.home-hero-deck:hover .br-bl {
+  transform: translate(-3px, 3px);
+}
+.home-hero-deck:hover .br-br {
+  transform: translate(3px, 3px);
+}
+
+/* Precision dot matrix in corner (hard-stop pattern, not a wash) */
 .home-hero-gridmark {
   pointer-events: none;
   position: absolute;
   top: 0;
   right: 0;
-  width: 240px;
-  height: 150px;
-  background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1px);
-  background-size: 14px 14px;
-  mask-image: radial-gradient(ellipse at top right, #000 18%, transparent 72%);
-  -webkit-mask-image: radial-gradient(ellipse at top right, #000 18%, transparent 72%);
+  width: 220px;
+  height: 140px;
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 13%, transparent) 1px, transparent 1.2px);
+  background-size: 13px 13px;
+  mask-image: radial-gradient(ellipse at top right, #000 16%, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse at top right, #000 16%, transparent 70%);
 }
 
-/* 3D Turntable / Cover Plinth */
-.home-cover-plinth {
+/* Station name slides in whenever the wave changes */
+.home-hero-name {
+  animation: home-name-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ---------- Flat Platter Stage on Left ---------- */
+.home-platter-well {
   position: relative;
   flex-shrink: 0;
-  border-radius: 1.25rem;
-  padding: 0.45rem;
-  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 100%);
-  border: 1px solid color-mix(in srgb, var(--ink) 11%, var(--line));
-  box-shadow:
-    0 16px 30px -16px rgb(28 25 20 / 0.26),
-    0 1px 0 color-mix(in srgb, var(--surface) 85%, #ffffff) inset;
-  transform: translateZ(16px);
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+  border-radius: 1.3rem;
+  padding: 0.6rem;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, var(--line));
+  box-shadow: 0 12px 24px -18px rgb(28 25 20 / 0.4);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease;
 }
 
-.dark .home-cover-plinth {
-  background: linear-gradient(160deg, var(--surface-2) 0%, var(--surface) 100%);
-  box-shadow:
-    0 18px 34px -16px rgb(0 0 0 / 0.72),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
+.dark .home-platter-well {
+  background: color-mix(in srgb, var(--surface-2) 70%, var(--bg));
+  box-shadow: 0 14px 28px -18px rgb(0 0 0 / 0.8);
 }
 
-.home-hero-deck:hover .home-cover-plinth {
-  transform: translateZ(24px) translateY(-2px);
+.home-hero-deck:hover .home-platter-well {
+  transform: translateY(-2px);
 }
 
-.home-cover-ring {
+/* Micro corner screws on platter */
+.home-platter-rivet {
   pointer-events: none;
   position: absolute;
-  inset: -4px;
-  border-radius: 1.45rem;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 48%, transparent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
 }
 
-.home-cover-ring--active {
-  opacity: 1;
-}
-
-/* Recessed Oscilloscope & Live Metadata Well */
-.home-scope-well {
+/* Top-Right Dedicated Architectural Favorite Latch */
+.home-fav-latch {
   position: relative;
-  margin-top: 0.85rem;
-  border-radius: 0.95rem;
-  padding: 0.55rem 0.75rem;
-  background: color-mix(in srgb, var(--surface-2) 78%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--ink) 8%, var(--line));
-  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.05);
+  display: inline-flex;
+  height: 2.5rem;
+  width: 2.5rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, var(--line));
+  box-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.25);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    color 0.2s ease,
+    background-color 0.2s ease;
 }
 
-.dark .home-scope-well {
-  background: color-mix(in srgb, var(--bg) 72%, #000000);
-  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45);
+.home-fav-latch:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 32%, var(--line));
+  transform: translateY(-1px) scale(1.04);
 }
 
-/* Tactile Hardware Controls on Hero Deck */
+.home-fav-latch:active {
+  transform: scale(0.93);
+}
+
+.home-fav-latch--active,
+.home-fav-latch--active:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.home-fav-latch--active svg {
+  animation: home-fav-pop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Frameless Kinetic Tuner Scale & Spectrum ---------- */
+.home-tuner-strip {
+  position: relative;
+  margin-top: 0.9rem;
+  padding-top: 0.65rem;
+  padding-bottom: 0.35rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+}
+
+/* Needle sweeps from the left edge to the station frequency on every mount */
+.home-tuner-needle {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--needle-pct, 50%);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  animation: home-needle-set 0.9s cubic-bezier(0.3, 0.9, 0.3, 1) both;
+}
+
+.home-tuner-needle::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 8px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ---------- Focused Tactile Transport Keys ---------- */
 .home-play-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  border-radius: 0.85rem;
-  padding: 0.65rem 1.25rem;
+  gap: 0.55rem;
+  min-height: 2.65rem;
+  border-radius: 0.9rem;
+  padding: 0.6rem 1.35rem;
   font-size: 0.875rem;
   font-weight: 700;
   background: var(--accent);
   color: var(--accent-ink);
   border: 1px solid color-mix(in srgb, var(--accent) 78%, #000);
   box-shadow:
-    0 10px 22px -10px color-mix(in srgb, var(--accent) 68%, transparent),
-    0 1px 0 rgb(255 255 255 / 0.28) inset;
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease, box-shadow 0.18s ease;
+    0 3px 0 color-mix(in srgb, var(--accent) 68%, #000),
+    0 10px 20px -14px rgb(28 25 20 / 0.5);
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .home-play-cta:hover {
@@ -236,284 +445,556 @@
 }
 
 .home-play-cta:active {
-  transform: scale(0.97);
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 68%, #000);
 }
 
-.home-ctrl-pill {
+.home-ctrl-key {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
-  border-radius: 0.8rem;
-  padding: 0.58rem 0.85rem;
+  gap: 0.45rem;
+  min-height: 2.65rem;
+  border-radius: 0.9rem;
+  padding: 0.55rem 0.95rem;
   font-size: 0.8125rem;
   font-weight: 600;
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--ink) 11%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
   box-shadow:
-    0 3px 8px -4px rgb(0 0 0 / 0.1),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
+    0 3px 0 color-mix(in srgb, var(--ink) 7%, transparent),
+    0 6px 14px -10px rgb(0 0 0 / 0.2);
   transition:
-    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.18s ease,
     background-color 0.18s ease,
-    color 0.18s ease;
+    box-shadow 0.16s ease;
 }
 
-.home-ctrl-pill:hover {
-  border-color: color-mix(in srgb, var(--ink) 25%, var(--line));
-  background: color-mix(in srgb, var(--surface) 82%, var(--surface-2));
+.home-ctrl-key:hover {
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--line));
+  background: color-mix(in srgb, var(--surface) 85%, var(--surface-2));
   transform: translateY(-1px);
 }
 
-.home-ctrl-pill:active {
-  transform: scale(0.97);
-}
-
-.dark .home-ctrl-pill {
-  background: var(--surface-2);
-  box-shadow:
-    0 4px 10px -4px rgb(0 0 0 / 0.45),
-    0 1px 0 rgb(255 255 255 / 0.06) inset;
-}
-
-.dark .home-ctrl-pill:hover {
-  background: color-mix(in srgb, var(--surface-2) 80%, var(--ink));
-}
-
-.home-ctrl-pill--active {
-  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
-}
-
-.dark .home-ctrl-pill--active {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
-}
-
-/* ---------- Right Telemetry Console ---------- */
-.home-telemetry-console {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  border-radius: 1.5rem;
-  padding: 1.25rem;
-  background: linear-gradient(
-    165deg,
-    var(--surface) 0%,
-    color-mix(in srgb, var(--surface) 64%, var(--surface-2)) 100%
-  );
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
-  box-shadow:
-    0 16px 34px -20px rgb(28 25 20 / 0.15),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
-}
-
-.dark .home-telemetry-console {
-  box-shadow:
-    0 20px 40px -22px rgb(0 0 0 / 0.65),
-    0 1px 0 rgb(255 255 255 / 0.06) inset;
-}
-
-.home-metric-well {
-  border-radius: 0.95rem;
-  padding: 0.72rem 0.82rem;
-  background: color-mix(in srgb, var(--surface-2) 76%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
-}
-
-.dark .home-metric-well {
-  background: color-mix(in srgb, var(--bg) 68%, #000000);
-}
-
-/* ---------- 1-Click Tactile Preset Matrix Pads ---------- */
-.home-pad-card {
-  --pad-rx: 0deg;
-  --pad-ry: 0deg;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  border-radius: 1.05rem;
-  padding: 0.55rem 0.65rem 0.55rem 0.55rem;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
-  box-shadow:
-    0 8px 20px -14px rgb(28 25 20 / 0.16),
-    0 1px 0 rgb(255 255 255 / 0.06) inset;
-  transform: perspective(760px) rotateX(var(--pad-rx)) rotateY(var(--pad-ry));
-  transition:
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.2s ease,
-    box-shadow 0.24s ease,
-    background-color 0.2s ease;
-}
-
-.home-pad-card:hover {
-  border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
-  background: color-mix(in srgb, var(--surface) 88%, var(--surface-2));
-  box-shadow:
-    0 14px 28px -14px rgb(28 25 20 / 0.22),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
-}
-
-.dark .home-pad-card {
-  box-shadow:
-    0 10px 24px -14px rgb(0 0 0 / 0.55),
-    0 1px 0 rgb(255 255 255 / 0.05) inset;
-}
-
-.home-pad-card--current {
-  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-}
-
-/* ---------- Tactile Mood Keycaps ---------- */
-.home-mood-key {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 0.7rem;
-  border-radius: 1rem;
-  padding: 0.55rem 0.95rem 0.55rem 0.6rem;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
-  box-shadow:
-    0 3px 0 color-mix(in srgb, var(--ink) 7%, transparent),
-    0 8px 18px -12px rgb(28 25 20 / 0.16);
-  transition:
-    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.16s ease,
-    border-color 0.18s ease;
-}
-
-.home-mood-key:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  box-shadow:
-    0 5px 0 color-mix(in srgb, var(--ink) 8%, transparent),
-    0 12px 22px -12px rgb(28 25 20 / 0.22);
-}
-
-.home-mood-key:active {
-  transform: translateY(1px);
+.home-ctrl-key:active {
+  transform: translateY(2px);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
 }
 
-.dark .home-mood-key {
-  box-shadow:
-    0 3px 0 rgb(0 0 0 / 0.45),
-    0 10px 20px -12px rgb(0 0 0 / 0.55);
-}
-
-/* ---------- Spring Segmented Library Switcher ---------- */
-.home-library-shell {
-  border-radius: 1.4rem;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
-  box-shadow: 0 16px 34px -22px rgb(28 25 20 / 0.16);
-}
-
-.dark .home-library-shell {
-  box-shadow: 0 18px 38px -22px rgb(0 0 0 / 0.6);
-}
-
-.home-seg-track {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 0.9rem;
-  padding: 0.25rem;
-  background: color-mix(in srgb, var(--surface-2) 82%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
-}
-
-.dark .home-seg-track {
-  background: color-mix(in srgb, var(--bg) 70%, #000000);
-}
-
-.home-seg-thumb {
-  pointer-events: none;
-  position: absolute;
-  top: 0.25rem;
-  bottom: 0.25rem;
-  left: 0.25rem;
-  width: calc((100% - 0.5rem) / 3);
-  border-radius: 0.68rem;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
-  box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.14);
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.dark .home-seg-thumb {
+.dark .home-ctrl-key {
   background: var(--surface-2);
-  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.55);
+  box-shadow:
+    0 3px 0 rgb(0 0 0 / 0.48),
+    0 8px 16px -10px rgb(0 0 0 / 0.5);
+}
+
+.home-ctrl-key--active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.dark .home-ctrl-key--active {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+}
+
+/* ---------- Right Instrument Console (flat) ---------- */
+.home-chrono-console {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  padding: 1.2rem 1.3rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 13%, var(--line));
+  box-shadow: 0 16px 34px -28px rgb(28 25 20 / 0.4);
+}
+
+.dark .home-chrono-console {
+  box-shadow: 0 20px 40px -28px rgb(0 0 0 / 0.75);
+}
+
+/* ---------- Preset Keyboard («Быстрый пульт») ---------- */
+.home-preset-key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 126px;
+  padding: 0.7rem 0.75rem 0.6rem;
+  border-radius: 0.9rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow:
+    0 2px 0 color-mix(in srgb, var(--ink) 7%, transparent),
+    0 10px 20px -18px rgb(28 25 20 / 0.4);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.home-preset-key:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ink) 28%, var(--line));
+  box-shadow:
+    0 4px 0 color-mix(in srgb, var(--ink) 8%, transparent),
+    0 14px 26px -18px rgb(28 25 20 / 0.45);
+}
+
+.dark .home-preset-key {
+  background: var(--surface);
+  box-shadow:
+    0 2px 0 rgb(0 0 0 / 0.5),
+    0 12px 24px -18px rgb(0 0 0 / 0.7);
+}
+
+.dark .home-preset-key:hover {
+  box-shadow:
+    0 4px 0 rgb(0 0 0 / 0.55),
+    0 16px 30px -18px rgb(0 0 0 / 0.75);
+}
+
+.home-preset-key--live {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.home-preset-key-num {
+  display: inline-flex;
+  min-width: 1.6rem;
+  justify-content: center;
+  padding: 0.1rem 0.32rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--ink) 75%, transparent);
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.home-preset-key-num--live {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.home-preset-key-hit {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.home-preset-play {
+  display: flex;
+  height: 2.05rem;
+  width: 2.05rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
+  background: var(--surface-2);
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-preset-key:hover .home-preset-play {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  transform: scale(1.05);
+}
+
+.home-preset-play--live {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Flat signal bars at the bottom of each key */
+.home-preset-sig {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 11px;
+  margin-top: 0.55rem;
+}
+
+.home-preset-sig i {
+  width: 3px;
+  height: 3px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  transition: background-color 0.2s ease;
+}
+
+.home-preset-key:hover .home-preset-sig i {
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+.home-preset-key--live .home-preset-sig i {
+  background: var(--accent);
+  animation: home-sig-dance 0.9s ease-in-out infinite;
+}
+
+.home-preset-key--live .home-preset-sig i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.home-preset-key--live .home-preset-sig i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.home-preset-key--live .home-preset-sig i:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.home-preset-key--live .home-preset-sig i:nth-child(5) {
+  animation-delay: 0.48s;
+}
+
+/* ---------- «Выбор для вас»: быстрые плитки рядом с декой ---------- */
+.home-pick-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.9rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow:
+    0 2px 0 color-mix(in srgb, var(--ink) 6%, transparent),
+    0 10px 18px -16px rgb(28 25 20 / 0.35);
+  text-align: left;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.home-pick-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ink) 28%, var(--line));
+}
+
+.home-pick-tile:active {
+  transform: translateY(1px);
+}
+
+.dark .home-pick-tile {
+  box-shadow:
+    0 2px 0 rgb(0 0 0 / 0.45),
+    0 10px 20px -14px rgb(0 0 0 / 0.6);
+}
+
+.home-pick-art {
+  display: block;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+/* ---------- Медиатека: три редакционные колонки ---------- */
+.home-col-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.9rem 0.9rem 0.75rem;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow: 0 14px 30px -26px rgb(28 25 20 / 0.4);
+}
+
+.dark .home-col-card {
+  box-shadow: 0 16px 34px -26px rgb(0 0 0 / 0.7);
+}
+
+.home-col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0 0.35rem 0.55rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  margin-bottom: 0.45rem;
+}
+
+.home-col-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.home-col-note {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.home-row-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  width: 100%;
+  padding: 0.42rem 0.5rem;
+  border-radius: 0.8rem;
+  text-align: left;
+  transition: background-color 0.16s ease;
+}
+
+.home-row-item:hover {
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+}
+
+.dark .home-row-item:hover {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+
+.home-row-art {
+  display: block;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.home-row-progress {
+  position: absolute;
+  left: 3.05rem;
+  right: 1.4rem;
+  bottom: 0.28rem;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+
+.home-row-progress > i {
+  position: absolute;
+  inset: 0;
+  width: var(--pct, 0%);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.home-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.home-chip--ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 32%, transparent);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+
+.home-col-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0.25rem 0.35rem 0.4rem;
+  padding: 0.9rem;
+  border-radius: 0.9rem;
+  border: 1px dashed color-mix(in srgb, var(--ink) 18%, var(--line));
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.home-col-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  min-height: 2.1rem;
+  border-radius: 0.75rem;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.home-col-foot:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+
+/* ---------- Активность: недельная сводка ---------- */
+.home-activity-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 0.95rem 0.85rem;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow: 0 14px 30px -26px rgb(28 25 20 / 0.4);
+}
+
+.dark .home-activity-card {
+  box-shadow: 0 16px 34px -26px rgb(0 0 0 / 0.7);
+}
+
+.home-activity-kpi {
+  padding: 0.7rem 0.85rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+}
+
+.home-activity-kpi strong {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-activity-kpi span {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.home-activity-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 0.8rem;
+  padding: 0 0.25rem;
+}
+
+.home-daybar-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.home-daybar-col > span {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.home-daybar-track {
+  display: flex;
+  align-items: flex-end;
+  height: 46px;
+  width: 100%;
+  padding: 0 3px;
+}
+
+.home-daybar {
+  width: 100%;
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-daybar--lit {
+  background: var(--accent);
 }
 
 /* ---------- Curated Pack Cards ---------- */
 .home-pack-card {
   position: relative;
   overflow: hidden;
-  border-radius: 1.15rem;
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
-  box-shadow: 0 12px 26px -16px rgb(28 25 20 / 0.25);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  border-radius: 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow: 0 10px 22px -18px rgb(28 25 20 / 0.4);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
 }
 
 .home-pack-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 18px 34px -16px rgb(28 25 20 / 0.34);
+  transform: translateY(-4px);
+  box-shadow: 0 16px 30px -18px rgb(28 25 20 / 0.5);
 }
 
 .dark .home-pack-card {
-  box-shadow: 0 14px 30px -16px rgb(0 0 0 / 0.65);
+  box-shadow: 0 12px 26px -16px rgb(0 0 0 / 0.7);
 }
 
-/* ---------- Empty State 3D Receiver Stage ---------- */
+/* ---------- Empty State Receiver Stage (flat) ---------- */
 .home-empty-chassis {
   position: relative;
   overflow: hidden;
-  border-radius: 1.75rem;
-  background: linear-gradient(
-    155deg,
-    var(--surface) 0%,
-    color-mix(in srgb, var(--surface) 64%, var(--surface-2)) 62%,
-    var(--surface-2) 100%
-  );
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
-  box-shadow:
-    0 24px 52px -26px rgb(28 25 20 / 0.2),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
+  border-radius: 1.6rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow: 0 18px 40px -30px rgb(28 25 20 / 0.4);
 }
 
 .dark .home-empty-chassis {
-  box-shadow:
-    0 28px 60px -26px rgb(0 0 0 / 0.72),
-    0 1px 0 rgb(255 255 255 / 0.08) inset;
+  box-shadow: 0 22px 48px -30px rgb(0 0 0 / 0.75);
 }
 
-/* Reduced Motion Respect */
+/* ---------- Reduced Motion Respect ---------- */
 @media (prefers-reduced-motion: reduce) {
   .home-hero-deck,
-  .home-pad-card,
-  .home-seg-thumb,
+  .home-hero-scan,
+  .home-hero-bracket,
+  .home-hero-name,
+  .home-tuner-needle,
+  .home-preset-key,
+  .home-preset-sig i,
+  .home-cursor-blink,
   .home-enter-1,
   .home-enter-2,
-  .home-enter-3,
-  .home-enter-4,
-  .home-tab-panel {
+  .home-enter-3 {
     animation: none !important;
-    transform: none !important;
     transition: none !important;
+  }
+
+  .home-hero-bracket {
+    opacity: 1 !important;
   }
 }
 
-[data-motion="reduced"] .home-hero-deck,
-[data-motion="reduced"] .home-pad-card {
-  transform: none !important;
+[data-motion="reduced"] .home-hero-scan,
+[data-motion="reduced"] .home-tuner-needle,
+[data-motion="reduced"] .home-preset-sig i,
+[data-motion="reduced"] .home-cursor-blink {
+  animation: none !important;
 }

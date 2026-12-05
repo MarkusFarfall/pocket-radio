@@ -7,8 +7,8 @@ async function openAsGuest(page: Page) {
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
 }
 
-test.describe("Redesigned Base Home («Эфирный хаб в 1 клик»)", () => {
-  test("empty state renders warm light-mode 3D receiver chassis with live oscilloscope and starter install", async ({ page }) => {
+test.describe("Redesigned Base Home v2 & Kinetic Equalizer Studio", () => {
+  test("empty state renders warm light-mode 3D receiver chassis with live frequency tuner and starter install", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
     await openAsGuest(page);
 
@@ -16,92 +16,80 @@ test.describe("Redesigned Base Home («Эфирный хаб в 1 клик»)", 
     await expect(chassis).toBeVisible();
     await expect(chassis.locator("canvas")).toBeVisible();
 
-    // Verify Light Mode chassis is bright warm ceramic, NOT a dark/black slab
-    const bgLuminance = await chassis.evaluate((el) => {
-      const bg = getComputedStyle(el).backgroundImage;
-      return bg;
+    const bg = await chassis.evaluate((el) => {
+      const c = getComputedStyle(el).backgroundColor;
+      const m = c.match(/\d+/g) ?? [];
+      return { color: c, light: m.length >= 3 && Number(m[0]) > 200 && Number(m[1]) > 200 && Number(m[2]) > 200 };
     });
-    expect(bgLuminance).toContain("rgb(255, 255, 255)");
+    expect(bg.light, `тёплый светлый фон шасси: ${bg.color}`).toBe(true);
 
     await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
     await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
   });
 
-  test("desktop Studio Home delivers 3D tilt, 1-click sleep/EQ/favorite controls, preset matrix, and spring library tabs", async ({ page }) => {
+  test("removes Под настроение, Сон, and Весь каталог on hero; places ♥ in top-right; opens kinetic Equalizer modal; renders 8-channel launchpad", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 920 });
     await openAsGuest(page);
     await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
     await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
 
+    // 1. «Под настроение» is completely removed
+    await expect(page.getByRole("heading", { name: "Под настроение" })).toHaveCount(0);
+
     const hero = page.locator("[data-home-hero]");
     await expect(hero).toBeVisible();
-    await expect(hero.locator("canvas")).toBeVisible();
 
-    // 1. Verify Light Mode hero deck is warm ceramic (not a pitch-black gradient slab)
-    const heroTextColor = await hero.evaluate((el) => getComputedStyle(el).color);
-    expect(heroTextColor).not.toBe("rgb(255, 255, 255)");
+    // 2. Sleep («Сон») and «Весь каталог» buttons are removed from the Hero card
+    await expect(hero.getByRole("button", { name: /Сон/ })).toHaveCount(0);
+    await expect(hero.getByRole("button", { name: /Весь каталог/ })).toHaveCount(0);
 
-    // 2. Verify 3D pointer tilt responds to pointer movement and resets on leave
-    const box = (await hero.boundingBox())!;
-    await page.mouse.move(box.x + box.width * 0.82, box.y + box.height * 0.22);
-    const tiltDuringHover = await hero.evaluate((el) => ({
-      rx: el.style.getPropertyValue("--hero-rx"),
-      ry: el.style.getPropertyValue("--hero-ry"),
-    }));
-    expect(tiltDuringHover.rx).not.toBe("0deg");
-    expect(tiltDuringHover.ry).not.toBe("0deg");
+    // 3. Favorite ♥ latch sits cleanly in the top-right corner above the transport bar
+    const favBtn = hero.getByRole("button", { name: "В избранное" });
+    const playBtn = hero.getByRole("button", { name: "Слушать" });
+    const favBox = (await favBtn.boundingBox())!;
+    const playBox = (await playBtn.boundingBox())!;
+    expect(favBox.y + favBox.height).toBeLessThan(playBox.y);
+    expect(favBox.x).toBeGreaterThan(playBox.x + 120);
 
-    await page.mouse.move(10, 10);
-    const tiltAtRest = await hero.evaluate((el) => ({
-      rx: el.style.getPropertyValue("--hero-rx"),
-      ry: el.style.getPropertyValue("--hero-ry"),
-    }));
-    expect(tiltAtRest).toEqual({ rx: "0deg", ry: "0deg" });
-
-    // 3. 1-click Sleep Timer cycles 15m -> 30m -> 60m -> Off
-    const sleepBtn = hero.getByRole("button", { name: /^Сон/ });
-    await sleepBtn.click();
-    await expect(hero.getByRole("button", { name: /Сон · 15 м/ })).toBeVisible();
-    await hero.getByRole("button", { name: /Сон · 15 м/ }).click();
-    await expect(hero.getByRole("button", { name: /Сон · 30 м/ })).toBeVisible();
-    await hero.getByRole("button", { name: /Сон · 30 м/ }).click();
-    await expect(hero.getByRole("button", { name: /Сон · 60 м/ })).toBeVisible();
-    await hero.getByRole("button", { name: /Сон · 60 м/ }).click();
-    await expect(hero.getByRole("button", { name: "Сон", exact: true })).toBeVisible();
-
-    // 4. 1-click EQ preset switcher cycles profiles
-    const eqBtn = hero.getByRole("button", { name: /^EQ/ });
-    await eqBtn.click();
-    await expect(hero.getByRole("button", { name: "EQ · Бас" })).toBeVisible();
-    await hero.getByRole("button", { name: "EQ · Бас" }).click();
-    await expect(hero.getByRole("button", { name: "EQ · Голос" })).toBeVisible();
-
-    // 5. 1-click Favorite on Hero Deck updates Быстрый пульт & Ваша радиотека
-    await hero.getByRole("button", { name: "В избранное" }).click();
+    await favBtn.click();
     await expect(hero.getByRole("button", { name: "Убрать из избранного" })).toBeVisible();
-    await expect(page.getByRole("main").getByRole("button", { name: /Избранное · 1/ })).toBeVisible();
 
-    // 6. Preset Matrix inline menu button («Действия со станцией ...») opens station sheet
-    const firstPadMenu = page.locator(".home-pad-card").first().getByRole("button", { name: /Действия со станцией/ });
-    await firstPadMenu.click();
+    // 4. Плоская «печатная» механика: угловые скобки и установка стрелки тюнера вместо 3D-наклона
+    await expect(hero.locator(".home-hero-bracket")).toHaveCount(4);
+    const needle = hero.locator(".home-tuner-needle");
+    await expect(needle).toBeVisible();
+    expect(await hero.evaluate((el) => el.style.getPropertyValue("--hero-rx"))).toBe("");
+
+    // 5. Clicking «Эквалайзер» opens the redesigned kinetic EqualizerPanel modal
+    await hero.getByRole("button", { name: /эквалайзер/i }).click();
+    const eqDialog = page.getByRole("dialog");
+    await expect(eqDialog.getByRole("heading", { name: "Эквалайзер" })).toBeVisible();
+    await expect(eqDialog.getByRole("img", { name: "Кривая настроенного эквалайзера" })).toBeVisible();
+
+    await eqDialog.getByRole("button", { name: "Больше баса", exact: true }).click();
+    await expect(eqDialog.getByRole("slider", { name: "Полоса 62 Гц" })).toHaveValue("6");
+    await eqDialog.getByRole("switch", { name: "Включить эквалайзер" }).click();
+    await eqDialog.getByRole("button", { name: "Готово" }).click();
+    await expect(eqDialog).toHaveCount(0);
+
+    // Active EQ profile is reflected on the Home receiver button
+    await expect(hero.getByText(/Эквалайзер · Больше баса/)).toBeVisible();
+
+    // 6. Пресетная клавиатура («Быстрый пульт») — 8 плоских клавиш с номерами и действиями
+    const pads = page.locator(".home-preset-key");
+    await expect(pads).toHaveCount(8);
+    await expect(pads.first()).toContainText("01");
+    await pads.first().getByRole("button", { name: /Действия со станцией/ }).click();
     await expect(page.getByText(/В плейлист|Поделиться|Редактировать/).first()).toBeVisible();
     await page.keyboard.press("Escape");
-
-    // 7. Consolidated Library Deck spring-switches between Избранное / Недавние / Топ станций
-    const libTabs = page.getByRole("tablist", { name: "Разделы радиотеки" });
-    await expect(libTabs).toBeVisible();
-    await libTabs.getByRole("tab", { name: /Недавние/ }).click();
-    await expect(libTabs.getByRole("tab", { name: /Недавние/ })).toHaveAttribute("aria-selected", "true");
-    await libTabs.getByRole("tab", { name: /Топ станций/ }).click();
-    await expect(libTabs.getByRole("tab", { name: /Топ станций/ })).toHaveAttribute("aria-selected", "true");
 
     expect(errors).toEqual([]);
   });
 
-  test("fits cleanly with zero horizontal overflow from 320px mobile to 1920px desktop in both Light and Dark themes", async ({ page }) => {
+  test("fits cleanly with zero horizontal overflow from 320px mobile to 1440px desktop in both Light and Dark themes", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openAsGuest(page);
     await page.getByRole("button", { name: /Быстрый старт/ }).first().click();

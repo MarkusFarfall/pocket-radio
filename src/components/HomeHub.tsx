@@ -1,19 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  BookmarkCheck,
+  ArrowUpRight,
   BookmarkPlus,
   ChartColumn,
-  Clock,
   Compass,
   Download,
   EllipsisVertical,
-  Flame,
   Heart,
   House,
-  LayoutGrid,
   Loader2,
-  MoonStar,
-  Music,
   Pause,
   Play,
   Plus,
@@ -25,28 +20,24 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import type { Station } from "../lib/types";
+import type { Playlist, PlaylistItem, Session, Station } from "../lib/types";
 import type { ViewProps } from "../views/shared";
-import { Cover, Equalizer, SectionTitle, btnGhost, btnPrimary } from "./ui";
+import { Cover, Equalizer, btnGhost, btnPrimary } from "./ui";
 import { KindBadge } from "./kind";
-import { Rail } from "./Rail";
+import { EqualizerPanel } from "./EqualizerPanel";
+import { Photo } from "./Photo";
+import { PlaylistArtwork } from "./PlaylistArtwork";
 import { player, usePlayer } from "../lib/player";
-import { equalizerPresetName, selectEqualizerPreset } from "../lib/equalizer";
+import { equalizerPresetName } from "../lib/equalizer";
 import { saveTrack, toggleFavorite } from "../lib/db";
 import { installStarter } from "../lib/starter";
-import { fmtClock, fmtDuration, hueOf, isLanUrl } from "../lib/templates";
+import { PACKS } from "../lib/packs";
+import { gotoPlaylist } from "../lib/picker";
+import { itemStationId, itemToStation, loadProgress, playlistSeconds, usePlaylists } from "../lib/playlists";
+import { fmtClock, fmtDuration, isLanUrl } from "../lib/templates";
+import { addCalendarDays, dayStart, secondsByLocalDay, secondsInRange } from "../lib/stats";
 import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
-
-const QUICK_SLEEP_STEPS: (number | null)[] = [null, 15, 30, 60];
-const QUICK_EQ_ROTATION: { id: string | null; short: string; label: string }[] = [
-  { id: null, short: "Выкл", label: "Эквалайзер выключен" },
-  { id: "bass", short: "Бас", label: "Больше баса" },
-  { id: "voice", short: "Голос", label: "Голос и подкасты" },
-  { id: "electronic", short: "Электро", label: "Электроника" },
-  { id: "jazz", short: "Джаз", label: "Джаз и тепло" },
-  { id: "flat", short: "Ровный", label: "Ровный профиль" },
-];
 
 function isReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
@@ -56,19 +47,32 @@ function isReducedMotion(): boolean {
   );
 }
 
-/** Живой осциллограф эфира — реагирует на воспроизведение, буферизацию и ожидание. */
+/** Виртуальная несущая частота FM-шкалы для каждой станции (88.2 – 107.8 MHz). */
+function stationMhz(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const steps = Math.abs(h) % 99; // 0..98 -> *0.2 + 88.2 = 88.2..107.8
+  return Math.round((88.2 + steps * 0.2) * 10) / 10;
+}
+
+/** Живой безрамочный спектр + шкала тюнера с плавающей стрелкой настройки. */
 export function HomeSignalScope({
   active,
   loading,
+  mhz = 101.8,
   className,
 }: {
   active: boolean;
   loading?: boolean;
+  mhz?: number;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ active, loading: !!loading });
-  stateRef.current = { active, loading: !!loading };
+  const stateRef = useRef({ active, loading: !!loading, norm: (mhz - 88) / 20 });
+  stateRef.current = { active, loading: !!loading, norm: Math.max(0.04, Math.min(0.96, (mhz - 88) / 20)) };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -78,12 +82,12 @@ export function HomeSignalScope({
 
     let raf = 0;
     let phase = 0;
-    let energy = stateRef.current.active ? 0.9 : 0.22;
+    let energy = stateRef.current.active ? 0.92 : 0.24;
 
-    const drawFrame = (staticOnly: boolean) => {
+    const draw = (staticOnly: boolean) => {
       const rect = canvas.getBoundingClientRect();
-      const w = Math.max(120, Math.floor(rect.width));
-      const h = Math.max(28, Math.floor(rect.height));
+      const w = Math.max(140, Math.floor(rect.width));
+      const h = Math.max(34, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
@@ -93,79 +97,72 @@ export function HomeSignalScope({
       ctx.clearRect(0, 0, w, h);
 
       const cs = getComputedStyle(document.documentElement);
-      const accent = cs.getPropertyValue("--accent").trim() || "#e24a2b";
+      const accent = cs.getPropertyValue("--accent").trim() || "#e4532b";
       const dark = document.documentElement.classList.contains("dark");
-      const gridStroke = dark ? "rgba(255,255,255,0.08)" : "rgba(28,25,20,0.09)";
+      const mutedTick = dark ? "rgba(255,255,255,0.13)" : "rgba(28,25,20,0.14)";
 
-      // Центр-линия и тактовые риски шкалы
-      const mid = h / 2;
-      ctx.strokeStyle = gridStroke;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, mid);
-      ctx.lineTo(w, mid);
-      for (let x = 16; x < w - 8; x += 28) {
-        ctx.moveTo(x, mid - 4);
-        ctx.lineTo(x, mid + 4);
-      }
-      ctx.stroke();
-
-      const target = stateRef.current.loading ? 0.56 : stateRef.current.active ? 1 : 0.2;
-      energy += (target - energy) * (staticOnly ? 1 : 0.08);
+      const target = stateRef.current.loading ? 0.58 : stateRef.current.active ? 1 : 0.24;
+      energy += (target - energy) * (staticOnly ? 1 : 0.085);
       if (!staticOnly) {
-        phase += stateRef.current.loading ? 0.09 : stateRef.current.active ? 0.075 : 0.02;
+        phase += stateRef.current.loading ? 0.11 : stateRef.current.active ? 0.085 : 0.025;
       }
 
-      // Вторичная гармоника (глубина)
-      ctx.strokeStyle = dark ? "rgba(255,255,255,0.18)" : "rgba(28,25,20,0.18)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 3) {
-        const u = x / w;
-        const env = Math.sin(u * Math.PI);
-        const y =
-          mid +
-          Math.sin(u * 13 - phase * 0.8) * (h * 0.24 * energy * env) +
-          Math.cos(u * 23 + phase * 1.15) * (h * 0.1 * energy * env);
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+      const bars = 32;
+      const step = w / bars;
+      const carrierIdx = stateRef.current.norm * (bars - 1);
 
-      // Основная несущая волна в акцентном цвете
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.85;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 2.5) {
-        const u = x / w;
-        const env = Math.pow(Math.sin(u * Math.PI), 0.85);
-        const mod = stateRef.current.loading
-          ? Math.sin(u * 10 - phase * 1.8) * 0.65
-          : Math.sin(u * 17 - phase * 1.35) * 0.62 + Math.sin(u * 31 + phase * 2.05) * 0.38;
-        const y = mid + mod * (h * 0.36 * energy * env);
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      for (let i = 0; i < bars; i++) {
+        const x = i * step + step * 0.5;
+        const dist = Math.abs(i - carrierIdx) / (bars * 0.38);
+        const bell = Math.exp(-dist * dist * 1.9);
+        const harmonic =
+          (Math.sin(i * 0.65 - phase * 1.35) * 0.5 + 0.5) * 0.62 +
+          (Math.cos(i * 1.2 + phase * 1.9) * 0.5 + 0.5) * 0.38;
+        const amp = (0.16 + bell * 0.84) * (0.25 + harmonic * 0.75) * energy;
+        const barH = Math.max(4, Math.min(h - 4, amp * (h - 4)));
+        const y = (h - barH) / 2;
+
+        ctx.fillStyle = bell > 0.42 ? accent : mutedTick;
+        ctx.globalAlpha = bell > 0.42 ? 0.35 + bell * 0.65 : 0.85;
+        ctx.beginPath();
+        ctx.roundRect(x - 1.5, y, 3, barH, 1.5);
+        ctx.fill();
       }
-      ctx.stroke();
+      ctx.globalAlpha = 1;
 
       if (!staticOnly) {
-        raf = window.requestAnimationFrame(() => drawFrame(false));
+        raf = window.requestAnimationFrame(() => draw(false));
       }
     };
 
     if (isReducedMotion()) {
-      drawFrame(true);
+      draw(true);
       return;
     }
 
-    raf = window.requestAnimationFrame(() => drawFrame(false));
+    raf = window.requestAnimationFrame(() => draw(false));
     return () => window.cancelAnimationFrame(raf);
-  }, [active, loading]);
+  }, [active, loading, mhz]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className={cn("block h-8 w-full", className)} />;
+  const needlePct = Math.max(3, Math.min(97, ((mhz - 88) / 20) * 100));
+
+  return (
+    <div className={cn("home-tuner-strip", className)}>
+      <div key={mhz} className="home-tuner-needle" style={{ "--needle-pct": `${needlePct}%` } as CSSProperties} />
+      <canvas ref={canvasRef} aria-hidden="true" className="block h-9 w-full" />
+      <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] font-semibold tracking-wider text-muted/80 select-none">
+        <span>88</span>
+        <span>92</span>
+        <span>96</span>
+        <span>100</span>
+        <span>104</span>
+        <span>108 MHz</span>
+      </div>
+    </div>
+  );
 }
 
-/** Главная 3D-дека эфира с 1-клик пультом (Таймер сна, EQ, Следующая, Лайк, Трек). */
+/** Главная 3D-дека приёмника: чистый фокус (Слушать · Следующая · Эквалайзер) и отдельная клавиша Избранного в углу. */
 export function HomeHeroDeck({
   hero,
   heroQueue,
@@ -174,7 +171,6 @@ export function HomeHeroDeck({
   online,
   cachedIds,
   onPlay,
-  go,
   desktopLayout = false,
 }: {
   hero: Station;
@@ -184,59 +180,19 @@ export function HomeHeroDeck({
   online: boolean;
   cachedIds: Set<string>;
   onPlay: ViewProps["onPlay"];
-  go: ViewProps["go"];
   desktopLayout?: boolean;
 }) {
   const p = usePlayer();
-  const deckRef = useRef<HTMLDivElement>(null);
-  const [nowTs, setNowTs] = useState(() => Date.now());
+  const [eqOpen, setEqOpen] = useState(false);
 
   const isCurrent = p.station?.id === hero.id;
   const heroActive = isCurrent && (p.status === "playing" || p.status === "buffering" || p.status === "loading");
   const heroLoading = isCurrent && (p.status === "loading" || p.status === "buffering");
-  const hue = hueOf(hero.name);
+  const mhz = useMemo(() => stationMhz(hero.id || hero.name), [hero.id, hero.name]);
   const liveTrackTitle = isCurrent && p.meta?.title ? p.meta.title : null;
   const liveTrackArtist = isCurrent && p.meta?.artist ? p.meta.artist : undefined;
 
-  useEffect(() => {
-    if (!p.sleepAt) return;
-    setNowTs(Date.now());
-    const id = window.setInterval(() => setNowTs(Date.now()), 15_000);
-    return () => window.clearInterval(id);
-  }, [p.sleepAt]);
-
-  const sleepMinutesLeft = p.sleepAt ? Math.max(1, Math.ceil((p.sleepAt - nowTs) / 60_000)) : null;
-
-  const eqShortLabel = useMemo(() => {
-    if (!p.equalizer.enabled) return null;
-    const hit = QUICK_EQ_ROTATION.find((item) => item.id === p.equalizer.presetId);
-    return hit ? hit.short : equalizerPresetName(p.equalizer);
-  }, [p.equalizer]);
-
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch" || isReducedMotion()) return;
-    const el = deckRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const nx = (e.clientX - r.left) / r.width;
-    const ny = (e.clientY - r.top) / r.height;
-    const ry = (nx - 0.5) * 5.2;
-    const rx = (0.5 - ny) * 4.4;
-    el.style.setProperty("--hero-rx", `${rx.toFixed(2)}deg`);
-    el.style.setProperty("--hero-ry", `${ry.toFixed(2)}deg`);
-    el.style.setProperty("--hero-mx", `${(nx * 100).toFixed(1)}%`);
-    el.style.setProperty("--hero-my", `${(ny * 100).toFixed(1)}%`);
-  };
-
-  const resetTilt = () => {
-    const el = deckRef.current;
-    if (!el) return;
-    el.style.setProperty("--hero-rx", "0deg");
-    el.style.setProperty("--hero-ry", "0deg");
-    el.style.setProperty("--hero-mx", "28%");
-    el.style.setProperty("--hero-my", "22%");
-  };
+  const eqActiveName = p.equalizer.enabled ? equalizerPresetName(p.equalizer) : null;
 
   const handleNextWave = () => {
     if (p.station && p.queue.length > 1) {
@@ -254,30 +210,6 @@ export function HomeHeroDeck({
     if (next) onPlay(next, queue);
   };
 
-  const cycleSleepTimer = () => {
-    const currentStep = sleepMinutesLeft
-      ? QUICK_SLEEP_STEPS.find((m) => m !== null && Math.abs(m - sleepMinutesLeft) <= 5) ?? 60
-      : null;
-    const idx = QUICK_SLEEP_STEPS.indexOf(currentStep);
-    const next = QUICK_SLEEP_STEPS[(idx + 1) % QUICK_SLEEP_STEPS.length];
-    player.setSleep(next);
-    toast(next ? `Таймер сна: ${next} мин` : "Таймер сна выключен", "info");
-  };
-
-  const cycleEqualizer = () => {
-    const curKey = p.equalizer.enabled ? p.equalizer.presetId : null;
-    const idx = QUICK_EQ_ROTATION.findIndex((item) => item.id === curKey);
-    const next = QUICK_EQ_ROTATION[(idx + 1) % QUICK_EQ_ROTATION.length];
-    if (!next.id) {
-      player.updateEqualizer({ ...p.equalizer, enabled: false });
-      toast("Эквалайзер выключен", "info");
-    } else {
-      const updated = selectEqualizerPreset(p.equalizer, next.id);
-      player.updateEqualizer({ ...updated, enabled: true });
-      toast(`Эквалайзер: ${next.label}`, "ok");
-    }
-  };
-
   const handleSaveLiveTrack = async () => {
     if (!liveTrackTitle) return;
     const added = await saveTrack({
@@ -291,182 +223,177 @@ export function HomeHeroDeck({
   };
 
   return (
-    <div className={cn("home-hero-perspective", desktopLayout && "h-full")}>
-      <div
-        ref={deckRef}
-        data-home-hero={desktopLayout ? "" : undefined}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={resetTilt}
-        style={{ "--hero-hue": hue } as CSSProperties}
-        className={cn(
-          "home-hero-deck p-5 sm:p-6",
-          desktopLayout && "flex h-full flex-col justify-center",
-          heroActive && "home-hero-deck--active"
-        )}
-      >
-        <div className="home-hero-aura" aria-hidden="true" />
-        <div className="home-hero-gridmark" aria-hidden="true" />
-
+    <>
+      <div className={cn("min-w-0", desktopLayout && "h-full")}>
         <div
+          data-home-hero={desktopLayout ? "" : undefined}
           className={cn(
-            "relative flex gap-4 sm:gap-5",
-            desktopLayout ? "flex-row items-center" : "flex-col min-[460px]:flex-row min-[460px]:items-center"
+            "home-hero-deck p-5 sm:p-6",
+            desktopLayout && "flex h-full flex-col justify-center",
+            heroActive && "home-hero-deck--active"
           )}
         >
-          <div className="flex items-center justify-between gap-3 min-[460px]:block">
-            <div className="home-cover-plinth">
-              <div className={cn("home-cover-ring", heroActive && "home-cover-ring--active")} />
-              <Cover
-                s={hero}
-                size={desktopLayout ? 132 : 104}
-                className="rounded-2xl shadow-sm"
-                spin={heroActive}
-              />
-            </div>
+          <div className="home-hero-topline" aria-hidden="true" />
+          <span className="home-hero-bracket br-tl" aria-hidden="true" />
+          <span className="home-hero-bracket br-tr" aria-hidden="true" />
+          <span className="home-hero-bracket br-bl" aria-hidden="true" />
+          <span className="home-hero-bracket br-br" aria-hidden="true" />
+          <span className={cn("home-hero-scan", heroActive && "home-hero-scan--live")} aria-hidden="true" />
+          <div className="home-hero-gridmark" aria-hidden="true" />
 
-            {/* На узких телефонах даём мгновенную кнопку Play прямо рядом с обложкой */}
-            {!desktopLayout && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted min-[460px]:hidden">
-                <span className={cn("home-live-dot", heroActive && "home-live-dot--active")} />
-                {heroActive ? "В эфире" : "Готов"}
-              </span>
+          {/* Единая архитектурная клавиша Избранного в правом верхнем углу приёмника */}
+          <button
+            type="button"
+            onClick={() => void toggleFavorite(hero)}
+            className={cn(
+              "home-fav-latch !absolute right-4 top-4 z-10 sm:right-5 sm:top-5",
+              hero.favorite && "home-fav-latch--active"
             )}
-          </div>
+            aria-label={hero.favorite ? "Убрать из избранного" : "В избранное"}
+            title={hero.favorite ? "Убрать из избранного" : "Добавить в избранное"}
+          >
+            <Heart size={17} className={hero.favorite ? "fill-current" : ""} />
+          </button>
 
-          <div data-home-hero-copy={desktopLayout ? "" : undefined} className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-                <span className={cn("home-live-dot", heroActive && "home-live-dot--active")} />
-                {heroActive ? "В эфире сейчас" : eyebrow}
-              </span>
-              {cachedIds.has(hero.id) && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[11px] font-semibold text-ok">
-                  <Download size={11} /> офлайн
-                </span>
-              )}
+          <div
+            className={cn(
+              "relative flex gap-5 sm:gap-6",
+              desktopLayout ? "flex-row items-center" : "flex-col min-[480px]:flex-row min-[480px]:items-center"
+            )}
+          >
+            {/* Левый скульптурный пьедестал диска */}
+            <div className="flex items-start">
+              <div className="home-platter-well">
+                <span className="home-platter-rivet left-2 top-2" />
+                <span className="home-platter-rivet right-2 top-2" />
+                <span className="home-platter-rivet bottom-2 left-2" />
+                <span
+                  className={cn(
+                    "pointer-events-none absolute bottom-2 right-2 h-1.5 w-1.5 rounded-full transition",
+                    heroActive ? "bg-accent shadow-[0_0_8px_var(--accent)]" : "bg-ink/20"
+                  )}
+                />
+                <Cover
+                  s={hero}
+                  size={desktopLayout ? 138 : 108}
+                  className="rounded-xl shadow-xs"
+                  spin={heroActive}
+                />
+              </div>
             </div>
 
-            <h2 className="mt-1.5 truncate font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-              {hero.name}
-            </h2>
-
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted sm:text-[13px]">
-              <KindBadge kind={hero.kind} />
-              <span className="truncate">
-                {[hero.genre, hero.city].filter(Boolean).join(" · ") || "Прямой поток"}
-              </span>
-              {hero.kind === "vod" && hero.resumePos ? (
-                <span className="font-mono text-[11px] text-ink/80">· с {fmtClock(hero.resumePos)}</span>
-              ) : hero.totalSeconds > 60 ? (
-                <span className="font-mono text-[11px] text-ink/75">· в эфире {fmtDuration(hero.totalSeconds, true)}</span>
-              ) : null}
-            </div>
-
-            {/* Осциллограф сигнала + живой трек из эфира в 1 клик */}
-            <div className="home-scope-well">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1 truncate text-xs font-medium text-ink/85">
-                  {liveTrackTitle ? (
-                    <span>
-                      <span className="mr-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-accent">ICY</span>
-                      {liveTrackArtist ? `${liveTrackArtist} — ${liveTrackTitle}` : liveTrackTitle}
-                    </span>
-                  ) : hero.note ? (
-                    <span className="text-muted">{hero.note}</span>
-                  ) : (
-                    <span className="font-mono text-[11px] text-muted">
-                      {heroLoading ? "БУФЕРИЗАЦИЯ ПОТОКА…" : heroActive ? "СТАБИЛЬНЫЙ ПОТОК · LIVE AUDIO" : "НАЖМИТЕ «СЛУШАТЬ» ДЛЯ ЗАПУСКА ЭФИРА"}
+            {/* Правая консоль станции */}
+            <div data-home-hero-copy={desktopLayout ? "" : undefined} className="min-w-0 flex-1">
+              <div className="pr-12">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.15em] text-muted">
+                    <span className={cn("home-live-dot", heroActive && "home-live-dot--active")} />
+                    {heroActive ? (
+                      <>
+                        ON AIR
+                        <span className="home-cursor-blink" aria-hidden="true" />
+                      </>
+                    ) : (
+                      eyebrow
+                    )}
+                  </span>
+                  <span className="rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-ink/80">
+                    {mhz.toFixed(1)} FM
+                  </span>
+                  {cachedIds.has(hero.id) && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-ok">
+                      <Download size={11} /> офлайн
                     </span>
                   )}
                 </div>
-                {liveTrackTitle && (
+
+                <h2 key={hero.id} className="home-hero-name mt-1.5 truncate font-display text-2xl font-bold tracking-tight text-ink sm:text-[30px] sm:leading-tight">
+                  {hero.name}
+                </h2>
+
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted sm:text-[13px]">
+                  <KindBadge kind={hero.kind} />
+                  <span className="truncate">
+                    {[hero.genre, hero.city].filter(Boolean).join(" · ") || "Прямой поток"}
+                  </span>
+                  {hero.kind === "vod" && hero.resumePos ? (
+                    <span className="font-mono text-[11px] text-ink/80">· с {fmtClock(hero.resumePos)}</span>
+                  ) : hero.totalSeconds > 60 ? (
+                    <span className="font-mono text-[11px] text-ink/75">· {fmtDuration(hero.totalSeconds, true)}</span>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Живая строка метаданных трека, если поток передаёт ICY */}
+              {liveTrackTitle && (
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-line/80 bg-surface/70 px-2.5 py-1.5">
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
+                    <span className="mr-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-accent">LIVE</span>
+                    {liveTrackArtist ? `${liveTrackArtist} — ${liveTrackTitle}` : liveTrackTitle}
+                  </span>
                   <button
                     type="button"
                     onClick={handleSaveLiveTrack}
                     className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent/12 px-2 py-0.5 text-[11px] font-semibold text-accent transition hover:bg-accent/20"
-                    title="Сохранить текущий трек"
                   >
                     <BookmarkPlus size={12} /> В треки
                   </button>
-                )}
+                </div>
+              )}
+
+              {/* Безрамочная кинетическая шкала спектра и частоты */}
+              <HomeSignalScope active={heroActive} loading={heroLoading} mhz={mhz} />
+
+              {/* Сфокусированный пульт: Слушать · Следующая · Эквалайзер */}
+              <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onPlay(hero, heroQueue)}
+                  className="home-play-cta"
+                >
+                  {heroLoading ? (
+                    <Loader2 size={17} className="animate-spin" />
+                  ) : heroActive ? (
+                    <Pause size={17} className="fill-current" />
+                  ) : (
+                    <Play size={17} className="ml-0.5 fill-current" />
+                  )}
+                  {heroActive ? "Пауза" : "Слушать"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNextWave}
+                  className="home-ctrl-key"
+                  title="Переключить на следующую волну"
+                >
+                  <SkipForward size={15} />
+                  <span>Следующая</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEqOpen(true)}
+                  aria-label="Открыть эквалайзер"
+                  aria-pressed={p.equalizer.enabled}
+                  className={cn("home-ctrl-key", p.equalizer.enabled && "home-ctrl-key--active")}
+                  title="Открыть студию эквалайзера"
+                >
+                  <SlidersHorizontal size={15} />
+                  <span>{eqActiveName ? `Эквалайзер · ${eqActiveName}` : "Эквалайзер"}</span>
+                </button>
               </div>
-              <HomeSignalScope active={heroActive} loading={heroLoading} className="mt-1" />
-            </div>
-
-            {/* 1-клик аппаратный пульт управления */}
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onPlay(hero, heroQueue)}
-                className="home-play-cta"
-              >
-                {heroLoading ? (
-                  <Loader2 size={17} className="animate-spin" />
-                ) : heroActive ? (
-                  <Pause size={17} className="fill-current" />
-                ) : (
-                  <Play size={17} className="ml-0.5 fill-current" />
-                )}
-                {heroActive ? "Пауза" : "Слушать"}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNextWave}
-                className="home-ctrl-pill"
-                title="Переключить на следующую станцию"
-              >
-                <SkipForward size={15} />
-                <span>Следующая</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void toggleFavorite(hero)}
-                className={cn("home-ctrl-pill", hero.favorite && "home-ctrl-pill--active")}
-                aria-label={hero.favorite ? "Убрать из избранного" : "В избранное"}
-                title={hero.favorite ? "Убрать из избранного" : "Добавить в избранное"}
-              >
-                <Heart size={15} className={hero.favorite ? "fill-current" : ""} />
-              </button>
-
-              <button
-                type="button"
-                onClick={cycleSleepTimer}
-                className={cn("home-ctrl-pill", sleepMinutesLeft !== null && "home-ctrl-pill--active")}
-                title="Быстрый таймер сна (15 / 30 / 60 мин)"
-              >
-                <MoonStar size={14} />
-                <span>{sleepMinutesLeft !== null ? `Сон · ${sleepMinutesLeft} м` : "Сон"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={cycleEqualizer}
-                className={cn("home-ctrl-pill", eqShortLabel !== null && "home-ctrl-pill--active")}
-                title="Быстрый выбор профиля эквалайзера"
-              >
-                <SlidersHorizontal size={14} />
-                <span>{eqShortLabel ? `EQ · ${eqShortLabel}` : "EQ"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => go("catalog")}
-                className="home-ctrl-pill"
-              >
-                <LayoutGrid size={15} />
-                <span>Весь каталог</span>
-              </button>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <EqualizerPanel open={eqOpen} onClose={() => setEqOpen(false)} />
+    </>
   );
 }
 
-/** Правая аппаратная консоль сводки за день (для десктопной «Студии»). */
+/** Правый приборный хронограф эфира (вместо скучных серых KPI-квадратов). */
 export function HomeTelemetryConsole({
   today,
   streak,
@@ -475,7 +402,6 @@ export function HomeTelemetryConsole({
   cachedCount,
   online,
   go,
-  onAdd,
 }: {
   today: number;
   streak: number;
@@ -484,97 +410,108 @@ export function HomeTelemetryConsole({
   cachedCount: number;
   online: boolean;
   go: ViewProps["go"];
-  onAdd: () => void;
 }) {
-  const dailyGoalPct = Math.min(100, Math.round((today / 3600) * 100));
+  // 100% кольца = 60 минут эфира за день (минимум 3 риски, если уже слушали сегодня)
+  const ticksTotal = 36;
+  const activeTicks = today <= 0 ? 0 : Math.min(ticksTotal, Math.max(3, Math.round((today / 3600) * ticksTotal)));
 
   return (
-    <div className="home-telemetry-console">
-      <div>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-              {online ? "СВОДКА ПРИЁМНИКА" : "АВТОНОМНЫЙ РЕЖИМ"}
-            </div>
-            <h3 className="font-display text-lg font-bold tracking-tight text-ink">Сегодня</h3>
-          </div>
-          <span className="rounded-full border border-line bg-surface-2 px-2.5 py-1 font-mono text-[11px] font-medium text-muted">
-            {new Date().toLocaleDateString("ru", { day: "numeric", month: "short" })}
-          </span>
-        </div>
+    <div className="home-chrono-console">
+      <div className="flex items-center justify-between gap-2">
+        <span className="home-sec-kicker">{online ? "ХРОНОГРАФ ЭФИРА" : "ОФЛАЙН · КОНТУР"}</span>
+        <span className="font-mono text-[10.5px] font-semibold text-muted">
+          {new Date().toLocaleDateString("ru", { day: "2-digit", month: "short" })}
+        </span>
+      </div>
 
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-          <div className="home-metric-well">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <Clock size={12} className="text-accent" /> Эфир
-            </div>
-            <div className="mt-1 font-display text-xl font-bold tracking-tight text-ink">
+      {/* Скульптурная радиальная шкала эфира */}
+      <div className="my-2 flex items-center justify-center">
+        <div className="relative flex h-36 w-36 items-center justify-center">
+          <svg viewBox="0 0 148 148" className="h-full w-full overflow-visible" aria-hidden="true">
+            {Array.from({ length: ticksTotal }, (_, i) => {
+              const deg = -135 + (i / (ticksTotal - 1)) * 270;
+              const rad = ((deg - 90) * Math.PI) / 180;
+              const major = i % 6 === 0;
+              const r1 = major ? 54 : 57;
+              const r2 = 65;
+              const x1 = 74 + Math.cos(rad) * r1;
+              const y1 = 74 + Math.sin(rad) * r1;
+              const x2 = 74 + Math.cos(rad) * r2;
+              const y2 = 74 + Math.sin(rad) * r2;
+              const lit = i < activeTicks;
+              return (
+                <line
+                  key={i}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={lit ? "var(--accent)" : "currentColor"}
+                  strokeOpacity={lit ? 0.95 : major ? 0.28 : 0.12}
+                  strokeWidth={major ? 2.1 : 1.4}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+            <circle
+              cx="74"
+              cy="74"
+              r="46"
+              fill="var(--surface)"
+              stroke="color-mix(in srgb, var(--ink) 10%, var(--line))"
+              strokeWidth="1"
+            />
+          </svg>
+
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-muted">СЕГОДНЯ</span>
+            <span className="mt-0.5 font-display text-xl font-bold tracking-tight text-ink">
               {today > 0 ? fmtDuration(today, true) : "0 м"}
-            </div>
-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
-              <div
-                className="h-full rounded-full bg-accent transition-all duration-500"
-                style={{ width: `${Math.max(today > 0 ? 8 : 0, dailyGoalPct)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="home-metric-well">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <Flame size={12} className="text-accent" /> Серия
-            </div>
-            <div className="mt-1 font-display text-xl font-bold tracking-tight text-ink">{streak} дн.</div>
-            <div className="mt-1 text-[11px] text-muted">
-              {streak >= 2 ? "ритм держится" : "первый день"}
-            </div>
-          </div>
-
-          <div className="home-metric-well">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <LayoutGrid size={12} /> Станций
-            </div>
-            <div className="mt-1 font-display text-xl font-bold tracking-tight text-ink">{stationsCount}</div>
-            <div className="mt-1 text-[11px] text-muted">
-              {cachedCount > 0 ? `${cachedCount} офлайн` : "в медиатеке"}
-            </div>
-          </div>
-
-          <div className="home-metric-well">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <BookmarkCheck size={12} /> Треков
-            </div>
-            <div className="mt-1 font-display text-xl font-bold tracking-tight text-ink">{tracksCount}</div>
-            <div className="mt-1 text-[11px] text-muted">сохранено</div>
+            </span>
+            <span className="mt-0.5 font-mono text-[10px] font-semibold text-accent">
+              {streak > 0 ? `серия ${streak} дн.` : "старт дня"}
+            </span>
           </div>
         </div>
       </div>
 
-      <div className="mt-3.5 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => go("stats")}
-          className="home-ctrl-pill flex-1 !py-2 text-xs"
-        >
-          <ChartColumn size={14} className="text-accent" />
-          <span>Вся статистика</span>
-        </button>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="home-ctrl-pill !px-3 !py-2 text-xs"
-          title="Добавить свою станцию или поток"
-        >
-          <Plus size={14} />
-          <span>Поток</span>
-        </button>
+      {/* Нижняя швейцарская сводка */}
+      <div className="border-t border-line/80 pt-2.5">
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
+            <span>
+              ВОЛН <strong className="text-ink">{stationsCount}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              {cachedCount > 0 ? (
+                <>
+                  ОФЛАЙН <strong className="text-ok">{cachedCount}</strong>
+                </>
+              ) : (
+                <>
+                  ТРЕКОВ <strong className="text-ink">{tracksCount}</strong>
+                </>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => go("stats")}
+            className="inline-flex items-center gap-1 text-xs font-bold text-accent transition hover:opacity-80"
+          >
+            <ChartColumn size={13} /> Статистика →
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
-/** Тактильная карточка быстрого запуска станции в 1 клик (Play + Лайк + Меню). */
-function PresetPad({
+/** Плоская механическая пресет-клавиша пульта: номер, частота, живой ряд сигнала и кнопка запуска. */
+function PresetKey({
   station,
+  index,
   queue,
   online,
   cached,
@@ -582,6 +519,7 @@ function PresetPad({
   onMore,
 }: {
   station: Station;
+  index: number;
   queue: string[];
   online: boolean;
   cached: boolean;
@@ -589,112 +527,99 @@ function PresetPad({
   onMore: ViewProps["onMore"];
 }) {
   const p = usePlayer();
-  const ref = useRef<HTMLDivElement>(null);
   const current = p.station?.id === station.id;
   const active = current && (p.status === "playing" || p.status === "buffering" || p.status === "loading");
   const loading = current && (p.status === "loading" || p.status === "buffering");
   const offlineBlocked = !online && !(station.kind === "lan" || isLanUrl(station.url) || cached);
-
-  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch" || isReducedMotion()) return;
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const nx = (e.clientX - r.left) / r.width;
-    const ny = (e.clientY - r.top) / r.height;
-    el.style.setProperty("--pad-ry", `${((nx - 0.5) * 6).toFixed(2)}deg`);
-    el.style.setProperty("--pad-rx", `${((0.5 - ny) * 5).toFixed(2)}deg`);
-  };
-
-  const onLeave = () => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.setProperty("--pad-rx", "0deg");
-    el.style.setProperty("--pad-ry", "0deg");
-  };
+  const mhz = useMemo(() => stationMhz(station.id || station.name), [station.id, station.name]);
 
   return (
-    <div
-      ref={ref}
-      onPointerMove={onMove}
-      onPointerLeave={onLeave}
-      className={cn("home-pad-card group", current && "home-pad-card--current")}
-    >
+    <div className={cn("home-preset-key group", current && "home-preset-key--live")}>
+      {/* Верхняя техническая планка: номер канала + частота + микро-кнопки */}
+      <div className="flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1.5">
+          <span className={cn("home-preset-key-num", current && "home-preset-key-num--live")}>
+            {String(index + 1).padStart(2, "0")}
+          </span>
+          <span className="font-mono text-[10px] font-bold tracking-wider text-muted">{mhz.toFixed(1)}</span>
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => void toggleFavorite(station)}
+            className={cn(
+              "rounded-md p-1 transition",
+              station.favorite ? "text-accent" : "text-muted/75 hover:bg-surface-2 hover:text-ink"
+            )}
+            aria-label={station.favorite ? "Убрать из избранного" : "В избранное"}
+          >
+            <Heart size={13.5} className={station.favorite ? "fill-current" : ""} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMore(station)}
+            className="rounded-md p-1 text-muted/75 transition hover:bg-surface-2 hover:text-ink"
+            aria-label={`Действия со станцией ${station.name}`}
+          >
+            <EllipsisVertical size={13.5} />
+          </button>
+        </div>
+      </div>
+
+      {/* Основная кликабельная зона запуска канала */}
       <button
         type="button"
         onClick={() => onPlay(station, queue)}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        className="home-preset-key-hit mt-1"
         aria-label={`Играть ${station.name}`}
       >
-        <div className="relative shrink-0">
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
           <Cover
             s={station}
-            size={52}
-            className={cn("rounded-xl", offlineBlocked && "opacity-50 grayscale")}
+            size={40}
+            className={cn("rounded-[0.7rem] shadow-xs", offlineBlocked && "opacity-50 grayscale")}
             spin={active}
           />
-          <span
-            className={cn(
-              "pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl transition",
-              active
-                ? "bg-black/35 text-white opacity-100"
-                : "bg-black/40 text-white opacity-0 group-hover:opacity-100"
-            )}
-          >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-display text-[14px] font-bold leading-snug text-ink">
+              {station.name}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted">
+              <span className="truncate">
+                {[station.genre, station.city].filter(Boolean).join(" · ") || "Прямой эфир"}
+              </span>
+              {offlineBlocked ? (
+                <WifiOff size={11} className="shrink-0 text-muted" />
+              ) : cached ? (
+                <Download size={11} className="shrink-0 text-ok" />
+              ) : null}
+            </span>
+          </span>
+          <span className={cn("home-preset-play", active && "home-preset-play--live")}>
             {loading ? (
-              <Loader2 size={17} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" />
             ) : active ? (
-              <Equalizer active={p.status === "playing"} className="h-3.5 text-white" />
+              <Equalizer active={p.status === "playing"} className="h-3 text-current" />
             ) : (
-              <Play size={17} className="ml-0.5 fill-current" />
+              <Play size={13} className="ml-0.5 fill-current" />
             )}
           </span>
-        </div>
+        </span>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-[14px] font-semibold leading-snug text-ink">{station.name}</span>
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted">
-            <span className="truncate">{[station.genre, station.city].filter(Boolean).join(" · ") || "Поток"}</span>
-            {offlineBlocked ? (
-              <WifiOff size={11} className="shrink-0 text-muted" />
-            ) : cached ? (
-              <Download size={11} className="shrink-0 text-ok" />
-            ) : null}
-          </div>
-        </div>
+        <span className="home-preset-sig" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
       </button>
-
-      <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => void toggleFavorite(station)}
-          className={cn(
-            "rounded-lg p-1.5 transition",
-            station.favorite
-              ? "text-accent"
-              : "text-muted hover:bg-surface-2 hover:text-ink"
-          )}
-          aria-label={station.favorite ? "Убрать из избранного" : "В избранное"}
-        >
-          <Heart size={15} className={station.favorite ? "fill-current" : ""} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onMore(station)}
-          className="rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
-          aria-label={`Действия со станцией ${station.name}`}
-        >
-          <EllipsisVertical size={15} />
-        </button>
-      </div>
     </div>
   );
 }
 
-/** Сетка быстрого запуска на 8 станций прямо под эфирной декой. */
+/** 8-канальная матрица быстрого запуска («Быстрый пульт» — живые физические пэды). */
 export function HomePresetMatrix({
   stations,
   favs,
@@ -735,26 +660,30 @@ export function HomePresetMatrix({
 
   return (
     <section className="home-enter-2">
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-xl font-bold tracking-tight text-ink">Быстрый пульт</h2>
-          <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface p-0.5 text-xs">
+      <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <div className="home-sec-kicker">02 // ПРЕСЕТНАЯ КЛАВИАТУРА</div>
+            <h2 className="font-display text-xl font-bold tracking-tight text-ink">Быстрый пульт</h2>
+          </div>
+
+          <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setFilter("smart")}
               className={cn(
-                "rounded-md px-2.5 py-1 font-semibold transition",
+                "rounded-lg px-2.5 py-1 font-semibold transition",
                 filter === "smart" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
               )}
             >
-              Все под рукой
+              Все · {smartList.length}
             </button>
             {favs.length > 0 && (
               <button
                 type="button"
                 onClick={() => setFilter("favs")}
                 className={cn(
-                  "rounded-md px-2.5 py-1 font-semibold transition",
+                  "rounded-lg px-2.5 py-1 font-semibold transition",
                   filter === "favs" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
                 )}
               >
@@ -766,7 +695,7 @@ export function HomePresetMatrix({
                 type="button"
                 onClick={() => setFilter("recent")}
                 className={cn(
-                  "rounded-md px-2.5 py-1 font-semibold transition",
+                  "rounded-lg px-2.5 py-1 font-semibold transition",
                   filter === "recent" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
                 )}
               >
@@ -779,16 +708,17 @@ export function HomePresetMatrix({
         <button
           type="button"
           onClick={() => go("catalog")}
-          className="text-sm font-semibold text-accent transition hover:opacity-80"
+          className="text-xs font-bold uppercase tracking-wider text-accent transition hover:opacity-80"
         >
-          Все станции →
+          Весь каталог →
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-4">
-        {activeList.map((s) => (
-          <PresetPad
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        {activeList.map((s, idx) => (
+          <PresetKey
             key={s.id}
+            index={idx}
             station={s}
             queue={queue}
             online={online}
@@ -802,278 +732,531 @@ export function HomePresetMatrix({
   );
 }
 
-/** Тактильные клавиши «Под настроение». */
-export function HomeMoodStrip({
-  moods,
-  moodIcons,
-  onPlayMood,
-  bleed = false,
+function pluralRu(n: number, a: string, b: string, c: string): string {
+  const m = n % 100;
+  if (m > 10 && m < 15) return c;
+  const r = n % 10;
+  return r === 1 ? a : r > 1 && r < 5 ? b : c;
+}
+
+/** Плитка «Выбор для вас»: плейлист или станция рядом с 3D-декой приёмника. */
+function PickTile({
+  playlist,
+  station,
+  sub,
+  queue,
+  cachedIds,
+  onPlay,
 }: {
-  moods: [string, Station[]][];
-  moodIcons: Record<string, LucideIcon>;
-  onPlayMood: (list: Station[]) => void;
-  bleed?: boolean;
+  playlist?: Playlist;
+  station?: Station;
+  sub: string;
+  queue: string[];
+  cachedIds: Set<string>;
+  onPlay: ViewProps["onPlay"];
 }) {
-  if (!moods.length) return null;
+  const onDevice = playlist
+    ? playlist.items.some((i) => i.local || cachedIds.has(itemStationId(i.id)))
+    : false;
+
   return (
-    <section className="home-enter-3">
-      <SectionTitle>Под настроение</SectionTitle>
-      <Rail className={cn("gap-2.5 pb-1.5", bleed && "-mx-4 px-4 md:-mx-8 md:px-8 lg:-mx-10 lg:px-10")}>
-        {moods.map(([mood, list]) => {
-          const Icon = moodIcons[mood] ?? Music;
-          return (
-            <button
-              key={mood}
-              type="button"
-              onClick={() => onPlayMood(list)}
-              className="home-mood-key group text-left"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-ink transition group-hover:bg-accent group-hover:text-accent-ink">
-                <Icon size={18} />
-              </span>
-              <span>
-                <span className="block font-display text-sm font-semibold leading-tight text-ink">{mood}</span>
-                <span className="font-mono text-[11px] text-muted">{list.length} ст. · микс</span>
-              </span>
-            </button>
-          );
-        })}
-      </Rail>
+    <button
+      type="button"
+      className="home-pick-tile group"
+      onClick={() => {
+        if (playlist) gotoPlaylist(playlist.id);
+        else if (station) onPlay(station, queue);
+      }}
+    >
+      <span className="home-pick-art">
+        {playlist ? (
+          <PlaylistArtwork playlist={playlist} />
+        ) : (
+          <Cover s={station!} size={44} className="h-full w-full rounded-[0.7rem]" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-bold leading-tight text-ink">
+          {playlist?.name ?? station?.name}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted">{sub}</span>
+      </span>
+      {playlist &&
+        (onDevice ? (
+          <span className="home-chip home-chip--ok">На устройстве</span>
+        ) : (
+          <span className="home-chip">Онлайн</span>
+        ))}
+      <Play size={13} className="shrink-0 text-muted transition group-hover:text-accent" />
+    </button>
+  );
+}
+
+/** Список «Выбор для вас»: плейлисты и станции в виде быстрых плиток (обёртку задаёт родитель). */
+export function HomePickList({
+  hero,
+  stations,
+  favs,
+  recent,
+  playlists,
+  cachedIds,
+  onPlay,
+  limit = 4,
+}: {
+  hero: Station;
+  stations: Station[];
+  favs: Station[];
+  recent: Station[];
+  playlists: Playlist[];
+  cachedIds: Set<string>;
+  onPlay: ViewProps["onPlay"];
+  limit?: number;
+}) {
+  const picks = useMemo(() => {
+    const out: { key: string; playlist?: Playlist; station?: Station; sub: string }[] = [];
+    for (const pl of playlists.slice(0, 2)) {
+      const secs = playlistSeconds(pl);
+      out.push({
+        key: `pl-${pl.id}`,
+        playlist: pl,
+        sub: `${pl.items.length} ${pluralRu(pl.items.length, "трек", "трека", "треков")}${
+          secs > 60 ? ` · ${fmtDuration(secs, true)}` : ""
+        }`,
+      });
+    }
+    for (const s of [...favs, ...recent, ...stations]) {
+      if (out.length >= limit) break;
+      if (s.id === hero.id) continue;
+      if (out.some((o) => o.station?.id === s.id)) continue;
+      out.push({
+        key: `st-${s.id}`,
+        station: s,
+        sub: [s.genre, s.city].filter(Boolean).join(" · ") || "Радиостанция · Прямой поток",
+      });
+    }
+    return out.slice(0, limit);
+  }, [playlists, favs, recent, stations, hero.id, limit]);
+
+  const stationQueue = picks.filter((p) => p.station).map((p) => p.station!.id);
+
+  return (
+    <>
+      {picks.map((p) => (
+        <PickTile
+          key={p.key}
+          playlist={p.playlist}
+          station={p.station}
+          sub={p.sub}
+          queue={stationQueue}
+          cachedIds={cachedIds}
+          onPlay={onPlay}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Верхний блок главной: 3D-дека приёмника + «Выбор для вас» рядом с ней. */
+export function HomePicksRow({
+  hero,
+  heroQueue,
+  eyebrow,
+  stations,
+  favs,
+  recent,
+  playlists,
+  online,
+  cachedIds,
+  onPlay,
+}: {
+  hero: Station;
+  heroQueue: string[];
+  eyebrow: string;
+  stations: Station[];
+  favs: Station[];
+  recent: Station[];
+  playlists: Playlist[];
+  online: boolean;
+  cachedIds: Set<string>;
+  onPlay: ViewProps["onPlay"];
+}) {
+  return (
+    <section className="home-enter-1 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,400px)]">
+      <HomeHeroDeck
+        hero={hero}
+        heroQueue={heroQueue}
+        eyebrow={eyebrow}
+        stations={stations}
+        online={online}
+        cachedIds={cachedIds}
+        onPlay={onPlay}
+      />
+
+      <div className="flex min-w-0 flex-col content-start gap-2">
+        <div className="home-sec-kicker px-1 pt-1">Выбор для вас</div>
+        <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 xl:grid-cols-1 xl:content-start">
+          <HomePickList
+            hero={hero}
+            stations={stations}
+            favs={favs}
+            recent={recent}
+            playlists={playlists}
+            cachedIds={cachedIds}
+            onPlay={onPlay}
+          />
+        </div>
+      </div>
     </section>
   );
 }
 
-/** Строка внутри объединённой секции библиотеки с быстрыми действиями. */
-function HubStationRow({
-  station,
-  queue,
+/** Правая приборная колонка: радиальный хронограф эфира + недельная активность. */
+export function HomeStatsRail({
+  today,
+  streak,
+  stationsCount,
+  tracksCount,
+  cachedCount,
   online,
-  cached,
-  rank,
-  metaRight,
-  onPlay,
-  onMore,
+  sessions,
+  go,
 }: {
-  station: Station;
-  queue: string[];
+  today: number;
+  streak: number;
+  stationsCount: number;
+  tracksCount: number;
+  cachedCount: number;
   online: boolean;
-  cached: boolean;
-  rank?: number;
-  metaRight?: string;
-  onPlay: ViewProps["onPlay"];
-  onMore: ViewProps["onMore"];
+  sessions: Session[];
+  go: ViewProps["go"];
 }) {
-  const p = usePlayer();
-  const current = p.station?.id === station.id;
-  const active = current && (p.status === "playing" || p.status === "buffering" || p.status === "loading");
-  const off = !online && !(station.kind === "lan" || isLanUrl(station.url) || cached);
-
   return (
-    <div
-      className={cn(
-        "group flex items-center gap-2 rounded-xl px-2.5 py-2 transition hover:bg-surface-2",
-        current && "bg-accent/10"
-      )}
-    >
-      <button
-        type="button"
-        onClick={() => onPlay(station, queue)}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
-        {rank !== undefined && (
-          <span className="w-5 shrink-0 text-center font-mono text-xs font-bold text-muted">
-            {String(rank).padStart(2, "0")}
-          </span>
-        )}
-        <Cover s={station} size={42} className={cn("rounded-lg", off && "opacity-50 grayscale")} spin={active} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold text-ink">{station.name}</div>
-          <div className="truncate text-xs text-muted">
-            {[station.genre, station.city].filter(Boolean).join(" · ") || "Без категории"}
-          </div>
-        </div>
-        {current && <Equalizer active={active} className="shrink-0 text-accent" />}
-        {metaRight && <span className="hidden shrink-0 font-mono text-xs text-muted sm:inline">{metaRight}</span>}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => void toggleFavorite(station)}
-        className={cn(
-          "shrink-0 rounded-lg p-1.5 transition",
-          station.favorite ? "text-accent" : "text-muted hover:text-ink"
-        )}
-        aria-label={station.favorite ? "Убрать из избранного" : "В избранное"}
-      >
-        <Heart size={15} className={station.favorite ? "fill-current" : ""} />
-      </button>
-      <button
-        type="button"
-        onClick={() => onMore(station)}
-        className="shrink-0 rounded-lg p-1.5 text-muted transition hover:text-ink"
-        aria-label={`Действия со станцией ${station.name}`}
-      >
-        <EllipsisVertical size={15} />
-      </button>
+    <div className="flex min-w-0 flex-col gap-4">
+      <HomeTelemetryConsole
+        today={today}
+        streak={streak}
+        stationsCount={stationsCount}
+        tracksCount={tracksCount}
+        cachedCount={cachedCount}
+        online={online}
+        go={go}
+      />
+      <HomeActivityBoard sessions={sessions} go={go} />
     </div>
   );
 }
 
-/** Объединённый 3-вкладочный модуль вместо длинной простыни (Избранное / Недавние / Топ). */
-export function HomeLibraryDeck({
+/** Редакционная медиатека в три колонки: станции · плейлисты · подкасты и выпуски. */
+export function HomeLibraryColumns({
+  stations,
   favs,
   recent,
-  top,
   online,
   cachedIds,
-  agoFn,
   onPlay,
-  onMore,
   go,
 }: {
+  stations: Station[];
   favs: Station[];
   recent: Station[];
-  top: Station[];
   online: boolean;
   cachedIds: Set<string>;
-  agoFn: (ts: number) => string;
   onPlay: ViewProps["onPlay"];
-  onMore: ViewProps["onMore"];
   go: ViewProps["go"];
 }) {
-  const [manualTab, setManualTab] = useState<"favs" | "recent" | "top" | null>(null);
-  const autoTab: "favs" | "recent" | "top" = favs.length ? "favs" : recent.length ? "recent" : "top";
-  const tab = manualTab ?? autoTab;
+  const playlists = usePlaylists() ?? [];
 
-  const tabIndex = tab === "favs" ? 0 : tab === "recent" ? 1 : 2;
+  const myStations = useMemo(() => {
+    const map = new Map<string, Station>();
+    for (const s of favs) map.set(s.id, s);
+    for (const s of recent) if (!map.has(s.id)) map.set(s.id, s);
+    for (const s of stations) if (!map.has(s.id)) map.set(s.id, s);
+    return [...map.values()].slice(0, 6);
+  }, [favs, recent, stations]);
+
+  const episodes = useMemo(() => {
+    const out: { pl: Playlist; item: PlaylistItem }[] = [];
+    for (const pl of playlists) {
+      if (!pl.follow) continue;
+      for (const item of pl.items) out.push({ pl, item });
+    }
+    out.sort((a, b) => (b.item.addedAt ?? 0) - (a.item.addedAt ?? 0));
+    return out.slice(0, 4);
+  }, [playlists]);
+
+  const [epProgress, setEpProgress] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    if (!episodes.length) return;
+    let alive = true;
+    loadProgress(episodes.map((e) => e.item.id))
+      .then((m) => {
+        if (alive) setEpProgress(m);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [episodes]);
+
+  const stationQueue = myStations.map((s) => s.id);
+  const epStations = episodes.map(({ pl, item }) => itemToStation({ ...item, logo: item.logo || pl.cover }));
 
   return (
-    <section className="home-enter-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-ink">Ваша радиотека</h2>
-          <p className="text-xs text-muted">Избранные волны, история эфира и личный рейтинг в одном окне</p>
+    <section className="home-enter-2 grid gap-3 md:grid-cols-3 md:gap-4">
+      {/* Мои станции */}
+      <div className="home-col-card">
+        <div className="home-col-head">
+          <h2 className="home-col-title font-display">Мои станции</h2>
+          <span className="home-col-note">
+            {stations.length} {pluralRu(stations.length, "волна", "волны", "волн")}
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={() => go(tab === "top" ? "stats" : "catalog")}
-          className="text-sm font-semibold text-accent transition hover:opacity-80"
-        >
-          {tab === "top" ? "Подробная статистика →" : "Открыть каталог →"}
+        <div className="flex flex-1 flex-col gap-0.5">
+          {myStations.map((s) => {
+            const off = !online && !(s.kind === "lan" || isLanUrl(s.url) || cachedIds.has(s.id));
+            return (
+              <button key={s.id} type="button" className="home-row-item group" onClick={() => onPlay(s, stationQueue)}>
+                <Cover s={s} size={40} className={cn("rounded-[0.7rem] shadow-xs", off && "opacity-50 grayscale")} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-semibold text-ink">{s.name}</span>
+                  <span className="block truncate text-[11px] text-muted">
+                    {[s.genre, s.city].filter(Boolean).join(" · ") || "Прямой поток"}
+                  </span>
+                </span>
+                {s.favorite ? (
+                  <Heart size={13} className="shrink-0 fill-current text-accent" />
+                ) : (
+                  <Play size={13} className="shrink-0 text-accent opacity-0 transition group-hover:opacity-100" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" onClick={() => go("catalog")} className="home-col-foot">
+          Все станции <ArrowUpRight size={13} />
         </button>
       </div>
 
-      <div className="home-library-shell p-3 sm:p-4">
-        <div className="home-seg-track" role="tablist" aria-label="Разделы радиотеки">
-          <div
-            className="home-seg-thumb"
-            style={{ transform: `translate3d(${tabIndex * 100}%, 0, 0)` }}
-          />
-          {(
-            [
-              ["favs", "Избранное", favs.length],
-              ["recent", "Недавние", recent.length],
-              ["top", "Топ станций", top.length],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setManualTab(id)}
-              className={cn(
-                "relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition sm:text-[13px]",
-                tab === id ? "text-ink" : "text-muted hover:text-ink"
-              )}
-            >
-              <span className="truncate">{label}</span>
-              <span
-                className={cn(
-                  "rounded-full px-1.5 py-0.2 font-mono text-[10px]",
-                  tab === id ? "bg-accent/14 text-accent" : "bg-surface/70 text-muted"
+      {/* Плейлисты */}
+      <div className="home-col-card">
+        <div className="home-col-head">
+          <h2 className="home-col-title font-display">Плейлисты</h2>
+          <span className="home-col-note">онлайн и локально</span>
+        </div>
+        <div className="flex flex-1 flex-col gap-0.5">
+          {playlists.slice(0, 4).map((pl) => {
+            const onDevice = pl.items.some((i) => i.local || cachedIds.has(itemStationId(i.id)));
+            return (
+              <button key={pl.id} type="button" className="home-row-item" onClick={() => gotoPlaylist(pl.id)}>
+                <span className="home-row-art">
+                  <PlaylistArtwork playlist={pl} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-semibold text-ink">{pl.name}</span>
+                  <span className="block truncate text-[11px] text-muted">
+                    {pl.items.length} {pluralRu(pl.items.length, "трек", "трека", "треков")} ·{" "}
+                    {fmtDuration(playlistSeconds(pl), true)}
+                  </span>
+                </span>
+                {onDevice ? (
+                  <span className="home-chip home-chip--ok">На устройстве</span>
+                ) : (
+                  <span className="home-chip">Онлайн</span>
                 )}
+              </button>
+            );
+          })}
+          {!playlists.length && (
+            <div className="home-col-empty">Соберите первый плейлист — станции, выпуски и свои файлы в одном месте.</div>
+          )}
+        </div>
+        <button type="button" onClick={() => go("playlists")} className="home-col-foot">
+          {playlists.length ? (
+            <>
+              Все плейлисты <ArrowUpRight size={13} />
+            </>
+          ) : (
+            <>
+              <Plus size={13} /> Создать плейлист
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Подкасты и выпуски */}
+      <div className="home-col-card">
+        <div className="home-col-head">
+          <h2 className="home-col-title font-display">Подкасты и выпуски</h2>
+          <span className="home-col-note">{episodes.length ? "Продолжить" : "Каталог"}</span>
+        </div>
+        <div className="flex flex-1 flex-col gap-0.5">
+          {episodes.map(({ pl, item }, idx) => {
+            const pos = epProgress.get(item.id) ?? 0;
+            const pct = item.duration ? Math.min(96, Math.round((pos / item.duration) * 100)) : 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="home-row-item"
+                onClick={() => onPlay(epStations[idx], epStations.map((s) => s.id))}
               >
-                {count}
-              </span>
-            </button>
-          ))}
+                <Cover
+                  s={{ name: item.title, logo: item.logo || pl.cover, kind: "vod", genre: "Подкасты", icon: "g:podcast" }}
+                  size={40}
+                  className="rounded-[0.7rem] shadow-xs"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-semibold text-ink">{item.title}</span>
+                  <span className="block truncate text-[11px] text-muted">
+                    {pl.name} · {item.duration ? fmtDuration(item.duration, true) : "выпуск"}
+                  </span>
+                </span>
+                {pct > 0 && pct < 100 && (
+                  <span className="home-row-progress" style={{ "--pct": `${pct}%` } as CSSProperties}>
+                    <i />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {!episodes.length && (
+            <div className="home-col-empty">Подпишитесь на подкаст — новые выпуски будут появляться здесь автоматически.</div>
+          )}
         </div>
-
-        <div key={tab} className="home-tab-panel mt-3">
-          {tab === "favs" &&
-            (favs.length ? (
-              <div className="grid gap-1 lg:grid-cols-2">
-                {favs.slice(0, 8).map((s) => (
-                  <HubStationRow
-                    key={s.id}
-                    station={s}
-                    queue={favs.map((x) => x.id)}
-                    online={online}
-                    cached={cachedIds.has(s.id)}
-                    metaRight={s.totalSeconds > 60 ? fmtDuration(s.totalSeconds, true) : undefined}
-                    onPlay={onPlay}
-                    onMore={onMore}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Нажмите на сердечко у любой станции на пульте или в плеере — она закрепится здесь для мгновенного запуска.
-              </div>
-            ))}
-
-          {tab === "recent" &&
-            (recent.length ? (
-              <div className="grid gap-1 lg:grid-cols-2">
-                {recent.slice(0, 8).map((s) => (
-                  <HubStationRow
-                    key={s.id}
-                    station={s}
-                    queue={recent.map((x) => x.id)}
-                    online={online}
-                    cached={cachedIds.has(s.id)}
-                    metaRight={s.lastPlayedAt ? agoFn(s.lastPlayedAt) : undefined}
-                    onPlay={onPlay}
-                    onMore={onMore}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Включите любую волну — здесь появится живая хронология ваших эфиров.
-              </div>
-            ))}
-
-          {tab === "top" &&
-            (top.length ? (
-              <div className="grid gap-1 lg:grid-cols-2">
-                {top.slice(0, 8).map((s, i) => (
-                  <HubStationRow
-                    key={s.id}
-                    station={s}
-                    rank={i + 1}
-                    queue={top.map((x) => x.id)}
-                    online={online}
-                    cached={cachedIds.has(s.id)}
-                    metaRight={fmtDuration(s.totalSeconds, true)}
-                    onPlay={onPlay}
-                    onMore={onMore}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Послушайте несколько станций — приёмник автоматически соберёт ваш топ по времени в эфире.
-              </div>
-            ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.setItem("radio.discoverTab", "podcasts");
+            go("discover");
+          }}
+          className="home-col-foot"
+        >
+          {episodes.length ? (
+            <>
+              Все подписки <ArrowUpRight size={13} />
+            </>
+          ) : (
+            <>
+              Найти подкасты <ArrowUpRight size={13} />
+            </>
+          )}
+        </button>
       </div>
     </section>
   );
 }
 
-/** Первое включение без станций — скульптурный 3D-приёмник вместо тёмного баннера. */
+/** «Подборки станций» — кураторские пакеты волн крупными карточками. */
+export function HomeDiscoverRow({ go }: { go: ViewProps["go"] }) {
+  return (
+    <section className="home-enter-3">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <div className="home-sec-kicker">04 // КАТАЛОГ ВОЛН</div>
+          <h2 className="font-display text-xl font-bold tracking-tight text-ink">Подборки станций</h2>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.setItem("radio.discoverTab", "packs");
+            go("discover");
+          }}
+          className="text-xs font-bold uppercase tracking-wider text-accent transition hover:opacity-80"
+        >
+          Все {PACKS.length} {pluralRu(PACKS.length, "подборка", "подборки", "подборок")} →
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {PACKS.slice(0, 4).map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => {
+              localStorage.setItem("radio.discoverTab", "packs");
+              localStorage.setItem("radio.openPack", p.id);
+              go("discover");
+            }}
+            className="home-pack-card group aspect-[16/10] w-full text-left"
+          >
+            <Photo pack={p} w={480} h={300} className="absolute inset-0 transition duration-500 group-hover:scale-105" />
+            <span className="absolute left-2.5 top-2.5 rounded-full bg-white/92 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-900 shadow-xs">
+              {p.stations.length} ст.
+            </span>
+            <span className="absolute inset-x-0 bottom-0 p-3 font-display text-[15px] font-semibold leading-tight text-white drop-shadow">
+              {p.title}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** «Активность» — время за неделю, сессии и дневные столбики эфира. */
+export function HomeActivityBoard({
+  sessions,
+  go,
+}: {
+  sessions: Session[];
+  go: ViewProps["go"];
+}) {
+  const data = useMemo(() => {
+    const now = Date.now();
+    const from = dayStart(addCalendarDays(now, -6));
+    const byDay = secondsByLocalDay(sessions, from, now);
+    const labels = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const day = addCalendarDays(from, i);
+      return { label: labels[(new Date(day).getDay() + 6) % 7], seconds: byDay.get(day) ?? 0 };
+    });
+    const total = [...byDay.values()].reduce((a, b) => a + b, 0);
+    const count = sessions.filter((s) => secondsInRange(s, from, now) > 0).length;
+    return { days, total, count };
+  }, [sessions]);
+
+  const max = Math.max(10 * 60, ...data.days.map((d) => d.seconds));
+
+  return (
+    <section className="home-activity-card home-enter-3">
+      <div className="home-col-head">
+        <div>
+          <div className="home-sec-kicker">05 // АКТИВНОСТЬ</div>
+          <h2 className="home-col-title font-display">Активность</h2>
+        </div>
+        <button type="button" onClick={() => go("stats")} className="text-xs font-bold text-accent transition hover:opacity-80">
+          За неделю →
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="home-activity-kpi">
+          <strong>{fmtDuration(data.total, true)}</strong>
+          <span>Время за неделю</span>
+        </div>
+        <div className="home-activity-kpi">
+          <strong>{data.count}</strong>
+          <span>{pluralRu(data.count, "сессия", "сессии", "сессий")}</span>
+        </div>
+      </div>
+
+      <div className="home-activity-bars">
+        {data.days.map((d, i) => (
+          <div key={`${d.label}-${i}`} className="home-daybar-col">
+            <div className="home-daybar-track">
+              <div
+                className={cn("home-daybar", d.seconds > 0 && "home-daybar--lit")}
+                style={{ height: `${Math.max(6, Math.round((d.seconds / max) * 100))}%` }}
+              />
+            </div>
+            <span>{d.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Первое включение без станций — скульптурный 3D-приёмник. */
 export function HomeEmptyState({
   onAdd,
   onScan,
@@ -1086,6 +1269,7 @@ export function HomeEmptyState({
   return (
     <div className="mx-auto max-w-3xl py-3 md:py-10">
       <div className="home-empty-chassis p-6 sm:p-8 md:p-10">
+        <div className="home-hero-topline" aria-hidden="true" />
         <div className="home-hero-gridmark" aria-hidden="true" />
 
         <div className="relative flex flex-wrap items-center justify-between gap-3">
@@ -1107,17 +1291,13 @@ export function HomeEmptyState({
               Ваше радио — только ваши потоки
             </h1>
             <p className="mt-2.5 max-w-xl text-[15px] leading-relaxed text-muted">
-              «Быстрый старт» развернёт проверенную коллекцию станций разных жанров за секунду. Добавляйте собственные потоки, скачивайте выпуски офлайн и переключайте волны в один клик.
+              «Быстрый старт» развернёт проверенную коллекцию станций разных жанров за секунду. Добавляйте собственные потоки, скачивайте выпуски офлайн и настраивайте 10-полосный эквалайзер.
             </p>
           </div>
         </div>
 
-        <div className="home-scope-well mt-6">
-          <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
-            <span>Шкала эфира · Ожидание первой станции</span>
-            <span className="text-accent">101.8 MHz</span>
-          </div>
-          <HomeSignalScope active={true} />
+        <div className="mt-5">
+          <HomeSignalScope active={true} mhz={101.8} />
         </div>
 
         <div className="mt-6 flex flex-wrap gap-2.5">
@@ -1150,8 +1330,8 @@ export function HomeEmptyState({
         {(
           [
             [House, "Музыка без интернета", "Скачанные плейлисты и свои треки работают автономно"],
-            [ChartColumn, "Точная телеметрия", "Часы эфира, серии дней, топ станций и диагностика"],
-            [MoonStar, "Пульт в 1 клик", "Таймер сна, 10-полосный эквалайзер и мгновенные пресеты"],
+            [ChartColumn, "Хронограф эфира", "Часы прослушивания, серии дней и личный рейтинг"],
+            [SlidersHorizontal, "Студия эквалайзера", "10 вертикальных фейдеров, живая кривая АЧХ и A/B"],
           ] as [LucideIcon, string, string][]
         ).map(([Icon, title, desc]) => (
           <div key={title} className="rounded-2xl border border-line bg-surface p-4 shadow-2xs">

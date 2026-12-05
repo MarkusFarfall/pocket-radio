@@ -1,44 +1,32 @@
 import { useMemo, useState } from "react";
 import {
   BookmarkCheck,
-  Brain,
   Clock,
-  Cloud,
   Copy,
-  Disc3,
   Download,
   Flame,
-  Leaf,
-  Moon,
-  PartyPopper,
   Plus,
   Search,
   Shuffle,
-  Sunrise,
   Trash2,
-  Zap,
-  type LucideIcon,
 } from "lucide-react";
-import type { Station } from "../lib/types";
 import type { ViewProps } from "./shared";
-import { Cover, SectionTitle, btnPrimary } from "../components/ui";
-import { Photo } from "../components/Photo";
-import { Rail } from "../components/Rail";
+import { Cover, SectionTitle } from "../components/ui";
 import {
+  HomeDiscoverRow,
   HomeEmptyState,
-  HomeHeroDeck,
-  HomeLibraryDeck,
-  HomeMoodStrip,
+  HomeLibraryColumns,
+  HomePicksRow,
   HomePresetMatrix,
+  HomeStatsRail,
 } from "../components/HomeHub";
-import { PACKS } from "../lib/packs";
+import { usePlaylists } from "../lib/playlists";
 import { fmtDuration } from "../lib/templates";
 import { player } from "../lib/player";
 import { removeTrack, trackLabel } from "../lib/db";
 import { useSavedTracks, useSessions } from "../lib/hooks";
 import { streakDays, todaySeconds } from "../lib/stats";
 import { toast } from "../lib/toast";
-import { cn } from "../utils/cn";
 
 function greeting() {
   const h = new Date().getHours();
@@ -47,17 +35,6 @@ function greeting() {
   if (h < 18) return "Добрый день";
   return "Добрый вечер";
 }
-
-const MOOD_ICON: Record<string, LucideIcon> = {
-  Бодрое: Sunrise,
-  Спокойное: Leaf,
-  Фокус: Brain,
-  Ночное: Moon,
-  Энергия: Zap,
-  Ностальгия: Disc3,
-  Грусть: Cloud,
-  Весёлое: PartyPopper,
-};
 
 function SavedTracks() {
   const tracks = useSavedTracks();
@@ -130,55 +107,12 @@ function SavedTracks() {
   );
 }
 
-function PackStrip({ go, bleed = false }: { go: ViewProps["go"]; bleed?: boolean }) {
-  const open = (id: string) => {
-    localStorage.setItem("radio.discoverTab", "packs");
-    localStorage.setItem("radio.openPack", id);
-    go("discover");
-  };
-  return (
-    <section>
-      <SectionTitle
-        action={
-          <button type="button" onClick={() => go("discover")} className="text-sm font-semibold text-accent">
-            Все подборки →
-          </button>
-        }
-      >
-        Кураторские подборки
-      </SectionTitle>
-      <Rail className={cn("gap-3 pb-1.5", bleed && "-mx-4 px-4 md:-mx-8 md:px-8 lg:-mx-10 lg:px-10")}>
-        {PACKS.slice(0, 10).map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => open(p.id)}
-            className="home-pack-card group aspect-[4/3] w-44 shrink-0 text-left sm:w-52 xl:w-56"
-          >
-            <Photo pack={p} w={420} h={320} className="absolute inset-0 transition duration-500 group-hover:scale-105" />
-            <span className="absolute left-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-900 shadow-xs">
-              {p.stations.length} ст.
-            </span>
-            <span className="absolute inset-x-0 bottom-0 p-3 font-display text-[15px] font-semibold leading-tight text-white drop-shadow">
-              {p.title}
-            </span>
-          </button>
-        ))}
-      </Rail>
-    </section>
-  );
-}
-
 export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go }: ViewProps) {
   const sessions = useSessions();
+  const tracks = useSavedTracks();
+  const playlists = usePlaylists() ?? [];
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
-  const top = useMemo(() => stations.filter((s) => s.totalSeconds >= 10).sort((a, b) => b.totalSeconds - a.totalSeconds).slice(0, 8), [stations]);
-  const moods = useMemo(() => {
-    const m = new Map<string, Station[]>();
-    stations.forEach((s) => s.mood && m.set(s.mood, [...(m.get(s.mood) ?? []), s]));
-    return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
-  }, [stations]);
 
   if (!stations.length) {
     return <HomeEmptyState onAdd={onAdd} onScan={onScan} onDemo={onDemo} />;
@@ -187,7 +121,7 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
   const last = recent[0];
   const hero = last ?? favs[0] ?? stations[0];
   const heroQueue = (last ? recent : favs.length ? favs : stations).map((s) => s.id);
-  const heroEyebrow = last ? "Продолжить эфир" : favs.length ? "Избранная волна" : "Готово к запуску";
+  const heroEyebrow = last ? "CH 01 · ПРОДОЛЖИТЬ" : favs.length ? "CH 01 · ИЗБРАННОЕ" : "CH 01 · ГОТОВ";
   const today = todaySeconds(sessions);
   const streak = streakDays(sessions);
 
@@ -199,54 +133,49 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
     onPlay(pool.find((s) => s.id === queue[0])!, queue);
   };
 
-  const playMood = (list: Station[]) => {
-    const queue = player.shuffleQueue(list);
-    onPlay(list.find((s) => s.id === queue[0])!, queue);
-  };
-
   return (
     <div className="home-hub-root space-y-7">
       <div className="home-enter-1 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted">
-            <span>{greeting()}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="home-sec-kicker">01 // ПРИЁМНИК · {greeting()}</span>
             {today > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 font-semibold text-ink">
-                <Clock size={12} className="text-accent" /> {fmtDuration(today, true)}
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[10.5px] font-bold text-ink">
+                <Clock size={11} className="text-accent" /> {fmtDuration(today, true)}
               </span>
             )}
             {streak >= 2 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 font-semibold text-ink">
-                <Flame size={12} className="text-accent" /> {streak} дн.
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[10.5px] font-bold text-ink">
+                <Flame size={11} className="text-accent" /> {streak} дн.
               </span>
             )}
           </div>
-          <h1 className="mt-0.5 font-display text-3xl font-bold tracking-tight text-ink md:text-4xl">Что послушаем?</h1>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-ink md:text-4xl">Что послушаем?</h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onAdd} className="home-ctrl-pill !py-2">
+          <button type="button" onClick={onAdd} className="home-ctrl-key !min-h-9 !py-1.5">
             <Plus size={15} />
             <span>Поток</span>
           </button>
-          <button type="button" onClick={surprise} className={btnPrimary + " !py-2"}>
-            <Shuffle size={16} /> Случайная станция
+          <button type="button" onClick={surprise} className="home-play-cta !min-h-9 !px-4 !py-1.5">
+            <Shuffle size={15} /> Случайная станция
           </button>
         </div>
       </div>
 
-      <div className="home-enter-1">
-        <HomeHeroDeck
-          hero={hero}
-          heroQueue={heroQueue}
-          eyebrow={heroEyebrow}
-          stations={stations}
-          online={online}
-          cachedIds={cachedIds}
-          onPlay={onPlay}
-          go={go}
-        />
-      </div>
+      <HomePicksRow
+        hero={hero}
+        heroQueue={heroQueue}
+        eyebrow={heroEyebrow}
+        stations={stations}
+        favs={favs}
+        recent={recent}
+        playlists={playlists}
+        online={online}
+        cachedIds={cachedIds}
+        onPlay={onPlay}
+      />
 
       <HomePresetMatrix
         stations={stations}
@@ -259,23 +188,31 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
         go={go}
       />
 
-      <HomeMoodStrip moods={moods} moodIcons={MOOD_ICON} onPlayMood={playMood} bleed />
-
-      <HomeLibraryDeck
+      <HomeLibraryColumns
+        stations={stations}
         favs={favs}
         recent={recent}
-        top={top}
         online={online}
         cachedIds={cachedIds}
-        agoFn={ago}
         onPlay={onPlay}
-        onMore={onMore}
         go={go}
       />
 
-      <SavedTracks />
+      <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:gap-5">
+        <HomeDiscoverRow go={go} />
+        <HomeStatsRail
+          today={today}
+          streak={streak}
+          stationsCount={stations.length}
+          tracksCount={tracks.length}
+          cachedCount={cachedIds.size}
+          online={online}
+          sessions={sessions}
+          go={go}
+        />
+      </div>
 
-      <PackStrip go={go} bleed />
+      <SavedTracks />
 
       {cachedIds.size > 0 && (
         <p className="flex items-center gap-2 text-xs text-muted">
@@ -287,7 +224,7 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
 }
 
 // блоки главной используются и компоновкой «Студия» для компьютера
-export { SavedTracks, PackStrip, MOOD_ICON, greeting, ago };
+export { SavedTracks, greeting, ago };
 
 function ago(ts: number) {
   const m = Math.round((Date.now() - ts) / 60000);

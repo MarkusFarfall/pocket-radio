@@ -92,7 +92,7 @@ test("desktop home hero adapts to the center column and does not clip its contro
     const hero = page.locator("[data-home-hero]");
     await expect(hero).toBeVisible();
     await expect(hero.getByRole("button", { name: "Слушать" })).toBeVisible();
-    await expect(hero.getByRole("button", { name: "Весь каталог" })).toBeVisible();
+    await expect(hero.getByRole("button", { name: /эквалайзер/i })).toBeVisible();
 
     const geometry = await page.evaluate(() => {
       const hero = document.querySelector<HTMLElement>("[data-home-hero]")!;

@@ -1,0 +1,229 @@
+/* ==========================================================================
+   Pocket Radio — Minimalist Kinetic 10-Band Equalizer Studio
+   ========================================================================== */
+
+@keyframes eq-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes eq-dot-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.5;
+  }
+}
+
+.eq-studio-root {
+  animation: eq-stage-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Recessed Acoustic Curve Display (flat) */
+.eq-scope-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--surface-2) 72%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.05);
+}
+
+.dark .eq-scope-stage {
+  background: color-mix(in srgb, var(--bg) 78%, #000000);
+  box-shadow: inset 0 2px 12px rgb(0 0 0 / 0.5);
+}
+
+.eq-live-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--muted);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.eq-live-led--on {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: eq-dot-pulse 2s ease-in-out infinite;
+}
+
+/* Preset Capsule Buttons */
+.eq-preset-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.eq-preset-chip:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
+  transform: translateY(-1px);
+}
+
+.eq-preset-chip:active {
+  transform: scale(0.97);
+}
+
+.eq-preset-chip[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 58%, transparent);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 10-Band Vertical Tactile Studio Fader Console */
+.eq-fader-rack {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+@media (min-width: 640px) {
+  .eq-fader-rack {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+}
+
+.eq-fader-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem 0.2rem 0.45rem;
+  border-radius: 0.95rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.eq-fader-col:hover,
+.eq-fader-col:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--surface) 92%, var(--surface-2));
+}
+
+.eq-fader-track {
+  position: relative;
+  width: 28px;
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+
+.eq-fader-groove {
+  position: relative;
+  width: 4px;
+  height: 108px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 12%, var(--line));
+  overflow: visible;
+}
+
+/* Center 0dB hardware detent mark */
+.eq-fader-zero {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: 50%;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+/* Bipolar boost/cut glow bar anchored at 0dB */
+.eq-fader-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 9999px;
+  background: var(--accent);
+  transition: top 0.14s cubic-bezier(0.22, 1, 0.36, 1), height 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+/* Tactile Fader Cap */
+.eq-fader-cap {
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 12px;
+  border-radius: 4px;
+  transform: translate(-50%, -50%);
+  background: var(--surface);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--line));
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.18),
+    0 1px 0 rgb(255 255 255 / 0.3) inset;
+  transition:
+    top 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.16s ease;
+  pointer-events: none;
+}
+
+.eq-fader-cap::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 1.5px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.eq-fader-col:hover .eq-fader-cap,
+.eq-fader-col:focus-within .eq-fader-cap {
+  border-color: var(--accent);
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+/* Native accessible range input overlaid cleanly on the fader column */
+.eq-fader-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ns-resize;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eq-studio-root,
+  .eq-fader-fill,
+  .eq-fader-cap,
+  .eq-preset-chip {
+    animation: none !important;
+    transition: none !important;
+  }
+}
