@@ -146,6 +146,99 @@
   }
 }
 
+@keyframes home-cursor-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes home-name-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes home-bracket-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes home-scan-idle {
+  0% {
+    top: 6px;
+    opacity: 0;
+  }
+  9% {
+    opacity: 0.11;
+  }
+  92% {
+    opacity: 0.11;
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+  }
+}
+
+/* The scan line travels the full deck height (animated `top`). */
+.home-hero-scan {
+  pointer-events: none;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 6px;
+  height: 1px;
+  background: var(--ink);
+  opacity: 0;
+  animation: home-scan-idle 9s linear 1.4s infinite;
+}
+
+.home-hero-scan--live {
+  background: var(--accent);
+  animation-duration: 5.5s;
+}
+
+@keyframes home-scan-live {
+  0% {
+    top: 6px;
+    opacity: 0;
+  }
+  9% {
+    opacity: 0.55;
+  }
+  92% {
+    opacity: 0.55;
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+  }
+}
+
+.home-hero-scan--live {
+  animation-name: home-scan-live;
+}
+
+@keyframes home-needle-set {
+  from {
+    left: 2%;
+  }
+}
+
 @keyframes home-sig-dance {
   0%, 100% {
     height: 3px;
@@ -518,151 +611,6 @@
   box-shadow: 0 20px 40px -28px rgb(0 0 0 / 0.75);
 }
 
-/* ---------- Preset Keyboard («Быстрый пульт») ---------- */
-.home-preset-key {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 126px;
-  padding: 0.7rem 0.75rem 0.6rem;
-  border-radius: 0.9rem;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
-  box-shadow:
-    0 2px 0 color-mix(in srgb, var(--ink) 7%, transparent),
-    0 10px 20px -18px rgb(28 25 20 / 0.4);
-  transition:
-    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.home-preset-key:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--ink) 28%, var(--line));
-  box-shadow:
-    0 4px 0 color-mix(in srgb, var(--ink) 8%, transparent),
-    0 14px 26px -18px rgb(28 25 20 / 0.45);
-}
-
-.dark .home-preset-key {
-  background: var(--surface);
-  box-shadow:
-    0 2px 0 rgb(0 0 0 / 0.5),
-    0 12px 24px -18px rgb(0 0 0 / 0.7);
-}
-
-.dark .home-preset-key:hover {
-  box-shadow:
-    0 4px 0 rgb(0 0 0 / 0.55),
-    0 16px 30px -18px rgb(0 0 0 / 0.75);
-}
-
-.home-preset-key--live {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-}
-
-.home-preset-key-num {
-  display: inline-flex;
-  min-width: 1.6rem;
-  justify-content: center;
-  padding: 0.1rem 0.32rem;
-  border-radius: 0.4rem;
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
-  background: var(--surface-2);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: color-mix(in srgb, var(--ink) 75%, transparent);
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.home-preset-key-num--live {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-.home-preset-key-hit {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  text-align: left;
-}
-
-.home-preset-play {
-  display: flex;
-  height: 2.05rem;
-  width: 2.05rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.65rem;
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
-  background: var(--surface-2);
-  color: color-mix(in srgb, var(--ink) 70%, transparent);
-  transition:
-    background-color 0.18s ease,
-    color 0.18s ease,
-    border-color 0.18s ease,
-    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.home-preset-key:hover .home-preset-play {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: var(--accent);
-  transform: scale(1.05);
-}
-
-.home-preset-play--live {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-/* Flat signal bars at the bottom of each key */
-.home-preset-sig {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 11px;
-  margin-top: 0.55rem;
-}
-
-.home-preset-sig i {
-  width: 3px;
-  height: 3px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--ink) 22%, transparent);
-  transition: background-color 0.2s ease;
-}
-
-.home-preset-key:hover .home-preset-sig i {
-  background: color-mix(in srgb, var(--ink) 38%, transparent);
-}
-
-.home-preset-key--live .home-preset-sig i {
-  background: var(--accent);
-  animation: home-sig-dance 0.9s ease-in-out infinite;
-}
-
-.home-preset-key--live .home-preset-sig i:nth-child(2) {
-  animation-delay: 0.12s;
-}
-.home-preset-key--live .home-preset-sig i:nth-child(3) {
-  animation-delay: 0.24s;
-}
-.home-preset-key--live .home-preset-sig i:nth-child(4) {
-  animation-delay: 0.36s;
-}
-.home-preset-key--live .home-preset-sig i:nth-child(5) {
-  animation-delay: 0.48s;
-}
-
 /* ---------- «Выбор для вас»: быстрые плитки рядом с декой ---------- */
 .home-pick-tile {
   display: flex;
@@ -977,8 +925,6 @@
   .home-hero-bracket,
   .home-hero-name,
   .home-tuner-needle,
-  .home-preset-key,
-  .home-preset-sig i,
   .home-cursor-blink,
   .home-enter-1,
   .home-enter-2,
@@ -994,7 +940,6 @@
 
 [data-motion="reduced"] .home-hero-scan,
 [data-motion="reduced"] .home-tuner-needle,
-[data-motion="reduced"] .home-preset-sig i,
 [data-motion="reduced"] .home-cursor-blink {
   animation: none !important;
 }

@@ -11,6 +11,7 @@ import "./music-search.css";
 import "./stats.css";
 import "./auth.css";
 import "./home.css";
+import "./sidebar.css";
 import "./equalizer.css";
 import "./lib/appDesign";
 // применяют сохранённые стиль интерфейса и логотип до первой отрисовки

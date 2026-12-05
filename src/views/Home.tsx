@@ -13,12 +13,10 @@ import {
 import type { ViewProps } from "./shared";
 import { Cover, SectionTitle } from "../components/ui";
 import {
-  HomeDiscoverRow,
+  HomeActivityBoard,
   HomeEmptyState,
   HomeLibraryColumns,
   HomePicksRow,
-  HomePresetMatrix,
-  HomeStatsRail,
 } from "../components/HomeHub";
 import { usePlaylists } from "../lib/playlists";
 import { fmtDuration } from "../lib/templates";
@@ -107,9 +105,8 @@ function SavedTracks() {
   );
 }
 
-export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go }: ViewProps) {
+export function Home({ stations, online, cachedIds, onPlay, onAdd, onScan, onDemo, go }: ViewProps) {
   const sessions = useSessions();
-  const tracks = useSavedTracks();
   const playlists = usePlaylists() ?? [];
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
@@ -177,17 +174,6 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
         onPlay={onPlay}
       />
 
-      <HomePresetMatrix
-        stations={stations}
-        favs={favs}
-        recent={recent}
-        online={online}
-        cachedIds={cachedIds}
-        onPlay={onPlay}
-        onMore={onMore}
-        go={go}
-      />
-
       <HomeLibraryColumns
         stations={stations}
         favs={favs}
@@ -198,19 +184,7 @@ export function Home({ stations, online, cachedIds, onPlay, onMore, onAdd, onSca
         go={go}
       />
 
-      <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] lg:gap-5">
-        <HomeDiscoverRow go={go} />
-        <HomeStatsRail
-          today={today}
-          streak={streak}
-          stationsCount={stations.length}
-          tracksCount={tracks.length}
-          cachedCount={cachedIds.size}
-          online={online}
-          sessions={sessions}
-          go={go}
-        />
-      </div>
+      <HomeActivityBoard sessions={sessions} go={go} />
 
       <SavedTracks />
 

@@ -1,16 +1,14 @@
 import { useMemo, useState, type CSSProperties, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { ChevronLeft, ChevronRight, Keyboard, PanelRight, Plus, Wifi, WifiOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Keyboard, PanelRight, Wifi, WifiOff } from "lucide-react";
 import type { Station } from "../lib/types";
 import type { Tab } from "../views/shared";
-import { NAV } from "../lib/nav";
 import { usePlayer } from "../lib/player";
 import { setDesktopPrefs, useDesktopPrefs, useMedia } from "../lib/desktop";
 import { cn } from "../utils/cn";
 import { Cover, Equalizer } from "../components/ui";
-import { Logo } from "../components/Logo";
-import { AccountCard } from "../components/AccountUI";
 import { DockPlayer } from "../components/PlayerUI";
 import { NowPanel } from "./NowPanel";
+import { SideNav, pickSidebarVariant } from "./SideNav";
 
 interface Props {
   tab: Tab;
@@ -97,39 +95,17 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
   return (
     <div id="app-shell" className="studio-shell flex h-dvh flex-col overflow-hidden text-ink" style={style}>
       <div className="flex min-h-0 flex-1 gap-3 p-3 pb-0">
-        {/* Левая колонка */}
-        <aside className="flex w-[17rem] shrink-0 flex-col gap-3 xl:w-72">
-          <section className="rounded-2xl border border-line bg-surface p-3">
-            <div className="flex items-center gap-2.5 px-1.5 pb-3 pt-1">
-              <Logo size={34} />
-              <div className="font-display text-[18px] font-bold tracking-tight">Pocket Radio</div>
-            </div>
-            <nav className="space-y-0.5" aria-label="Разделы">
-              {NAV.map((n, i) => {
-                const on = tab === n.id;
-                return (
-                  <button
-                    key={n.id}
-                    onClick={() => onTab(n.id)}
-                    aria-current={on ? "page" : undefined}
-                    className={cn("relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-semibold transition", on ? "bg-surface-2 text-ink" : "text-muted hover:bg-surface-2/70 hover:text-ink")}
-                  >
-                    {on && <span className="absolute bottom-2 left-0 top-2 w-1 rounded-full bg-accent" />}
-                    <n.icon size={19} className={on ? "text-accent" : ""} />
-                    {n.label}
-                    <kbd className="ml-auto font-mono text-[10px] opacity-40">{i + 1}</kbd>
-                  </button>
-                );
-              })}
-            </nav>
-            <button onClick={onAdd} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-ink shadow-lg shadow-accent/20 transition hover:brightness-110 active:scale-[0.98]">
-              <Plus size={18} /> Добавить станцию
-            </button>
-          </section>
-
-          <Library stations={stations} onPlay={onPlay} />
-          <AccountCard onOpenAccount={openAccount} onSettings={() => onTab("settings")} />
-        </aside>
+        {/* Левая колонка: выбираемый вариант сайдбара */}
+        <SideNav
+          variant={pickSidebarVariant()}
+          tab={tab}
+          onTab={onTab}
+          stations={stations}
+          online={online}
+          onAdd={onAdd}
+          openAccount={openAccount}
+          library={<Library stations={stations} onPlay={onPlay} />}
+        />
 
         {/* Центр */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-bg">

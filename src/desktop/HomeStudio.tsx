@@ -3,24 +3,20 @@ import { Plus, Shuffle } from "lucide-react";
 import type { ViewProps } from "../views/shared";
 import { Home, SavedTracks, greeting } from "../views/Home";
 import {
-  HomeDiscoverRow,
+  HomeActivityBoard,
   HomeHeroDeck,
   HomeLibraryColumns,
   HomePickList,
-  HomePresetMatrix,
-  HomeStatsRail,
 } from "../components/HomeHub";
 import { player } from "../lib/player";
 import { usePlaylists } from "../lib/playlists";
-import { useSavedTracks, useSessions } from "../lib/hooks";
-import { streakDays, todaySeconds } from "../lib/stats";
+import { useSessions } from "../lib/hooks";
 import { toast } from "../lib/toast";
 
 /** Главная для компьютера («Студия»): 3D-приёмник с хронографом, канальный пульт, медиатека, подборки и активность. */
 export function HomeStudio(props: ViewProps) {
-  const { stations, online, cachedIds, onPlay, onMore, onAdd, go } = props;
+  const { stations, online, cachedIds, onPlay, onAdd, go } = props;
   const sessions = useSessions();
-  const tracks = useSavedTracks();
   const playlists = usePlaylists() ?? [];
 
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
@@ -32,8 +28,6 @@ export function HomeStudio(props: ViewProps) {
   const hero = last ?? favs[0] ?? stations[0];
   const heroQueue = (last ? recent : favs.length ? favs : stations).map((s) => s.id);
   const heroEyebrow = last ? "CH 01 · ПРОДОЛЖИТЬ" : favs.length ? "CH 01 · ИЗБРАННОЕ" : "CH 01 · ГОТОВ";
-  const today = todaySeconds(sessions);
-  const streak = streakDays(sessions);
 
   const surprise = () => {
     const cur = player.getState().station?.id;
@@ -91,17 +85,6 @@ export function HomeStudio(props: ViewProps) {
         </section>
       </div>
 
-      <HomePresetMatrix
-        stations={stations}
-        favs={favs}
-        recent={recent}
-        online={online}
-        cachedIds={cachedIds}
-        onPlay={onPlay}
-        onMore={onMore}
-        go={go}
-      />
-
       <HomeLibraryColumns
         stations={stations}
         favs={favs}
@@ -112,19 +95,7 @@ export function HomeStudio(props: ViewProps) {
         go={go}
       />
 
-      <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] xl:gap-5">
-        <HomeDiscoverRow go={go} />
-        <HomeStatsRail
-          today={today}
-          streak={streak}
-          stationsCount={stations.length}
-          tracksCount={tracks.length}
-          cachedCount={cachedIds.size}
-          online={online}
-          sessions={sessions}
-          go={go}
-        />
-      </div>
+      <HomeActivityBoard sessions={sessions} go={go} />
 
       <SavedTracks />
     </div>

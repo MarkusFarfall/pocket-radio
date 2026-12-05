@@ -27,7 +27,7 @@ test.describe("Redesigned Base Home v2 & Kinetic Equalizer Studio", () => {
     await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
   });
 
-  test("removes Под настроение, Сон, and Весь каталог on hero; places ♥ in top-right; opens kinetic Equalizer modal; renders 8-channel launchpad", async ({ page }) => {
+  test("removes Под настроение, Сон, and Весь каталог on hero; places ♥ in top-right; opens kinetic Equalizer modal", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
@@ -57,10 +57,11 @@ test.describe("Redesigned Base Home v2 & Kinetic Equalizer Studio", () => {
     await favBtn.click();
     await expect(hero.getByRole("button", { name: "Убрать из избранного" })).toBeVisible();
 
-    // 4. Плоская «печатная» механика: угловые скобки и установка стрелки тюнера вместо 3D-наклона
+    // 4. Плоская «печатная» механика: угловые скобки и потоковый блок (спектр + провод данных)
     await expect(hero.locator(".home-hero-bracket")).toHaveCount(4);
-    const needle = hero.locator(".home-tuner-needle");
-    await expect(needle).toBeVisible();
+    await expect(hero.locator(".home-stream canvas")).toBeVisible();
+    await expect(hero.locator(".home-wire")).toBeVisible();
+    await expect(hero.getByText(/kbits|kbps|поток/)).toBeVisible();
     expect(await hero.evaluate((el) => el.style.getPropertyValue("--hero-rx"))).toBe("");
 
     // 5. Clicking «Эквалайзер» opens the redesigned kinetic EqualizerPanel modal
@@ -77,14 +78,6 @@ test.describe("Redesigned Base Home v2 & Kinetic Equalizer Studio", () => {
 
     // Active EQ profile is reflected on the Home receiver button
     await expect(hero.getByText(/Эквалайзер · Больше баса/)).toBeVisible();
-
-    // 6. Пресетная клавиатура («Быстрый пульт») — 8 плоских клавиш с номерами и действиями
-    const pads = page.locator(".home-preset-key");
-    await expect(pads).toHaveCount(8);
-    await expect(pads.first()).toContainText("01");
-    await pads.first().getByRole("button", { name: /Действия со станцией/ }).click();
-    await expect(page.getByText(/В плейлист|Поделиться|Редактировать/).first()).toBeVisible();
-    await page.keyboard.press("Escape");
 
     expect(errors).toEqual([]);
   });

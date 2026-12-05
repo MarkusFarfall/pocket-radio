@@ -5,7 +5,6 @@ import {
   ChartColumn,
   Compass,
   Download,
-  EllipsisVertical,
   Heart,
   House,
   Loader2,
@@ -17,21 +16,18 @@ import {
   SkipForward,
   SlidersHorizontal,
   Sparkles,
-  WifiOff,
   type LucideIcon,
 } from "lucide-react";
 import type { Playlist, PlaylistItem, Session, Station } from "../lib/types";
 import type { ViewProps } from "../views/shared";
-import { Cover, Equalizer, btnGhost, btnPrimary } from "./ui";
+import { Cover, btnGhost, btnPrimary } from "./ui";
 import { KindBadge } from "./kind";
 import { EqualizerPanel } from "./EqualizerPanel";
-import { Photo } from "./Photo";
 import { PlaylistArtwork } from "./PlaylistArtwork";
 import { player, usePlayer } from "../lib/player";
 import { equalizerPresetName } from "../lib/equalizer";
 import { saveTrack, toggleFavorite } from "../lib/db";
 import { installStarter } from "../lib/starter";
-import { PACKS } from "../lib/packs";
 import { gotoPlaylist } from "../lib/picker";
 import { itemStationId, itemToStation, loadProgress, playlistSeconds, usePlaylists } from "../lib/playlists";
 import { fmtClock, fmtDuration, isLanUrl } from "../lib/templates";
@@ -47,32 +43,23 @@ function isReducedMotion(): boolean {
   );
 }
 
-/** Виртуальная несущая частота FM-шкалы для каждой станции (88.2 – 107.8 MHz). */
-function stationMhz(seed: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  const steps = Math.abs(h) % 99; // 0..98 -> *0.2 + 88.2 = 88.2..107.8
-  return Math.round((88.2 + steps * 0.2) * 10) / 10;
-}
-
-/** Живой безрамочный спектр + шкала тюнера с плавающей стрелкой настройки. */
-export function HomeSignalScope({
+/** Кинетический потоковый блок: спектр с физикой затухания, провод данных с пакетами и статус чипы. */
+export function HomeStreamScope({
   active,
   loading,
-  mhz = 101.8,
+  bitrate,
+  kind,
   className,
 }: {
   active: boolean;
   loading?: boolean;
-  mhz?: number;
+  bitrate?: number;
+  kind?: string;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ active, loading: !!loading, norm: (mhz - 88) / 20 });
-  stateRef.current = { active, loading: !!loading, norm: Math.max(0.04, Math.min(0.96, (mhz - 88) / 20)) };
+  const stateRef = useRef({ active, loading: !!loading });
+  stateRef.current = { active, loading: !!loading };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -80,14 +67,22 @@ export function HomeSignalScope({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    // Физика полос: у каждой своя атака/затухание и «жанровая» полоса пиков.
     let raf = 0;
-    let phase = 0;
-    let energy = stateRef.current.active ? 0.92 : 0.24;
+    let t = 0;
+    const BARS = 44;
+    const energy = new Float32Array(BARS);
+    const velocity = new Float32Array(BARS);
+    const bias = new Float32Array(BARS);
+    for (let i = 0; i < BARS; i++) {
+      const f = i / (BARS - 1);
+      bias[i] = Math.exp(-((f - 0.28) * (f - 0.28)) / 0.09) * 0.85 + Math.exp(-((f - 0.72) * (f - 0.72)) / 0.05) * 0.5;
+    }
 
     const draw = (staticOnly: boolean) => {
       const rect = canvas.getBoundingClientRect();
-      const w = Math.max(140, Math.floor(rect.width));
-      const h = Math.max(34, Math.floor(rect.height));
+      const w = Math.max(120, Math.floor(rect.width));
+      const h = Math.max(40, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
@@ -99,64 +94,88 @@ export function HomeSignalScope({
       const cs = getComputedStyle(document.documentElement);
       const accent = cs.getPropertyValue("--accent").trim() || "#e4532b";
       const dark = document.documentElement.classList.contains("dark");
-      const mutedTick = dark ? "rgba(255,255,255,0.13)" : "rgba(28,25,20,0.14)";
+      const idle = dark ? "rgba(255,255,255,0.14)" : "rgba(28,25,20,0.13)";
+      const s = stateRef.current;
+      const busy = s.active && !s.loading;
 
-      const target = stateRef.current.loading ? 0.58 : stateRef.current.active ? 1 : 0.24;
-      energy += (target - energy) * (staticOnly ? 1 : 0.085);
-      if (!staticOnly) {
-        phase += stateRef.current.loading ? 0.11 : stateRef.current.active ? 0.085 : 0.025;
-      }
+      if (!staticOnly) t += busy ? 0.055 : 0.012;
 
-      const bars = 32;
-      const step = w / bars;
-      const carrierIdx = stateRef.current.norm * (bars - 1);
+      for (let i = 0; i < BARS; i++) {
+        const x = (i + 0.5) * (w / BARS);
+        const bw = Math.max(2, w / BARS - 3);
+        let target: number;
+        if (s.loading) {
+          // Буферизация: низкая ровная полка с редкими вспышками ожидания
+          target = 0.16 + (Math.sin(t * 2.4 + i * 0.55) > 0.86 ? 0.35 : 0);
+        } else if (s.active) {
+          const kick = busy ? 1 : 0.4;
+          const harmonics =
+            Math.sin(t * 1.7 + i * 0.62) * 0.5 +
+            Math.sin(t * 3.1 + i * 1.31) * 0.3 +
+            Math.sin(t * 0.6 + i * 0.23) * 0.2;
+          target = Math.max(0.06, (0.24 + bias[i] * 0.62) * kick + harmonics * 0.26 * kick);
+        } else {
+          target = 0.045;
+        }
+        // Пружинная динамика: атака быстрее затухания
+        const spring = busy ? 0.24 : 0.07;
+        velocity[i] += (target - energy[i]) * spring;
+        velocity[i] *= 0.82;
+        energy[i] += velocity[i];
 
-      for (let i = 0; i < bars; i++) {
-        const x = i * step + step * 0.5;
-        const dist = Math.abs(i - carrierIdx) / (bars * 0.38);
-        const bell = Math.exp(-dist * dist * 1.9);
-        const harmonic =
-          (Math.sin(i * 0.65 - phase * 1.35) * 0.5 + 0.5) * 0.62 +
-          (Math.cos(i * 1.2 + phase * 1.9) * 0.5 + 0.5) * 0.38;
-        const amp = (0.16 + bell * 0.84) * (0.25 + harmonic * 0.75) * energy;
-        const barH = Math.max(4, Math.min(h - 4, amp * (h - 4)));
-        const y = (h - barH) / 2;
-
-        ctx.fillStyle = bell > 0.42 ? accent : mutedTick;
-        ctx.globalAlpha = bell > 0.42 ? 0.35 + bell * 0.65 : 0.85;
+        const bh = Math.max(2, Math.min(h - 2, energy[i] * (h - 2)));
+        const y = h - bh;
+        ctx.fillStyle = busy && energy[i] > 0.38 ? accent : idle;
+        ctx.globalAlpha = busy && energy[i] > 0.38 ? 0.5 + energy[i] * 0.5 : 1;
         ctx.beginPath();
-        ctx.roundRect(x - 1.5, y, 3, barH, 1.5);
+        ctx.roundRect(x - bw / 2, y, bw, bh, 1.5);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
-      if (!staticOnly) {
-        raf = window.requestAnimationFrame(() => draw(false));
-      }
+      if (!staticOnly) raf = window.requestAnimationFrame(() => draw(false));
     };
 
     if (isReducedMotion()) {
       draw(true);
       return;
     }
-
     raf = window.requestAnimationFrame(() => draw(false));
     return () => window.cancelAnimationFrame(raf);
-  }, [active, loading, mhz]);
+  }, [active, loading]);
 
-  const needlePct = Math.max(3, Math.min(97, ((mhz - 88) / 20) * 100));
+  const kindLabel = (kind?: string) =>
+    kind === "icecast" ? "ICECAST" : kind === "hls" ? "HLS" : kind === "lan" ? "LAN" : kind === "shoutcast" ? "SHOUTCAST" : kind === "vod" ? "ФАЙЛ" : "HTTP";
+
+  const rate = bitrate && bitrate >= 256 ? 2.2 : bitrate && bitrate <= 96 ? 0.9 : 1.4;
 
   return (
-    <div className={cn("home-tuner-strip", className)}>
-      <div key={mhz} className="home-tuner-needle" style={{ "--needle-pct": `${needlePct}%` } as CSSProperties} />
-      <canvas ref={canvasRef} aria-hidden="true" className="block h-9 w-full" />
-      <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] font-semibold tracking-wider text-muted/80 select-none">
-        <span>88</span>
-        <span>92</span>
-        <span>96</span>
-        <span>100</span>
-        <span>104</span>
-        <span>108 MHz</span>
+    <div className={cn("home-stream", active && "home-stream--live", loading && "home-stream--buffering", className)}>
+      <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("home-live-dot", active && "home-live-dot--active")} />
+          {loading ? "БУФЕРИЗАЦИЯ" : active ? "ПОТОК АКТИВЕН" : "ОЖИДАНИЕ"}
+        </span>
+        <span className="inline-flex items-center gap-2">
+          {bitrate ? <span>{bitrate} KBPS</span> : null}
+          <span>{kindLabel(kind)}</span>
+        </span>
+      </div>
+
+      <canvas ref={canvasRef} aria-hidden="true" className="block h-16 w-full" />
+
+      {/* Провод данных: пакеты бегут от источника к аудио-выходу */}
+      <div className="home-wire" aria-hidden="true">
+        <span className="home-wire-node" />
+        <svg className="home-wire-line" preserveAspectRatio="none" viewBox="0 0 100 6">
+          <line x1="0" y1="3" x2="100" y2="3" className="home-wire-base" />
+          <line x1="0" y1="3" x2="100" y2="3" className="home-wire-packets" style={{ animationDuration: `${(1.4 / rate).toFixed(2)}s` }} />
+        </svg>
+        <span className="home-wire-node home-wire-node--out" />
+      </div>
+      <div className="mt-1 flex items-center justify-between font-mono text-[9.5px] font-semibold tracking-[0.14em] text-muted/80 select-none">
+        <span>ИСТОЧНИК</span>
+        <span>АУДИО-ВЫХОД</span>
       </div>
     </div>
   );
@@ -188,7 +207,6 @@ export function HomeHeroDeck({
   const isCurrent = p.station?.id === hero.id;
   const heroActive = isCurrent && (p.status === "playing" || p.status === "buffering" || p.status === "loading");
   const heroLoading = isCurrent && (p.status === "loading" || p.status === "buffering");
-  const mhz = useMemo(() => stationMhz(hero.id || hero.name), [hero.id, hero.name]);
   const liveTrackTitle = isCurrent && p.meta?.title ? p.meta.title : null;
   const liveTrackArtist = isCurrent && p.meta?.artist ? p.meta.artist : undefined;
 
@@ -298,7 +316,7 @@ export function HomeHeroDeck({
                     )}
                   </span>
                   <span className="rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-ink/80">
-                    {mhz.toFixed(1)} FM
+                    {hero.bitrate ? `${hero.bitrate} kbps` : "поток"}
                   </span>
                   {cachedIds.has(hero.id) && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-ok">
@@ -324,13 +342,19 @@ export function HomeHeroDeck({
                 </div>
               </div>
 
-              {/* Живая строка метаданных трека, если поток передаёт ICY */}
+              {/* Живой тикер ICY-метаданных: трек выезжает бегущей строкой, когда поток его передаёт */}
               {liveTrackTitle && (
-                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-line/80 bg-surface/70 px-2.5 py-1.5">
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
-                    <span className="mr-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-accent">LIVE</span>
-                    {liveTrackArtist ? `${liveTrackArtist} — ${liveTrackTitle}` : liveTrackTitle}
+                <div className="home-ticker mt-2.5">
+                  <span className="home-ticker-badge">
+                    LIVE
+                    <span className="home-live-dot home-live-dot--active" />
                   </span>
+                  <div className="home-ticker-viewport">
+                    <div className="home-ticker-track">
+                      <span>{liveTrackArtist ? `${liveTrackArtist} — ${liveTrackTitle}` : liveTrackTitle}</span>
+                      <span aria-hidden="true">{liveTrackArtist ? `${liveTrackArtist} — ${liveTrackTitle}` : liveTrackTitle}</span>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={handleSaveLiveTrack}
@@ -341,8 +365,8 @@ export function HomeHeroDeck({
                 </div>
               )}
 
-              {/* Безрамочная кинетическая шкала спектра и частоты */}
-              <HomeSignalScope active={heroActive} loading={heroLoading} mhz={mhz} />
+              {/* Потоковый блок: спектр с физикой + провод данных */}
+              <HomeStreamScope active={heroActive} loading={heroLoading} bitrate={hero.bitrate} kind={hero.kind} />
 
               {/* Сфокусированный пульт: Слушать · Следующая · Эквалайзер */}
               <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
@@ -390,345 +414,6 @@ export function HomeHeroDeck({
 
       <EqualizerPanel open={eqOpen} onClose={() => setEqOpen(false)} />
     </>
-  );
-}
-
-/** Правый приборный хронограф эфира (вместо скучных серых KPI-квадратов). */
-export function HomeTelemetryConsole({
-  today,
-  streak,
-  stationsCount,
-  tracksCount,
-  cachedCount,
-  online,
-  go,
-}: {
-  today: number;
-  streak: number;
-  stationsCount: number;
-  tracksCount: number;
-  cachedCount: number;
-  online: boolean;
-  go: ViewProps["go"];
-}) {
-  // 100% кольца = 60 минут эфира за день (минимум 3 риски, если уже слушали сегодня)
-  const ticksTotal = 36;
-  const activeTicks = today <= 0 ? 0 : Math.min(ticksTotal, Math.max(3, Math.round((today / 3600) * ticksTotal)));
-
-  return (
-    <div className="home-chrono-console">
-      <div className="flex items-center justify-between gap-2">
-        <span className="home-sec-kicker">{online ? "ХРОНОГРАФ ЭФИРА" : "ОФЛАЙН · КОНТУР"}</span>
-        <span className="font-mono text-[10.5px] font-semibold text-muted">
-          {new Date().toLocaleDateString("ru", { day: "2-digit", month: "short" })}
-        </span>
-      </div>
-
-      {/* Скульптурная радиальная шкала эфира */}
-      <div className="my-2 flex items-center justify-center">
-        <div className="relative flex h-36 w-36 items-center justify-center">
-          <svg viewBox="0 0 148 148" className="h-full w-full overflow-visible" aria-hidden="true">
-            {Array.from({ length: ticksTotal }, (_, i) => {
-              const deg = -135 + (i / (ticksTotal - 1)) * 270;
-              const rad = ((deg - 90) * Math.PI) / 180;
-              const major = i % 6 === 0;
-              const r1 = major ? 54 : 57;
-              const r2 = 65;
-              const x1 = 74 + Math.cos(rad) * r1;
-              const y1 = 74 + Math.sin(rad) * r1;
-              const x2 = 74 + Math.cos(rad) * r2;
-              const y2 = 74 + Math.sin(rad) * r2;
-              const lit = i < activeTicks;
-              return (
-                <line
-                  key={i}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={lit ? "var(--accent)" : "currentColor"}
-                  strokeOpacity={lit ? 0.95 : major ? 0.28 : 0.12}
-                  strokeWidth={major ? 2.1 : 1.4}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-            <circle
-              cx="74"
-              cy="74"
-              r="46"
-              fill="var(--surface)"
-              stroke="color-mix(in srgb, var(--ink) 10%, var(--line))"
-              strokeWidth="1"
-            />
-          </svg>
-
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-muted">СЕГОДНЯ</span>
-            <span className="mt-0.5 font-display text-xl font-bold tracking-tight text-ink">
-              {today > 0 ? fmtDuration(today, true) : "0 м"}
-            </span>
-            <span className="mt-0.5 font-mono text-[10px] font-semibold text-accent">
-              {streak > 0 ? `серия ${streak} дн.` : "старт дня"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Нижняя швейцарская сводка */}
-      <div className="border-t border-line/80 pt-2.5">
-        <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-3 font-mono text-[11px] text-muted">
-            <span>
-              ВОЛН <strong className="text-ink">{stationsCount}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              {cachedCount > 0 ? (
-                <>
-                  ОФЛАЙН <strong className="text-ok">{cachedCount}</strong>
-                </>
-              ) : (
-                <>
-                  ТРЕКОВ <strong className="text-ink">{tracksCount}</strong>
-                </>
-              )}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => go("stats")}
-            className="inline-flex items-center gap-1 text-xs font-bold text-accent transition hover:opacity-80"
-          >
-            <ChartColumn size={13} /> Статистика →
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Плоская механическая пресет-клавиша пульта: номер, частота, живой ряд сигнала и кнопка запуска. */
-function PresetKey({
-  station,
-  index,
-  queue,
-  online,
-  cached,
-  onPlay,
-  onMore,
-}: {
-  station: Station;
-  index: number;
-  queue: string[];
-  online: boolean;
-  cached: boolean;
-  onPlay: ViewProps["onPlay"];
-  onMore: ViewProps["onMore"];
-}) {
-  const p = usePlayer();
-  const current = p.station?.id === station.id;
-  const active = current && (p.status === "playing" || p.status === "buffering" || p.status === "loading");
-  const loading = current && (p.status === "loading" || p.status === "buffering");
-  const offlineBlocked = !online && !(station.kind === "lan" || isLanUrl(station.url) || cached);
-  const mhz = useMemo(() => stationMhz(station.id || station.name), [station.id, station.name]);
-
-  return (
-    <div className={cn("home-preset-key group", current && "home-preset-key--live")}>
-      {/* Верхняя техническая планка: номер канала + частота + микро-кнопки */}
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex items-center gap-1.5">
-          <span className={cn("home-preset-key-num", current && "home-preset-key-num--live")}>
-            {String(index + 1).padStart(2, "0")}
-          </span>
-          <span className="font-mono text-[10px] font-bold tracking-wider text-muted">{mhz.toFixed(1)}</span>
-        </div>
-
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => void toggleFavorite(station)}
-            className={cn(
-              "rounded-md p-1 transition",
-              station.favorite ? "text-accent" : "text-muted/75 hover:bg-surface-2 hover:text-ink"
-            )}
-            aria-label={station.favorite ? "Убрать из избранного" : "В избранное"}
-          >
-            <Heart size={13.5} className={station.favorite ? "fill-current" : ""} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onMore(station)}
-            className="rounded-md p-1 text-muted/75 transition hover:bg-surface-2 hover:text-ink"
-            aria-label={`Действия со станцией ${station.name}`}
-          >
-            <EllipsisVertical size={13.5} />
-          </button>
-        </div>
-      </div>
-
-      {/* Основная кликабельная зона запуска канала */}
-      <button
-        type="button"
-        onClick={() => onPlay(station, queue)}
-        className="home-preset-key-hit mt-1"
-        aria-label={`Играть ${station.name}`}
-      >
-        <span className="flex min-w-0 flex-1 items-center gap-2.5">
-          <Cover
-            s={station}
-            size={40}
-            className={cn("rounded-[0.7rem] shadow-xs", offlineBlocked && "opacity-50 grayscale")}
-            spin={active}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-display text-[14px] font-bold leading-snug text-ink">
-              {station.name}
-            </span>
-            <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted">
-              <span className="truncate">
-                {[station.genre, station.city].filter(Boolean).join(" · ") || "Прямой эфир"}
-              </span>
-              {offlineBlocked ? (
-                <WifiOff size={11} className="shrink-0 text-muted" />
-              ) : cached ? (
-                <Download size={11} className="shrink-0 text-ok" />
-              ) : null}
-            </span>
-          </span>
-          <span className={cn("home-preset-play", active && "home-preset-play--live")}>
-            {loading ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : active ? (
-              <Equalizer active={p.status === "playing"} className="h-3 text-current" />
-            ) : (
-              <Play size={13} className="ml-0.5 fill-current" />
-            )}
-          </span>
-        </span>
-
-        <span className="home-preset-sig" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-        </span>
-      </button>
-    </div>
-  );
-}
-
-/** 8-канальная матрица быстрого запуска («Быстрый пульт» — живые физические пэды). */
-export function HomePresetMatrix({
-  stations,
-  favs,
-  recent,
-  online,
-  cachedIds,
-  onPlay,
-  onMore,
-  go,
-}: {
-  stations: Station[];
-  favs: Station[];
-  recent: Station[];
-  online: boolean;
-  cachedIds: Set<string>;
-  onPlay: ViewProps["onPlay"];
-  onMore: ViewProps["onMore"];
-  go: ViewProps["go"];
-}) {
-  const [filter, setFilter] = useState<"smart" | "favs" | "recent">("smart");
-
-  const smartList = useMemo(() => {
-    const map = new Map<string, Station>();
-    for (const s of favs) if (map.size < 8) map.set(s.id, s);
-    for (const s of recent) if (map.size < 8 && !map.has(s.id)) map.set(s.id, s);
-    for (const s of stations) if (map.size < 8 && !map.has(s.id)) map.set(s.id, s);
-    return [...map.values()];
-  }, [favs, recent, stations]);
-
-  const activeList =
-    filter === "favs" && favs.length
-      ? favs.slice(0, 8)
-      : filter === "recent" && recent.length
-        ? recent.slice(0, 8)
-        : smartList;
-
-  const queue = activeList.map((s) => s.id);
-
-  return (
-    <section className="home-enter-2">
-      <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <div className="home-sec-kicker">02 // ПРЕСЕТНАЯ КЛАВИАТУРА</div>
-            <h2 className="font-display text-xl font-bold tracking-tight text-ink">Быстрый пульт</h2>
-          </div>
-
-          <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setFilter("smart")}
-              className={cn(
-                "rounded-lg px-2.5 py-1 font-semibold transition",
-                filter === "smart" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
-              )}
-            >
-              Все · {smartList.length}
-            </button>
-            {favs.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setFilter("favs")}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 font-semibold transition",
-                  filter === "favs" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
-                )}
-              >
-                Избранное · {favs.length}
-              </button>
-            )}
-            {recent.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setFilter("recent")}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 font-semibold transition",
-                  filter === "recent" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"
-                )}
-              >
-                Недавние
-              </button>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => go("catalog")}
-          className="text-xs font-bold uppercase tracking-wider text-accent transition hover:opacity-80"
-        >
-          Весь каталог →
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-        {activeList.map((s, idx) => (
-          <PresetKey
-            key={s.id}
-            index={idx}
-            station={s}
-            queue={queue}
-            online={online}
-            cached={cachedIds.has(s.id)}
-            onPlay={onPlay}
-            onMore={onMore}
-          />
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -907,42 +592,6 @@ export function HomePicksRow({
         </div>
       </div>
     </section>
-  );
-}
-
-/** Правая приборная колонка: радиальный хронограф эфира + недельная активность. */
-export function HomeStatsRail({
-  today,
-  streak,
-  stationsCount,
-  tracksCount,
-  cachedCount,
-  online,
-  sessions,
-  go,
-}: {
-  today: number;
-  streak: number;
-  stationsCount: number;
-  tracksCount: number;
-  cachedCount: number;
-  online: boolean;
-  sessions: Session[];
-  go: ViewProps["go"];
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <HomeTelemetryConsole
-        today={today}
-        streak={streak}
-        stationsCount={stationsCount}
-        tracksCount={tracksCount}
-        cachedCount={cachedCount}
-        online={online}
-        go={go}
-      />
-      <HomeActivityBoard sessions={sessions} go={go} />
-    </div>
   );
 }
 
@@ -1146,52 +795,6 @@ export function HomeLibraryColumns({
   );
 }
 
-/** «Подборки станций» — кураторские пакеты волн крупными карточками. */
-export function HomeDiscoverRow({ go }: { go: ViewProps["go"] }) {
-  return (
-    <section className="home-enter-3">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <div className="home-sec-kicker">04 // КАТАЛОГ ВОЛН</div>
-          <h2 className="font-display text-xl font-bold tracking-tight text-ink">Подборки станций</h2>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            localStorage.setItem("radio.discoverTab", "packs");
-            go("discover");
-          }}
-          className="text-xs font-bold uppercase tracking-wider text-accent transition hover:opacity-80"
-        >
-          Все {PACKS.length} {pluralRu(PACKS.length, "подборка", "подборки", "подборок")} →
-        </button>
-      </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {PACKS.slice(0, 4).map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => {
-              localStorage.setItem("radio.discoverTab", "packs");
-              localStorage.setItem("radio.openPack", p.id);
-              go("discover");
-            }}
-            className="home-pack-card group aspect-[16/10] w-full text-left"
-          >
-            <Photo pack={p} w={480} h={300} className="absolute inset-0 transition duration-500 group-hover:scale-105" />
-            <span className="absolute left-2.5 top-2.5 rounded-full bg-white/92 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-900 shadow-xs">
-              {p.stations.length} ст.
-            </span>
-            <span className="absolute inset-x-0 bottom-0 p-3 font-display text-[15px] font-semibold leading-tight text-white drop-shadow">
-              {p.title}
-            </span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /** «Активность» — время за неделю, сессии и дневные столбики эфира. */
 export function HomeActivityBoard({
   sessions,
@@ -1220,7 +823,7 @@ export function HomeActivityBoard({
     <section className="home-activity-card home-enter-3">
       <div className="home-col-head">
         <div>
-          <div className="home-sec-kicker">05 // АКТИВНОСТЬ</div>
+          <div className="home-sec-kicker">03 // АКТИВНОСТЬ</div>
           <h2 className="home-col-title font-display">Активность</h2>
         </div>
         <button type="button" onClick={() => go("stats")} className="text-xs font-bold text-accent transition hover:opacity-80">
@@ -1297,7 +900,7 @@ export function HomeEmptyState({
         </div>
 
         <div className="mt-5">
-          <HomeSignalScope active={true} mhz={101.8} />
+          <HomeStreamScope active={true} bitrate={320} kind="icecast" />
         </div>
 
         <div className="mt-6 flex flex-wrap gap-2.5">

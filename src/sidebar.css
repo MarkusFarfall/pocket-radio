@@ -1,0 +1,503 @@
+/* ==========================================================================
+   Pocket Radio — Sidebar variants (Студия, левая колонка)
+   Flat engineering-print language: panels, hairlines, mono indices,
+   accent bars, sliding thumb, rail tooltips. No gradients.
+   ========================================================================== */
+
+.sb {
+  min-width: 0;
+}
+
+/* ---------- Общие детали ---------- */
+.sb-panel {
+  border-radius: 1.1rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  box-shadow: 0 10px 22px -20px rgb(28 25 20 / 0.45);
+}
+
+.dark .sb-panel {
+  box-shadow: 0 12px 26px -18px rgb(0 0 0 / 0.7);
+}
+
+.sb-kicker {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sb-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sb-net i {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.sb-net--ok {
+  color: var(--ok);
+}
+
+.sb-net--bad {
+  color: var(--bad);
+}
+
+/* ---------- V1 / V5: список-«отсек» с индексами ---------- */
+.sb-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.7rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: left;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.sb-item:last-child {
+  border-bottom-color: transparent;
+}
+
+.sb-item:hover {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  color: var(--ink);
+}
+
+.sb-item:active {
+  transform: translateX(1px);
+}
+
+.sb-idx {
+  width: 1.7rem;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--ink) 45%, transparent);
+  transition: color 0.16s ease;
+}
+
+.sb-item:hover .sb-idx {
+  color: var(--ink);
+}
+
+.sb-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sb-go {
+  flex-shrink: 0;
+  color: var(--accent);
+  animation: sb-go-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sb-go-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Активный пункт: оранжевая планка + индекс акцентом */
+.sb-item--on {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-2) 62%, transparent);
+}
+
+.sb-item--on .sb-idx {
+  color: var(--accent);
+}
+
+.sb-item--on::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 0.45rem;
+  bottom: 0.45rem;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Плоская клавиша добавления */
+.sb-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 2.5rem;
+  margin-top: 0.6rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+  transition: background-color 0.18s ease, transform 0.16s ease;
+}
+
+.sb-add:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.sb-add:active {
+  transform: scale(0.98);
+}
+
+/* Кнопка сворачивания (V5) */
+.sb-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.75rem;
+  width: 1.75rem;
+  border-radius: 0.55rem;
+  color: var(--muted);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.sb-collapse:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+/* ---------- V2 · Журнальный указатель ---------- */
+.sb-v2-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.65rem 0.1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  text-align: left;
+  transition: color 0.16s ease, padding-left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sb-v2-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--ink) 40%, transparent);
+  transition: color 0.16s ease;
+}
+
+.sb-v2-label {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: color 0.16s ease;
+}
+
+.sb-v2-arrow {
+  flex-shrink: 0;
+  opacity: 0;
+  transform: translateX(-4px);
+  color: var(--accent);
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sb-v2-row:hover .sb-v2-label,
+.sb-v2-row:hover .sb-v2-num {
+  color: var(--ink);
+}
+
+.sb-v2-row:hover .sb-v2-arrow {
+  opacity: 0.55;
+  transform: translateX(0);
+}
+
+.sb-v2-row--on .sb-v2-label {
+  color: var(--ink);
+}
+
+.sb-v2-row--on .sb-v2-num {
+  color: var(--accent);
+}
+
+.sb-v2-row--on .sb-v2-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.sb-v2-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  padding-bottom: 0.15rem;
+  transition: opacity 0.16s ease;
+}
+
+.sb-v2-add:hover {
+  opacity: 0.8;
+}
+
+.sb-v2-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sb-v2-station {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sb-v2-station > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sb-v2-station > i {
+  flex-shrink: 0;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.sb-v2-station--empty {
+  font-style: italic;
+  opacity: 0.6;
+}
+
+.sb-v2-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 0.6rem;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  transition: color 0.16s ease;
+}
+
+.sb-v2-account:hover {
+  color: var(--ink);
+}
+
+/* ---------- V3 · Иконочный рельс ---------- */
+.sb-rail-btn {
+  position: relative;
+  display: flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.85rem;
+  color: var(--muted);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.sb-rail-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.sb-rail-btn--on {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+}
+
+.sb-rail-btn--on::before {
+  content: "";
+  position: absolute;
+  left: -0.85rem;
+  top: 50%;
+  height: 1.1rem;
+  width: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.sb-rail-tip {
+  pointer-events: none;
+  position: absolute;
+  left: calc(100% + 0.6rem);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, var(--line));
+  background: var(--surface);
+  box-shadow: 0 8px 18px -12px rgb(0 0 0 / 0.4);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  z-index: 40;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.sb-rail-btn:hover .sb-rail-tip,
+.sb-rail-btn:focus-visible .sb-rail-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+.sb-rail-add {
+  display: flex;
+  height: 2.6rem;
+  width: 2.6rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.9rem;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+}
+
+.sb-rail-add:hover {
+  filter: brightness(1.05);
+  transform: scale(1.05);
+}
+
+/* ---------- V4 · Сегментный пульт со скользящим бегунком ---------- */
+.sb-seg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  padding: 0.3rem;
+}
+
+.sb-seg-thumb {
+  pointer-events: none;
+  position: absolute;
+  left: 0.3rem;
+  right: 0.3rem;
+  top: 0.3rem;
+  height: 2.75rem;
+  border-radius: 0.65rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, var(--line));
+  box-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.3);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sb-seg-thumb::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  height: 1.05rem;
+  width: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.dark .sb-seg-thumb {
+  background: color-mix(in srgb, var(--surface-2) 80%, var(--surface));
+}
+
+.sb-seg-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.7rem;
+  border-radius: 0.65rem;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: left;
+  transition: color 0.2s ease;
+}
+
+.sb-seg-item:hover {
+  color: var(--ink);
+}
+
+.sb-seg-item--on {
+  color: var(--ink);
+}
+
+.sb-seg-num {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+.sb-seg-item--on .sb-seg-num {
+  color: var(--accent);
+}
+
+/* ---------- V5 · Свернутое состояние ---------- */
+.sb-v5--min .sb-v5-toggle {
+  margin-bottom: 0.5rem;
+}
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sb-item,
+  .sb-v2-row,
+  .sb-v2-arrow,
+  .sb-seg-thumb,
+  .sb-go,
+  .sb-add,
+  .sb-rail-add {
+    animation: none !important;
+    transition: none !important;
+  }
+}
