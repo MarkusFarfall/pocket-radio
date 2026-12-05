@@ -258,14 +258,14 @@ export const supabaseProvider: AuthProvider = {
     }
   },
 
-  async signUp({ login, password, displayName, remember }) {
+  async signUp({ login, password, displayName, hue: inputHue, remember }) {
     const cleanLogin = login.trim();
     const lerr = validateLogin(cleanLogin);
     if (lerr) throw new AuthError("validation", lerr);
     const perr = validatePassword(password, cleanLogin);
     if (perr) throw new AuthError("validation", perr);
 
-    const hue = Math.floor(Math.random() * 360);
+    const hue = typeof inputHue === "number" ? ((Math.round(inputHue) % 360) + 360) % 360 : Math.floor(Math.random() * 360);
     const defaultName = (displayName?.trim() || (cleanLogin.includes("@") ? cleanLogin.split("@")[0] : cleanLogin)).slice(0, 40);
     const raw = await call<Record<string, unknown>>("/auth/v1/signup", {
       method: "POST",

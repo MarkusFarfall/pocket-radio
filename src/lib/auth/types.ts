@@ -31,6 +31,7 @@ export interface SignUpInput {
   login: string;
   password: string;
   displayName?: string;
+  hue?: number;
   remember: boolean;
 }
 export interface SignInInput {

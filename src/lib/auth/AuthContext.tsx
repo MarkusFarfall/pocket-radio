@@ -15,6 +15,7 @@ interface SignUpOpts {
   login: string;
   password: string;
   displayName: string;
+  hue?: number;
   remember: boolean;
   importGuest: boolean;
   /** Отложить показ шага recovery / переход в ready до завершения входной моушен-сцены */
@@ -141,7 +142,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = useCallback(
     async (o: SignUpOpts) => {
-      const r = await provider.signUp({ login: o.login, password: o.password, displayName: o.displayName, remember: o.remember });
+      const r = await provider.signUp({
+        login: o.login,
+        password: o.password,
+        displayName: o.displayName,
+        hue: o.hue,
+        remember: o.remember,
+      });
       enter(r.user, o.importGuest);
       if (o.importGuest) {
         try {

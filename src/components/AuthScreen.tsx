@@ -23,7 +23,6 @@ import {
   Loader2,
   Lock,
   Moon,
-  Play,
   Radio,
   ShieldCheck,
   Sparkles,
@@ -58,7 +57,6 @@ interface MotionSceneState {
   displayName: string;
   hue: number;
   frequency: number;
-  demo: boolean;
   onFinish: () => void;
 }
 
@@ -67,6 +65,15 @@ const PRESET_FREQS = [
   { mhz: 96.4, tag: "LO-FI" },
   { mhz: 102.8, tag: "STUDIO" },
   { mhz: 106.2, tag: "NIGHT" },
+] as const;
+
+const AURA_HUES = [
+  { hue: 14, label: "Коралл" },
+  { hue: 38, label: "Янтарь" },
+  { hue: 152, label: "Изумруд" },
+  { hue: 215, label: "Кобальт" },
+  { hue: 272, label: "Аметист" },
+  { hue: 342, label: "Рубин" },
 ] as const;
 
 /** Детерминированная частота 88.0–108.0 MHz из логина/имени. */
@@ -82,15 +89,6 @@ function deriveFrequency(seed: string, fallback: number): number {
   return Math.round((88.0 + step) * 10) / 10;
 }
 
-function deriveHue(seed: string): number {
-  const clean = seed.trim() || "pocket";
-  let h = 0;
-  for (let i = 0; i < clean.length; i++) {
-    h = (h * 31 + clean.charCodeAt(i)) % 360;
-  }
-  return h;
-}
-
 function prefersStaticMotion(): boolean {
   if (typeof window === "undefined") return false;
   return (
@@ -99,24 +97,28 @@ function prefersStaticMotion(): boolean {
   );
 }
 
-/* --------------------- Живой осциллограф сигнала (Canvas) --------------------- */
+/* --------------------- Живой осциллограф на тёмном OLED-экране --------------------- */
 
 function SignalWaveCanvas({
   frequency,
   impulseRef,
   cipher,
+  hueOverride,
   className,
 }: {
   frequency: number;
   impulseRef: React.MutableRefObject<number>;
   cipher: boolean;
+  hueOverride?: number;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const freqRef = useRef(frequency);
   const cipherRef = useRef(cipher);
+  const hueRef = useRef(hueOverride);
   freqRef.current = frequency;
   cipherRef.current = cipher;
+  hueRef.current = hueOverride;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -126,21 +128,15 @@ function SignalWaveCanvas({
 
     let raf = 0;
     let phase = 0;
-    let smoothEnergy = 0.24;
+    let smoothEnergy = 0.26;
     let smoothFreq = freqRef.current;
 
-    const readColors = () => {
-      const style = getComputedStyle(document.documentElement);
-      return {
-        accent: style.getPropertyValue("--accent").trim() || "#e4532b",
-        ink: style.getPropertyValue("--ink").trim() || "#1b1a17",
-        muted: style.getPropertyValue("--muted").trim() || "#77726a",
-      };
-    };
+    const readAccent = () =>
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e4532b";
 
-    let palette = readColors();
+    let accentColor = readAccent();
     const observer = new MutationObserver(() => {
-      palette = readColors();
+      accentColor = readAccent();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-motion"] });
 
@@ -168,17 +164,19 @@ function SignalWaveCanvas({
       impulseRef.current *= 0.9;
       if (impulseRef.current < 0.002) impulseRef.current = 0;
 
-      smoothEnergy += (0.25 + boost - smoothEnergy) * 0.14;
+      smoothEnergy += (0.27 + boost - smoothEnergy) * 0.14;
       smoothFreq += (freqRef.current - smoothFreq) * 0.09;
 
       const mid = h * 0.5;
       const normF = (smoothFreq - 88) / 20;
       const cycles = 2.1 + normF * 3.4;
       const isCipher = cipherRef.current;
+      const carrierColor =
+        typeof hueRef.current === "number" ? `hsl(${hueRef.current} 82% 58%)` : accentColor;
 
+      // Шкала осциллографа (всегда светлый люминофор на тёмном стекле)
       ctx.save();
-      ctx.strokeStyle = palette.muted;
-      ctx.globalAlpha = 0.18;
+      ctx.strokeStyle = "rgba(248, 247, 242, 0.22)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);
@@ -188,7 +186,7 @@ function SignalWaveCanvas({
       const ticks = 21;
       for (let i = 1; i < ticks; i++) {
         const tx = (w / ticks) * i;
-        const tall = i % 5 === 0 ? h * 0.16 : h * 0.07;
+        const tall = i % 5 === 0 ? h * 0.18 : h * 0.08;
         ctx.beginPath();
         ctx.moveTo(tx, mid - tall);
         ctx.lineTo(tx, mid + tall);
@@ -222,9 +220,9 @@ function SignalWaveCanvas({
       };
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      traceWave(0.62, 1.45, 1.9, palette.ink, 0.12, 1.1 * dpr);
-      traceWave(0.82, 0.78, -0.9, palette.ink, 0.24, 1.35 * dpr);
-      traceWave(1.0, 1.0, 0, palette.accent, 0.95, 2.15 * dpr);
+      traceWave(0.62, 1.45, 1.9, "#f8f7f2", 0.14, 1.1 * dpr);
+      traceWave(0.82, 0.78, -0.9, "#f8f7f2", 0.3, 1.35 * dpr);
+      traceWave(1.0, 1.0, 0, carrierColor, 0.98, 2.2 * dpr);
 
       if (!staticOnly) {
         phase += isCipher ? 0.068 : 0.036 + boost * 0.08;
@@ -268,7 +266,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
   }, [scene]);
 
   useEffect(() => {
-    const duration = scene.mode === "login" ? 2000 : 2250;
+    const duration = scene.mode === "login" ? 1950 : 2200;
     const sweepMs = scene.mode === "login" ? 780 : 920;
     const start = performance.now();
     let raf = 0;
@@ -294,7 +292,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
       raf = requestAnimationFrame(tick);
     }
 
-    const timer = window.setTimeout(finishNow, prefersStaticMotion() ? 750 : duration);
+    const timer = window.setTimeout(finishNow, prefersStaticMotion() ? 650 : duration);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -319,6 +317,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
       role="status"
       aria-live="polite"
       aria-label={scene.mode === "login" ? "Вход в эфир" : "Создание частотного профиля"}
+      style={{ "--auth-user-hue": scene.hue } as CSSProperties}
       onClick={() => {
         if (performance.now() >= armedAtRef.current) finishNow();
       }}
@@ -365,35 +364,35 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
                         y1={y1}
                         x2={x2}
                         y2={y2}
-                        stroke={i % 6 === 0 ? "var(--accent)" : "var(--ink)"}
-                        strokeOpacity={active ? (i % 6 === 0 ? 0.95 : 0.35) : 0.14}
+                        stroke={i % 6 === 0 ? "var(--accent)" : "#f8f7f2"}
+                        strokeOpacity={active ? (i % 6 === 0 ? 0.95 : 0.4) : 0.15}
                         strokeWidth={i % 6 === 0 ? 2.2 : 1.3}
                         strokeLinecap="round"
                       />
                     );
                   })}
-                  <circle cx="120" cy="120" r="88" fill="none" stroke="var(--ink)" strokeOpacity="0.12" strokeDasharray="3 5" />
+                  <circle cx="120" cy="120" r="88" fill="none" stroke="#f8f7f2" strokeOpacity="0.14" strokeDasharray="3 5" />
                 </svg>
 
                 <div className="relative z-10 flex flex-col items-center">
-                  <div className="font-mono text-[10px] tracking-[0.24em] text-muted uppercase">FM LOCK</div>
-                  <div className="mt-0.5 font-display text-4xl font-bold tracking-tight tabular-nums sm:text-5xl">
+                  <div className="font-mono text-[10px] tracking-[0.24em] text-white/55 uppercase">FM LOCK</div>
+                  <div className="mt-0.5 font-display text-4xl font-bold tracking-tight text-white tabular-nums sm:text-5xl">
                     {readoutFreq.toFixed(1)}
                   </div>
                   <div className="mt-0.5 font-mono text-xs font-semibold tracking-[0.2em] text-accent uppercase">MHz</div>
                 </div>
               </div>
 
-              <div className="mt-4 h-10 w-full overflow-hidden rounded-xl border border-ink/10 bg-bg/75 px-2">
+              <div className="mt-4 h-10 w-full overflow-hidden rounded-xl border border-white/10 bg-black/45 px-2">
                 <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} />
               </div>
 
               <div className="mt-4 flex flex-col items-center gap-1.5">
-                <div className="font-display text-lg font-bold tracking-tight sm:text-xl">
+                <div className="font-display text-lg font-bold tracking-tight text-white sm:text-xl">
                   Добро пожаловать, {titleName}
                 </div>
-                <div className="rounded-full border border-ink/12 bg-bg/70 px-3 py-0.5 font-mono text-[11px] text-muted">
-                  @{cleanCallsign} · {scene.demo ? "DEMO PREVIEW" : "STEREO READY"}
+                <div className="rounded-full border border-white/12 bg-white/6 px-3 py-0.5 font-mono text-[11px] text-white/70">
+                  @{cleanCallsign} · STEREO READY
                 </div>
               </div>
             </div>
@@ -413,12 +412,12 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
             <div className="auth-passcard">
               <div className="auth-passcard-sheen" />
 
-              <div className="relative z-10 flex items-center justify-between font-mono text-[10px] tracking-[0.18em] text-muted uppercase">
+              <div className="relative z-10 flex items-center justify-between font-mono text-[10px] tracking-[0.18em] text-white/60 uppercase">
                 <span className="inline-flex items-center gap-1.5">
-                  <Radio size={12} className="text-accent" /> FREQUENCY PASS
+                  <Radio size={12} style={{ color: `hsl(${scene.hue} 80% 60%)` }} /> FREQUENCY PASS
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-ok">
-                  <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   {locked ? "ВЫПУЩЕН" : "КАЛИБРОВКА"}
                 </span>
               </div>
@@ -427,47 +426,55 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
                 <span
                   className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl font-display text-xl font-bold text-white shadow-lg"
                   style={{
-                    background: `linear-gradient(135deg, hsl(${scene.hue} 62% 50%), hsl(${(scene.hue + 38) % 360} 62% 32%))`,
+                    background: `linear-gradient(135deg, hsl(${scene.hue} 68% 52%), hsl(${(scene.hue + 38) % 360} 68% 32%))`,
                   }}
                 >
                   {titleName.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1 text-left">
-                  <div className="truncate font-display text-xl font-bold tracking-tight">{titleName}</div>
-                  <div className="truncate font-mono text-xs text-muted">@{cleanCallsign}</div>
+                  <div className="truncate font-display text-xl font-bold tracking-tight text-white">{titleName}</div>
+                  <div className="truncate font-mono text-xs text-white/60">@{cleanCallsign}</div>
                 </div>
               </div>
 
-              <div className="relative z-10 my-5 border-t border-dashed border-ink/15" />
+              <div className="relative z-10 my-5 border-t border-dashed border-white/15" />
 
               <div className="relative z-10 flex items-end justify-between gap-3">
                 <div className="text-left">
-                  <div className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">ЛИЧНАЯ ЧАСТОТА</div>
-                  <div className="mt-0.5 font-display text-3xl font-bold tracking-tight tabular-nums">
-                    {readoutFreq.toFixed(1)} <span className="text-sm font-semibold text-accent">MHz</span>
+                  <div className="font-mono text-[10px] tracking-[0.16em] text-white/55 uppercase">ЛИЧНАЯ ЧАСТОТА</div>
+                  <div className="mt-0.5 font-display text-3xl font-bold tracking-tight text-white tabular-nums">
+                    {readoutFreq.toFixed(1)}{" "}
+                    <span className="text-sm font-semibold" style={{ color: `hsl(${scene.hue} 82% 62%)` }}>
+                      MHz
+                    </span>
                   </div>
                 </div>
-                <div className="rounded-lg border border-ink/10 bg-bg/70 px-2.5 py-1 font-mono text-[10px] tracking-widest text-muted uppercase">
-                  {scene.demo ? "PREVIEW" : "ID READY"}
+                <div className="rounded-lg border border-white/12 bg-white/6 px-2.5 py-1 font-mono text-[10px] tracking-widest text-white/75 uppercase">
+                  ID READY
                 </div>
               </div>
 
-              <div className="relative z-10 mt-4 h-10 w-full overflow-hidden rounded-xl border border-ink/10 bg-bg/75 px-2">
-                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} />
+              <div className="relative z-10 mt-4 h-10 w-full overflow-hidden rounded-xl border border-white/10 bg-black/45 px-2">
+                <SignalWaveCanvas
+                  frequency={scene.frequency}
+                  impulseRef={waveBoostRef}
+                  cipher={false}
+                  hueOverride={scene.hue}
+                />
               </div>
             </div>
           </div>
         </>
       )}
 
-      <div className="pointer-events-none absolute bottom-6 z-10 font-mono text-[10px] tracking-[0.16em] text-muted/75 uppercase">
+      <div className="pointer-events-none absolute bottom-6 z-10 font-mono text-[10px] tracking-[0.16em] text-white/55 uppercase">
         Клик или Esc — пропустить
       </div>
     </div>
   );
 }
 
-/* --------------------- Поля ввода (минимализм + тактильность) --------------------- */
+/* --------------------- Поля ввода --------------------- */
 
 function TextField({
   label,
@@ -489,9 +496,9 @@ function TextField({
   const descId = error ? `${inputId}-err` : hint ? `${inputId}-hint` : undefined;
 
   return (
-    <div className="block">
-      <label htmlFor={inputId} className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
-        <span className="text-[13px] font-semibold normal-case tracking-normal text-ink">{label}</span>
+    <div className="block min-w-0">
+      <label htmlFor={inputId} className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="text-[13px] font-semibold tracking-normal text-ink">{label}</span>
         {right}
       </label>
       <div className="auth-input-wrap" data-invalid={!!error}>
@@ -512,7 +519,7 @@ function TextField({
           {error}
         </span>
       ) : hint ? (
-        <span id={descId} className="mt-1.5 block text-xs text-muted">
+        <span id={descId} className="mt-1.5 block text-[11px] leading-snug text-muted">
           {hint}
         </span>
       ) : null}
@@ -542,7 +549,7 @@ function PasswordField({
   const descriptionId = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
 
   return (
-    <div className="block">
+    <div className="block min-w-0">
       <label htmlFor={inputId} className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-ink">
         <span className="text-[13px]">{label}</span>
         {caps && (
@@ -599,7 +606,7 @@ function PasswordField({
           {error}
         </span>
       ) : hint ? (
-        <span id={descriptionId} className="mt-1.5 block text-xs text-muted">
+        <span id={descriptionId} className="mt-1.5 block text-[11px] leading-snug text-muted">
           {hint}
         </span>
       ) : null}
@@ -612,22 +619,23 @@ function StrengthMeter({ password, login }: { password: string; login: string })
   const s = passwordStrength(password, login);
   const color = ["bg-bad", "bg-bad", "bg-amber-500", "bg-ok", "bg-ok"][s.score];
   return (
-    <div className="-mt-1" aria-live="polite">
-      <div className="flex gap-1.5">
+    <div className="rounded-xl border border-ink/8 bg-ink/[0.025] px-3 py-2 dark:bg-white/[0.02]" aria-live="polite">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="font-mono tracking-wider text-muted uppercase">Защита сигнала</span>
+        <span className="font-semibold text-ink">{s.label}</span>
+      </div>
+      <div className="mt-1.5 flex gap-1.5">
         {[0, 1, 2, 3].map((i) => (
           <span
             key={i}
             className={cn(
-              "h-1 flex-1 rounded-full transition-all duration-300",
-              i < Math.max(1, s.score) ? color : "bg-ink/10"
+              "h-1.5 flex-1 rounded-full transition-all duration-300",
+              i < Math.max(1, s.score) ? color : "bg-ink/12"
             )}
           />
         ))}
       </div>
-      <p className="mt-1.5 text-xs text-muted">
-        <span className="font-medium text-ink">{s.label}</span>
-        {s.tips.length > 0 && ` · ${s.tips.join(", ")}`}
-      </p>
+      {s.tips.length > 0 && <p className="mt-1 text-[11px] text-muted">{s.tips.join(", ")}</p>}
     </div>
   );
 }
@@ -659,6 +667,8 @@ function MonolithStage({
   cipher,
   cloudSync,
   passwordScore,
+  userHue,
+  callsignPreview,
 }: {
   view: View;
   frequency: number;
@@ -667,6 +677,8 @@ function MonolithStage({
   cipher: boolean;
   cloudSync: boolean;
   passwordScore: number;
+  userHue?: number;
+  callsignPreview: string;
 }) {
   const dialRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -690,19 +702,24 @@ function MonolithStage({
 
   const modeLabel =
     view === "register"
-      ? "НОВАЯ ЧАСТОТА · NEW ID"
+      ? "ВЫПУСК ПРОПУСКА · NEW ID"
       : view === "reset"
         ? "ДЕШИФРОВКА · RECOVERY"
         : "СИГНАЛ ЗАХВАЧЕН · LOCK";
+
+  const activeAccent =
+    view === "register" && typeof userHue === "number" ? `hsl(${userHue} 78% 54%)` : "var(--accent)";
 
   return (
     <aside className="auth-stage" aria-hidden="true">
       <div className="auth-stage-top">
         <div className="flex items-center gap-3">
-          <Logo size={36} />
+          <Logo size={38} />
           <div>
-            <div className="font-display text-base font-bold tracking-tight">Pocket Radio</div>
-            <div className="font-mono text-[10px] tracking-[0.16em] text-muted uppercase">Spatial Audio Interface</div>
+            <div className="font-display text-base font-bold tracking-tight text-ink">Pocket Radio</div>
+            <div className="font-mono text-[10px] font-medium tracking-[0.16em] text-muted uppercase">
+              Spatial Audio Receiver
+            </div>
           </div>
         </div>
         <span className="auth-telemetry-tag">
@@ -725,43 +742,52 @@ function MonolithStage({
           </div>
 
           <div className="auth-floating-badge auth-floating-badge-top">
-            <div className="flex items-center gap-2 font-mono text-[10px] tracking-widest text-muted uppercase">
-              {cipher ? <Lock size={12} className="text-accent" /> : <Radio size={12} className="text-accent" />}
-              <span>{cipher ? "CIPHER ACTIVE" : "CARRIER LOCK"}</span>
+            <div className="flex items-center gap-2 font-mono text-[10px] font-semibold tracking-widest text-muted uppercase">
+              {cipher ? (
+                <Lock size={12} style={{ color: activeAccent }} />
+              ) : (
+                <Radio size={12} style={{ color: activeAccent }} />
+              )}
+              <span>{view === "register" ? `CALLSIGN · @${callsignPreview}` : cipher ? "CIPHER ACTIVE" : "CARRIER LOCK"}</span>
             </div>
-            <div className="mt-1 flex items-center gap-1.5">
+            <div className="mt-1.5 flex items-center gap-1.5">
               {[0, 1, 2, 3].map((i) => (
                 <span
                   key={i}
-                  className={cn(
-                    "h-1.5 w-4 rounded-full transition-all duration-300",
-                    view === "register"
-                      ? i < Math.max(1, passwordScore)
-                        ? "bg-accent"
-                        : "bg-ink/12"
-                      : i < 3
-                        ? "bg-ink/75"
-                        : "bg-accent"
-                  )}
+                  className="h-1.5 w-4 rounded-full transition-all duration-300"
+                  style={{
+                    background:
+                      view === "register"
+                        ? i < Math.max(1, passwordScore)
+                          ? activeAccent
+                          : "rgba(120,120,128,0.22)"
+                        : i < 3
+                          ? "var(--ink)"
+                          : "var(--accent)",
+                  }}
                 />
               ))}
             </div>
           </div>
 
           <div className="auth-floating-badge auth-floating-badge-bottom">
-            <div className="flex items-center gap-2 font-mono text-[10px] tracking-widest text-muted uppercase">
+            <div className="flex items-center gap-2 font-mono text-[10px] font-semibold tracking-widest text-muted uppercase">
               <ShieldCheck size={12} className="text-ok" />
-              <span>{cloudSync ? "CLOUD SYNC · LOGIN ONLY" : "LOCAL VAULT · IDB"}</span>
+              <span>{cloudSync ? "CLOUD SYNC · DIRECT ID" : "LOCAL VAULT · IDB"}</span>
             </div>
-            <div className="mt-0.5 text-xs font-medium text-ink">
+            <div className="mt-0.5 text-xs font-semibold text-ink">
               {cloudSync ? "Вход по логину без почты" : "Мгновенный офлайн-доступ"}
             </div>
           </div>
 
           <div className="auth-monolith-chassis">
+            <span className="auth-chassis-screw s1" />
+            <span className="auth-chassis-screw s2" />
+            <span className="auth-chassis-screw s3" />
+            <span className="auth-chassis-screw s4" />
             <div className="auth-monolith-glare" />
 
-            <div className="relative z-10 flex items-center justify-between font-mono text-[10px] tracking-[0.16em] text-muted uppercase">
+            <div className="relative z-10 flex items-center justify-between px-2 font-mono text-[10px] font-semibold tracking-[0.16em] text-muted uppercase">
               <span>CH · 01 / STEREO</span>
               <span>{cipher ? "ENCRYPTED" : "PCM · HLS · ICECAST"}</span>
             </div>
@@ -791,7 +817,7 @@ function MonolithStage({
                 {Array.from({ length: 33 }, (_, i) => {
                   const a = ((-132 + (i / 32) * 264 - 90) * Math.PI) / 180;
                   const major = i % 4 === 0;
-                  const r1 = major ? 84 : 88;
+                  const r1 = major ? 83 : 87;
                   const r2 = 95;
                   const x1 = 100 + Math.cos(a) * r1;
                   const y1 = 100 + Math.sin(a) * r1;
@@ -805,32 +831,43 @@ function MonolithStage({
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke={lit ? "var(--accent)" : "var(--ink)"}
-                      strokeOpacity={lit ? 0.9 : major ? 0.28 : 0.12}
-                      strokeWidth={major ? 1.8 : 1.1}
+                      stroke={lit ? activeAccent : "var(--ink)"}
+                      strokeOpacity={lit ? 0.95 : major ? 0.36 : 0.18}
+                      strokeWidth={major ? 2 : 1.2}
                       strokeLinecap="round"
                     />
                   );
                 })}
               </svg>
 
+              {/* Глубокий обсидиановый OLED-диск внутри светлого/тёмного корпуса */}
               <div className="auth-orbital-ring auth-orbital-ring-3" />
               <div className="auth-dial-rotor">
                 <span className="auth-dial-needle" />
               </div>
 
               <div className="auth-dial-readout">
-                <div className="font-mono text-[10px] tracking-[0.2em] text-muted uppercase">FM TUNER</div>
-                <div className="mt-0.5 font-display text-3xl font-bold tracking-tight tabular-nums">
+                <div className="font-mono text-[9.5px] tracking-[0.22em] text-white/55 uppercase">FM TUNER</div>
+                <div className="mt-0.5 font-display text-3xl font-bold tracking-tight text-white tabular-nums">
                   {frequency.toFixed(1)}
                 </div>
-                <div className="font-mono text-[10px] tracking-[0.14em] text-accent uppercase">MHz</div>
+                <div
+                  className="font-mono text-[10px] font-semibold tracking-[0.16em] uppercase"
+                  style={{ color: activeAccent }}
+                >
+                  MHz
+                </div>
               </div>
             </div>
 
             <div className="relative z-10 space-y-2.5">
-              <div className="h-14 w-full overflow-hidden rounded-xl border border-ink/8 bg-bg/70 px-2">
-                <SignalWaveCanvas frequency={frequency} impulseRef={impulseRef} cipher={cipher} />
+              <div className="auth-scope-well">
+                <SignalWaveCanvas
+                  frequency={frequency}
+                  impulseRef={impulseRef}
+                  cipher={cipher}
+                  hueOverride={view === "register" ? userHue : undefined}
+                />
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {PRESET_FREQS.map((p) => (
@@ -853,10 +890,10 @@ function MonolithStage({
 
       <div className="auth-stage-bottom">
         <div className="max-w-md">
-          <p className="font-display text-2xl font-semibold tracking-tight xl:text-[1.7rem]">
-            Чистый эфир. <span className="text-muted">Личная частота без почты и лишнего шума.</span>
+          <p className="font-display text-2xl font-bold tracking-tight text-ink xl:text-[1.68rem]">
+            Чистый эфир. <span className="font-medium text-muted">Личная частота без почты и лишнего шума.</span>
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-medium text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Radio size={13} className="text-accent" /> Десятки тысяч станций и HLS
             </span>
@@ -865,8 +902,8 @@ function MonolithStage({
             </span>
           </div>
         </div>
-        <div className="hidden font-mono text-[10px] tracking-[0.16em] text-muted uppercase xl:block">
-          POCKET RADIO · V1
+        <div className="hidden rounded-md border border-ink/12 bg-surface/65 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.15em] text-muted uppercase xl:block">
+          88.0 — 108.0 MHZ
         </div>
       </div>
     </aside>
@@ -892,10 +929,10 @@ function RecoveryStep({ code, onDone }: { code: string; onDone: () => void }) {
       </div>
 
       <div
-        className="auth-stagger relative overflow-hidden rounded-2xl border border-ink/12 bg-bg/85 px-4 py-5 text-center"
+        className="auth-stagger relative overflow-hidden rounded-2xl border border-white/10 bg-[#15161b] px-4 py-5 text-center text-white shadow-inner"
         style={{ "--stagger": 1 } as CSSProperties}
       >
-        <div className="mb-1 font-mono text-[10px] tracking-[0.2em] text-muted uppercase">RECOVERY KEY · 16 CHARS</div>
+        <div className="mb-1 font-mono text-[10px] tracking-[0.2em] text-white/50 uppercase">RECOVERY KEY · 16 CHARS</div>
         <div className="select-all font-mono text-xl font-bold tracking-[0.14em] sm:text-2xl">{code}</div>
       </div>
 
@@ -966,6 +1003,7 @@ export function AuthScreen() {
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [name, setName] = useState("");
+  const [selectedHue, setSelectedHue] = useState<number>(AURA_HUES[0].hue);
   const [code, setCode] = useState("");
   const [remember, setRemember] = useState(true);
   const [importGuest, setImportGuest] = useState(true);
@@ -975,7 +1013,6 @@ export function AuthScreen() {
   const [known, setKnown] = useState<KnownAccount[]>([]);
   const [guestData, setGuestData] = useState(0);
 
-  // Реактивное состояние 3D-сцены и портала переходов
   const [manualFreq, setManualFreq] = useState(102.8);
   const [cipher, setCipher] = useState(false);
   const [motionScene, setMotionScene] = useState<MotionSceneState | null>(null);
@@ -1014,12 +1051,14 @@ export function AuthScreen() {
     [password, login]
   );
 
+  const previewCallsign = login.trim() || "ваш_позывной";
+  const previewTitle = name.trim() || login.trim() || "Новый слушатель";
+
   useEffect(() => {
     provider.listKnown().then(setKnown).catch(() => {});
     guestSummary().then((g) => setGuestData(g.stations)).catch(() => {});
   }, [provider]);
 
-  // Плавная пружинная физика 3D-параллакса по курсору
   useEffect(() => {
     const root = universeRef.current;
     if (!root || prefersStaticMotion()) return;
@@ -1041,8 +1080,8 @@ export function AuthScreen() {
       root.style.setProperty("--auth-py", `${(curY * 18).toFixed(1)}px`);
       root.style.setProperty("--auth-mx", `${(50 + curX * 38).toFixed(1)}%`);
       root.style.setProperty("--auth-my", `${(50 + curY * 38).toFixed(1)}%`);
-      root.style.setProperty("--auth-card-ry", `${(curX * 1.8).toFixed(2)}deg`);
-      root.style.setProperty("--auth-card-rx", `${(-curY * 1.6).toFixed(2)}deg`);
+      root.style.setProperty("--auth-card-ry", `${(curX * 1.6).toFixed(2)}deg`);
+      root.style.setProperty("--auth-card-rx", `${(-curY * 1.4).toFixed(2)}deg`);
 
       if (Math.abs(targetX - curX) > 0.0015 || Math.abs(targetY - curY) > 0.0015) {
         raf = requestAnimationFrame(step);
@@ -1113,22 +1152,6 @@ export function AuthScreen() {
     }
   };
 
-  const launchDemoMotion = (mode: "login" | "register") => {
-    if (motionScene || busy) return;
-    pulse(1.1);
-    const seedLogin = login.trim() || "markus_fm";
-    const seedName = name.trim() || (login.trim() ? login.trim() : "Markus");
-    setMotionScene({
-      mode,
-      login: seedLogin,
-      displayName: seedName,
-      hue: deriveHue(seedLogin),
-      frequency: deriveFrequency(seedLogin, activeFrequency),
-      demo: true,
-      onFinish: () => setMotionScene(null),
-    });
-  };
-
   const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || motionScene) return;
@@ -1152,7 +1175,6 @@ export function AuthScreen() {
         displayName: u.displayName,
         hue: u.hue,
         frequency: deriveFrequency(u.login, activeFrequency),
-        demo: false,
         onFinish: () => {
           setMotionScene(null);
           auth.commitAuthTransition();
@@ -1186,6 +1208,7 @@ export function AuthScreen() {
         login,
         password,
         displayName: name,
+        hue: selectedHue,
         remember,
         importGuest: importGuest && guestData > 0,
         deferCommit: !skipAnim,
@@ -1197,7 +1220,6 @@ export function AuthScreen() {
         displayName: r.user.displayName,
         hue: r.user.hue,
         frequency: deriveFrequency(r.user.login, activeFrequency),
-        demo: false,
         onFinish: () => {
           setMotionScene(null);
           auth.commitAuthTransition(r.recoveryCode);
@@ -1236,9 +1258,21 @@ export function AuthScreen() {
   };
 
   const tabs = view === "login" || view === "register";
+  const deckSerial = auth.pendingRecovery
+    ? "RECOVERY VAULT // 04"
+    : view === "register"
+      ? "ISSUE PASS // 02"
+      : view === "reset"
+        ? "KEY DECRYPT // 03"
+        : "ACCESS DECK // 01";
 
   return (
-    <div ref={universeRef} className="auth-universe" data-auth-mode={view}>
+    <div
+      ref={universeRef}
+      className="auth-universe"
+      data-auth-mode={view}
+      style={{ "--auth-user-hue": selectedHue } as CSSProperties}
+    >
       <div className="auth-ambient-backdrop" aria-hidden="true">
         <div className="auth-ambient-grid" />
         <div className="auth-ambient-orb auth-ambient-orb-a" />
@@ -1257,6 +1291,8 @@ export function AuthScreen() {
           cipher={cipher}
           cloudSync={provider.capabilities.cloudSync}
           passwordScore={strength}
+          userHue={selectedHue}
+          callsignPreview={previewCallsign.slice(0, 14)}
         />
 
         <div className="auth-vault-column">
@@ -1266,7 +1302,7 @@ export function AuthScreen() {
               <span className="truncate font-display text-base font-bold tracking-tight">Pocket Radio</span>
             </div>
             <div className="ml-auto flex items-center gap-2">
-              <span className="hidden rounded-full border border-line bg-surface/60 px-2.5 py-1 font-mono text-[10px] tracking-widest text-muted uppercase sm:inline-block">
+              <span className="hidden rounded-full border border-ink/12 bg-surface/85 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-widest text-muted uppercase shadow-xs sm:inline-block">
                 {provider.id === "local" ? "LOCAL MODE" : "CLOUD SYNC"}
               </span>
               <button
@@ -1275,7 +1311,7 @@ export function AuthScreen() {
                   pulse(0.5);
                   setThemePrefs({ mode: isDark ? "light" : "dark" });
                 }}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface/75 text-muted backdrop-blur transition hover:border-ink/30 hover:text-ink"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-ink/14 bg-surface/90 text-ink shadow-xs backdrop-blur transition hover:border-ink/35"
                 aria-label={isDark ? "Включить светлую тему" : "Включить тёмную тему"}
                 title={isDark ? "Светлая тема" : "Тёмная тема"}
               >
@@ -1286,336 +1322,432 @@ export function AuthScreen() {
 
           <main className="auth-vault-center">
             <div ref={cardRef} onPointerMove={onCardPointerMove} className="auth-vault-card">
-              {/* Мобильный компактный 3D-осциллограф (< 1024px) */}
-              <div className="auth-mobile-tuner lg:hidden" aria-hidden="true">
-                <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.14em] text-muted uppercase">
-                  <span className="inline-flex items-center gap-1.5">
+              {/* Верхняя контрастная обсидиановая OLED-шапка карточки с боковыми перфорациями */}
+              <div className="auth-deck-cap" aria-hidden="true">
+                <span className="auth-deck-notch left" />
+                <span className="auth-deck-notch right" />
+
+                <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] font-semibold tracking-[0.14em] uppercase">
+                  <span className="inline-flex items-center gap-2 text-white/85">
                     <span className="auth-live-dot" />
-                    {cipher ? "CIPHER" : "ON AIR"}
+                    {deckSerial}
                   </span>
-                  <span className="font-semibold text-ink tabular-nums">FM {activeFrequency.toFixed(1)} MHz</span>
+                  <span className="rounded-md border border-white/12 bg-white/8 px-2 py-0.5 text-white tabular-nums">
+                    FM {activeFrequency.toFixed(1)} MHz
+                  </span>
                 </div>
-                <div className="mt-1.5 h-8 w-full">
-                  <SignalWaveCanvas frequency={activeFrequency} impulseRef={impulseRef} cipher={cipher} />
+
+                {/* На мобильных/планшетах (< 1024px) живой осциллограф встроен прямо в OLED-шапку */}
+                <div className="mt-2 h-7 w-full lg:hidden">
+                  <SignalWaveCanvas
+                    frequency={activeFrequency}
+                    impulseRef={impulseRef}
+                    cipher={cipher}
+                    hueOverride={view === "register" ? selectedHue : undefined}
+                  />
                 </div>
               </div>
 
-              {auth.pendingRecovery ? (
-                <RecoveryStep code={auth.pendingRecovery} onDone={auth.ackRecovery} />
-              ) : view === "reset" ? (
-                <form onSubmit={submitReset} className="space-y-4" noValidate>
-                  <button
-                    type="button"
-                    onClick={() => go("login")}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase transition hover:text-ink"
-                  >
-                    <ArrowLeft size={15} /> Назад ко входу
-                  </button>
-                  <div className="auth-stagger" style={{ "--stagger": 0 } as CSSProperties}>
-                    <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[1.7rem]">Восстановление доступа</h1>
-                    <p className="mt-1.5 text-sm text-muted">
-                      Введите логин и 16-символьный код восстановления, полученный при создании аккаунта.
-                    </p>
-                  </div>
-                  {error && <Banner>{error}</Banner>}
-                  <div className="auth-stagger space-y-3.5" style={{ "--stagger": 1 } as CSSProperties}>
-                    <TextField
-                      label="Логин"
-                      value={login}
-                      onChange={(e) => setLogin(e.target.value)}
-                      onPulse={() => pulse(0.35)}
-                      error={errors.login}
-                      placeholder="ваш логин"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                    />
-                    <TextField
-                      label="Код восстановления"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value.toUpperCase())}
-                      onPulse={() => pulse(0.4)}
-                      error={errors.code}
-                      placeholder="XXXX-XXXX-XXXX-XXXX"
-                      className="font-mono tracking-wider"
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    <PasswordField
-                      label="Новый пароль"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      onPulse={() => pulse(0.35)}
-                      onCipherChange={setCipher}
-                      error={errors.password}
-                      autoComplete="new-password"
-                    />
-                    <StrengthMeter password={password} login={login} />
-                    <PasswordField
-                      label="Повторите пароль"
-                      value={password2}
-                      onChange={(e) => setPassword2(e.target.value)}
-                      onPulse={() => pulse(0.35)}
-                      onCipherChange={setCipher}
-                      error={errors.password2}
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  <button type="submit" className="auth-submit-btn" disabled={busy}>
-                    {busy ? <Loader2 size={17} className="animate-spin" /> : null}
-                    <span>Сменить пароль и войти</span>
-                    {!busy && <ArrowRight size={16} />}
-                  </button>
-                </form>
-              ) : (
-                <>
-                  <div className="auth-stagger" style={{ "--stagger": 0 } as CSSProperties}>
-                    <h1 className="font-display text-[1.75rem] font-bold leading-tight tracking-tight sm:text-3xl">
-                      {view === "login" ? "С возвращением" : "Создайте аккаунт"}
-                    </h1>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted">
-                      {view === "login"
-                        ? "Войдите по логину и паролю, чтобы открыть свою фонотеку и статистику."
-                        : "Только логин и пароль — никакой почты, спама и внешних подтверждений."}
-                    </p>
-                  </div>
-
-                  {tabs && (
-                    <div
-                      className="auth-segmented auth-stagger mt-5"
-                      data-active={view}
-                      role="tablist"
-                      style={{ "--stagger": 1 } as CSSProperties}
+              <div className="auth-deck-body">
+                {auth.pendingRecovery ? (
+                  <RecoveryStep code={auth.pendingRecovery} onDone={auth.ackRecovery} />
+                ) : view === "reset" ? (
+                  <form onSubmit={submitReset} className="space-y-4" noValidate>
+                    <button
+                      type="button"
+                      onClick={() => go("login")}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase transition hover:text-ink"
                     >
-                      <span className="auth-segmented-thumb" aria-hidden="true" />
-                      {(
-                        [
-                          ["login", "Вход"],
-                          ["register", "Регистрация"],
-                        ] as const
-                      ).map(([v, l]) => (
-                        <button
-                          key={v}
-                          type="button"
-                          role="tab"
-                          aria-selected={view === v}
-                          onClick={() => go(v)}
-                          className={cn(
-                            "relative z-10 rounded-lg py-2 text-sm font-semibold transition-colors",
-                            view === v ? "text-ink" : "text-muted hover:text-ink"
-                          )}
-                        >
-                          {l}
-                        </button>
-                      ))}
+                      <ArrowLeft size={15} /> Назад ко входу
+                    </button>
+                    <div className="auth-stagger" style={{ "--stagger": 0 } as CSSProperties}>
+                      <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[1.7rem]">Восстановление доступа</h1>
+                      <p className="mt-1.5 text-sm text-muted">
+                        Введите логин и 16-символьный код восстановления, полученный при создании аккаунта.
+                      </p>
                     </div>
-                  )}
-
-                  {view === "login" && known.length > 0 && (
-                    <div className="auth-stagger mt-4" style={{ "--stagger": 2 } as CSSProperties}>
-                      <div className="mb-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
-                        Быстрый выбор профиля
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {known.map((k) => (
-                          <button
-                            key={k.login}
-                            type="button"
-                            onClick={() => {
-                              pulse(0.65);
-                              setLogin(k.login);
-                              setErrors({});
-                              document.getElementById("auth-password")?.focus();
-                            }}
-                            className={cn(
-                              "flex max-w-full items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-ink/35",
-                              login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
-                            )}
-                          >
-                            <span
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                              style={{
-                                background: `linear-gradient(135deg, hsl(${k.hue} 58% 48%), hsl(${(k.hue + 35) % 360} 58% 32%))`,
-                              }}
-                            >
-                              {(k.displayName || k.login).slice(0, 1).toUpperCase()}
-                            </span>
-                            <span className="truncate">{k.displayName}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <form
-                    onSubmit={view === "login" ? submitLogin : submitRegister}
-                    className="mt-5 space-y-3.5"
-                    noValidate
-                  >
                     {error && <Banner>{error}</Banner>}
-
-                    <div className="space-y-3.5">
+                    <div className="auth-stagger space-y-3.5" style={{ "--stagger": 1 } as CSSProperties}>
                       <TextField
                         label="Логин"
                         value={login}
                         onChange={(e) => setLogin(e.target.value)}
-                        onPulse={() => pulse(0.32)}
+                        onPulse={() => pulse(0.35)}
                         error={errors.login}
-                        hint={view === "register" ? "От 3 символов: буквы, цифры, _ . - @" : undefined}
                         placeholder="ваш логин"
                         autoComplete="username"
                         autoCapitalize="none"
-                        autoCorrect="off"
                         spellCheck={false}
-                        autoFocus
                       />
-
-                      {view === "register" && (
-                        <TextField
-                          label="Как вас называть"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          onPulse={() => pulse(0.28)}
-                          placeholder="Имя или псевдоним (необязательно)"
-                          maxLength={40}
-                          autoComplete="nickname"
-                        />
-                      )}
-
+                      <TextField
+                        label="Код восстановления"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.toUpperCase())}
+                        onPulse={() => pulse(0.4)}
+                        error={errors.code}
+                        placeholder="XXXX-XXXX-XXXX-XXXX"
+                        className="font-mono tracking-wider"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
                       <PasswordField
-                        id="auth-password"
-                        label="Пароль"
+                        label="Новый пароль"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        onPulse={() => pulse(0.38)}
+                        onPulse={() => pulse(0.35)}
                         onCipherChange={setCipher}
                         error={errors.password}
-                        placeholder="••••••••"
-                        autoComplete={view === "login" ? "current-password" : "new-password"}
-                        hint={
-                          view === "register"
-                            ? "Минимум 8 символов; надёжнее — разный регистр, цифры и символы"
-                            : undefined
-                        }
+                        autoComplete="new-password"
                       />
-
-                      {view === "register" && (
-                        <>
-                          <StrengthMeter password={password} login={login} />
-                          <PasswordField
-                            label="Повторите пароль"
-                            value={password2}
-                            onChange={(e) => setPassword2(e.target.value)}
-                            onPulse={() => pulse(0.35)}
-                            onCipherChange={setCipher}
-                            error={errors.password2}
-                            placeholder="••••••••"
-                            autoComplete="new-password"
-                          />
-                        </>
-                      )}
+                      <StrengthMeter password={password} login={login} />
+                      <PasswordField
+                        label="Повторите пароль"
+                        value={password2}
+                        onChange={(e) => setPassword2(e.target.value)}
+                        onPulse={() => pulse(0.35)}
+                        onCipherChange={setCipher}
+                        error={errors.password2}
+                        autoComplete="new-password"
+                      />
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-                      <div className="flex items-center gap-2.5">
-                        <Toggle
-                          checked={remember}
-                          onChange={(v) => {
-                            pulse(0.3);
-                            setRemember(v);
-                          }}
-                          label="Запомнить меня"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            pulse(0.3);
-                            setRemember((prev) => !prev);
-                          }}
-                          className="text-sm text-muted transition select-none hover:text-ink"
-                        >
-                          Запомнить меня
-                        </button>
+                    <button type="submit" className="auth-submit-btn" disabled={busy}>
+                      {busy ? <Loader2 size={17} className="animate-spin" /> : null}
+                      <span>Сменить пароль и войти</span>
+                      {!busy && <ArrowRight size={16} />}
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h1 className="font-display text-[1.72rem] font-bold leading-tight tracking-tight sm:text-[1.95rem]">
+                          {view === "login" ? "С возвращением" : "Создайте аккаунт"}
+                        </h1>
+                        <p className="mt-1 text-sm leading-relaxed text-muted">
+                          {view === "login"
+                            ? "Откройте личную фонотеку, плейлисты и историю эфира."
+                            : "Настройте личный частотный пропуск — только логин и пароль."}
+                        </p>
                       </div>
-                      {view === "login" && (
-                        <button
-                          type="button"
-                          onClick={() => go("reset")}
-                          className="text-sm font-semibold text-ink/80 underline-offset-4 transition hover:text-accent hover:underline"
-                        >
-                          Забыли пароль?
-                        </button>
-                      )}
+                      <span
+                        aria-hidden="true"
+                        className="hidden shrink-0 select-none font-display text-3xl font-bold tracking-tighter text-ink/12 sm:block"
+                      >
+                        {view === "login" ? "01" : "02"}
+                      </span>
                     </div>
 
-                    {view === "register" && guestData > 0 && (
-                      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-accent/25 bg-accent/6 p-3.5 text-sm transition hover:border-accent/45">
-                        <input
-                          type="checkbox"
-                          checked={importGuest}
-                          onChange={(e) => setImportGuest(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                            <Sparkles size={14} className="text-accent" /> Перенести мои гостевые данные
-                          </span>
-                          <span className="mt-0.5 block text-xs text-muted">
-                            Станций: {guestData}, включая избранное и накопленную статистику.
-                          </span>
-                        </span>
-                      </label>
+                    {tabs && (
+                      <div className="auth-segmented mt-4" data-active={view} role="tablist">
+                        <span className="auth-segmented-thumb" aria-hidden="true" />
+                        {(
+                          [
+                            ["login", "Вход", "01"],
+                            ["register", "Регистрация", "02"],
+                          ] as const
+                        ).map(([v, l, num]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            role="tab"
+                            aria-label={l}
+                            aria-selected={view === v}
+                            onClick={() => go(v)}
+                            className={cn(
+                              "relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors",
+                              view === v ? "text-white dark:text-bg" : "text-muted hover:text-ink"
+                            )}
+                          >
+                            <span aria-hidden="true" className="font-mono text-[10px] opacity-60">
+                              {num}
+                            </span>
+                            <span>{l}</span>
+                          </button>
+                        ))}
+                      </div>
                     )}
 
-                    <div className="pt-1">
-                      <button type="submit" className="auth-submit-btn" disabled={busy}>
-                        {busy ? <Loader2 size={17} className="animate-spin" /> : null}
-                        <span>{view === "login" ? "Войти" : "Создать аккаунт"}</span>
-                        {!busy && <ArrowRight size={17} />}
-                      </button>
-                    </div>
-                  </form>
+                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живой Конструктор Частотного Пропуска + выбор спектра */}
+                    {view === "register" && (
+                      <div className="auth-pass-studio auth-stagger mt-4" style={{ "--stagger": 1 } as CSSProperties}>
+                        <div className="auth-pass-studio-glow" />
 
-                  <div className="mt-5 border-t border-ink/8 pt-4 text-center">
-                    <button
-                      type="button"
-                      onClick={auth.continueAsGuest}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-bg/55 px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-ink/25 hover:bg-surface-2"
+                        <div className="relative z-10 flex items-center gap-3">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl font-display text-base font-bold text-white shadow-md transition-all duration-300"
+                            style={{
+                              background: `linear-gradient(135deg, hsl(${selectedHue} 72% 54%), hsl(${(selectedHue + 38) % 360} 70% 34%))`,
+                            }}
+                          >
+                            {previewTitle.slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm font-bold text-white">{previewTitle}</span>
+                              <span
+                                className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
+                                style={{
+                                  background: `hsl(${selectedHue} 80% 55% / 0.18)`,
+                                  color: `hsl(${selectedHue} 88% 72%)`,
+                                }}
+                              >
+                                {activeFrequency.toFixed(1)} MHz
+                              </span>
+                            </div>
+                            <div className="truncate font-mono text-[11px] text-white/60">@{previewCallsign}</div>
+                          </div>
+                        </div>
+
+                        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                          <span className="font-mono text-[10px] tracking-[0.14em] text-white/55 uppercase">
+                            Спектр профиля
+                          </span>
+                          <div className="flex items-center gap-1.5" role="group" aria-label="Цвет профиля">
+                            {AURA_HUES.map((a) => (
+                              <button
+                                key={a.hue}
+                                type="button"
+                                aria-label={`Оттенок: ${a.label}`}
+                                aria-pressed={selectedHue === a.hue}
+                                onClick={() => {
+                                  setSelectedHue(a.hue);
+                                  pulse(0.45);
+                                }}
+                                className="auth-hue-dot"
+                                style={{
+                                  background: `linear-gradient(135deg, hsl(${a.hue} 78% 56%), hsl(${(a.hue + 32) % 360} 72% 38%))`,
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {view === "login" && known.length > 0 && (
+                      <div className="mt-4">
+                        <div className="mb-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
+                          Быстрый выбор профиля
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {known.map((k) => (
+                            <button
+                              key={k.login}
+                              type="button"
+                              onClick={() => {
+                                pulse(0.65);
+                                setLogin(k.login);
+                                setErrors({});
+                                document.getElementById("auth-password")?.focus();
+                              }}
+                              className={cn(
+                                "flex max-w-full items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs font-semibold transition hover:border-ink/35",
+                                login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
+                              )}
+                            >
+                              <span
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                                style={{
+                                  background: `linear-gradient(135deg, hsl(${k.hue} 58% 48%), hsl(${(k.hue + 35) % 360} 58% 32%))`,
+                                }}
+                              >
+                                {(k.displayName || k.login).slice(0, 1).toUpperCase()}
+                              </span>
+                              <span className="truncate">{k.displayName}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={view === "login" ? submitLogin : submitRegister}
+                      className="mt-4 space-y-3.5"
+                      noValidate
                     >
-                      <span>{auth.guest ? "Вернуться в гостевой режим" : "Продолжить без аккаунта"}</span>
-                    </button>
-                    <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
-                      {provider.id === "local"
-                        ? "Профиль защищён хешем пароля в браузере. Прежние логины с символом @ также работают."
-                        : "Только логин и пароль без писем. Старые аккаунты входят по прежнему адресу как по логину."}
-                    </p>
-                  </div>
-                </>
-              )}
+                      {error && <Banner>{error}</Banner>}
+
+                      {view === "register" ? (
+                        /* Модульная двухколоночная сетка для Регистрации */
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <TextField
+                              label="Логин"
+                              value={login}
+                              onChange={(e) => setLogin(e.target.value)}
+                              onPulse={() => pulse(0.32)}
+                              error={errors.login}
+                              hint="От 3 симв.: буквы, цифры, _ . - @"
+                              placeholder="ваш логин"
+                              autoComplete="username"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              autoFocus
+                            />
+                            <TextField
+                              label="Как вас называть"
+                              value={name}
+                              onChange={(e) => setName(e.target.value)}
+                              onPulse={() => pulse(0.28)}
+                              hint="Отображается в эфире"
+                              placeholder="Псевдоним"
+                              maxLength={40}
+                              autoComplete="nickname"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <PasswordField
+                              id="auth-password"
+                              label="Пароль"
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              onPulse={() => pulse(0.38)}
+                              onCipherChange={setCipher}
+                              error={errors.password}
+                              placeholder="Мин. 8 символов"
+                              autoComplete="new-password"
+                            />
+                            <PasswordField
+                              label="Повторите пароль"
+                              value={password2}
+                              onChange={(e) => setPassword2(e.target.value)}
+                              onPulse={() => pulse(0.35)}
+                              onCipherChange={setCipher}
+                              error={errors.password2}
+                              placeholder="Ещё раз"
+                              autoComplete="new-password"
+                            />
+                          </div>
+
+                          <StrengthMeter password={password} login={login} />
+                        </div>
+                      ) : (
+                        <div className="space-y-3.5">
+                          <TextField
+                            label="Логин"
+                            value={login}
+                            onChange={(e) => setLogin(e.target.value)}
+                            onPulse={() => pulse(0.32)}
+                            error={errors.login}
+                            placeholder="ваш логин"
+                            autoComplete="username"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            autoFocus
+                          />
+
+                          <PasswordField
+                            id="auth-password"
+                            label="Пароль"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            onPulse={() => pulse(0.38)}
+                            onCipherChange={setCipher}
+                            error={errors.password}
+                            placeholder="••••••••"
+                            autoComplete="current-password"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+                        <div className="flex items-center gap-2.5">
+                          <Toggle
+                            checked={remember}
+                            onChange={(v) => {
+                              pulse(0.3);
+                              setRemember(v);
+                            }}
+                            label="Запомнить меня"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              pulse(0.3);
+                              setRemember((prev) => !prev);
+                            }}
+                            className="text-sm text-muted transition select-none hover:text-ink"
+                          >
+                            Запомнить меня
+                          </button>
+                        </div>
+                        {view === "login" && (
+                          <button
+                            type="button"
+                            onClick={() => go("reset")}
+                            className="text-sm font-semibold text-ink/85 underline-offset-4 transition hover:text-accent hover:underline"
+                          >
+                            Забыли пароль?
+                          </button>
+                        )}
+                      </div>
+
+                      {view === "register" && guestData > 0 && (
+                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-accent/25 bg-accent/6 p-3 text-sm transition hover:border-accent/45">
+                          <input
+                            type="checkbox"
+                            checked={importGuest}
+                            onChange={(e) => setImportGuest(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                              <Sparkles size={14} className="text-accent" /> Перенести мои гостевые данные
+                            </span>
+                            <span className="mt-0.5 block text-xs text-muted">
+                              Станций: {guestData}, включая избранное и накопленную статистику.
+                            </span>
+                          </span>
+                        </label>
+                      )}
+
+                      <div className="pt-0.5">
+                        <button
+                          type="submit"
+                          className="auth-submit-btn"
+                          disabled={busy}
+                          style={
+                            view === "register"
+                              ? {
+                                  boxShadow: `0 16px 34px -12px hsl(${selectedHue} 75% 42% / 0.45)`,
+                                }
+                              : undefined
+                          }
+                        >
+                          {busy ? <Loader2 size={17} className="animate-spin" /> : null}
+                          <span>{view === "login" ? "Войти" : "Создать аккаунт"}</span>
+                          {!busy && <ArrowRight size={17} />}
+                        </button>
+                      </div>
+                    </form>
+
+                    <div className="mt-4 border-t border-ink/10 pt-3.5 text-center">
+                      <button
+                        type="button"
+                        onClick={auth.continueAsGuest}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-ink/14 bg-bg/60 px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-surface-2"
+                      >
+                        <span>{auth.guest ? "Вернуться в гостевой режим" : "Продолжить без аккаунта"}</span>
+                      </button>
+                      <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                        {provider.id === "local"
+                          ? "Профиль защищён хешем пароля в браузере. Прежние логины с символом @ также работают."
+                          : "Только логин и пароль без писем. Старые аккаунты входят по прежнему адресу как по логину."}
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </main>
 
-          {/* Нижняя панель с тестовыми кнопками запуска моушен-анимаций */}
-          <footer className="mx-auto flex w-full max-w-[28rem] flex-wrap items-center justify-between gap-2 pt-1">
-            <span className="font-mono text-[10px] tracking-[0.14em] text-muted/80 uppercase">Тест моушена:</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => launchDemoMotion("login")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1 font-mono text-[11px] font-semibold text-ink transition hover:border-accent hover:text-accent"
-              >
-                <Play size={11} className="fill-current text-accent" />
-                Вход
-              </button>
-              <button
-                type="button"
-                onClick={() => launchDemoMotion("register")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1 font-mono text-[11px] font-semibold text-ink transition hover:border-accent hover:text-accent"
-              >
-                <Sparkles size={11} className="text-accent" />
-                Регистрация
-              </button>
-            </div>
+          <footer className="mx-auto flex w-full max-w-[30rem] items-center justify-between font-mono text-[10px] font-medium tracking-[0.15em] text-muted/80 uppercase">
+            <span>POCKET RADIO</span>
+            <span>DIRECT LOGIN · NO EMAIL</span>
           </footer>
         </div>
       </div>

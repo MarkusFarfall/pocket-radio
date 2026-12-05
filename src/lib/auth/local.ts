@@ -131,7 +131,7 @@ export const localProvider: AuthProvider = {
     return toUser(row);
   },
 
-  async signUp({ login, password, displayName, remember }) {
+  async signUp({ login, password, displayName, hue: inputHue, remember }) {
     const lerr = validateLogin(login);
     if (lerr) throw new AuthError("validation", lerr);
     const perr = validatePassword(password, login);
@@ -139,12 +139,13 @@ export const localProvider: AuthProvider = {
     if (await findByLogin(login)) throw new AuthError("exists", "Этот логин уже занят");
     const recoveryCode = generateRecoveryCode();
     const name = (displayName?.trim() || login.trim()).slice(0, 40);
+    const resolvedHue = typeof inputHue === "number" ? ((Math.round(inputHue) % 360) + 360) % 360 : Math.floor(Math.random() * 360);
     const row: UserRow = {
       id: randomId(),
       login: login.trim(),
       loginKey: login.trim().toLowerCase(),
       displayName: name,
-      hue: Math.floor(Math.random() * 360),
+      hue: resolvedHue,
       pass: await hashSecret(password),
       rec: await hashSecret(normalizeRecovery(recoveryCode)),
       createdAt: Date.now(),
