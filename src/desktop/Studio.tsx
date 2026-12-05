@@ -1,14 +1,13 @@
-import { useMemo, useState, type CSSProperties, type ReactNode, type Ref, type UIEventHandler } from "react";
+import { type CSSProperties, type ReactNode, type Ref, type UIEventHandler } from "react";
 import { ChevronLeft, ChevronRight, Keyboard, PanelRight, Wifi, WifiOff } from "lucide-react";
 import type { Station } from "../lib/types";
 import type { Tab } from "../views/shared";
 import { usePlayer } from "../lib/player";
 import { setDesktopPrefs, useDesktopPrefs, useMedia } from "../lib/desktop";
 import { cn } from "../utils/cn";
-import { Cover, Equalizer } from "../components/ui";
 import { DockPlayer } from "../components/PlayerUI";
 import { NowPanel } from "./NowPanel";
-import { SideNav, pickSidebarVariant } from "./SideNav";
+import { SideNav } from "./SideNav";
 
 interface Props {
   tab: Tab;
@@ -32,54 +31,6 @@ interface Props {
   children: ReactNode;
 }
 
-/** Быстрый доступ к избранному и недавним в боковой панели. */
-function Library({ stations, onPlay }: { stations: Station[]; onPlay: (s: Station, queue: string[]) => void }) {
-  const p = usePlayer();
-  const [mode, setMode] = useState<"fav" | "recent">("fav");
-  const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
-  const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
-  const list = (mode === "fav" ? favs : recent).slice(0, 60);
-  const ids = list.map((s) => s.id);
-  const playing = p.status === "playing" || p.status === "buffering" || p.status === "loading";
-
-  return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface">
-      <div className="flex shrink-0 items-center gap-1 p-2">
-        {(
-          [
-            ["fav", `Избранное · ${favs.length}`],
-            ["recent", "Недавние"],
-          ] as const
-        ).map(([id, label]) => (
-          <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} className={cn("rounded-lg px-3 py-1.5 text-xs font-bold transition", mode === id ? "bg-surface-2 text-ink" : "text-muted hover:text-ink")}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-        {list.map((s) => {
-          const cur = p.station?.id === s.id;
-          return (
-            <li key={s.id}>
-              <button onClick={() => onPlay(s, ids)} className={cn("flex w-full items-center gap-3 rounded-xl p-1.5 text-left transition hover:bg-surface-2", cur && "bg-accent/10")}>
-                <Cover s={s} size={38} className="rounded-lg" spin={cur && playing} />
-                <span className="min-w-0 flex-1">
-                  <span className={cn("block truncate text-sm font-semibold", cur && "text-accent")}>{s.name}</span>
-                  <span className="block truncate text-xs text-muted">{s.genre || s.city || "—"}</span>
-                </span>
-                {cur && <Equalizer active={playing} className="h-3 shrink-0 text-accent" />}
-              </button>
-            </li>
-          );
-        })}
-        {list.length === 0 && (
-          <li className="px-4 py-8 text-center text-xs leading-relaxed text-muted">{mode === "fav" ? "Нажмите на сердечко у станции — она появится здесь для быстрого доступа." : "Здесь появится история прослушивания."}</li>
-        )}
-      </ul>
-    </section>
-  );
-}
-
 /**
  * Компоновка «Студия» для компьютера: слева — разделы и библиотека, в центре — страница,
  * справа — «Сейчас играет», внизу — док-плеер.
@@ -88,8 +39,7 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
   const dp = useDesktopPrefs();
   const wide = useMedia("(min-width: 1280px)");
   const p = usePlayer();
-  const vsb = pickSidebarVariant();
-  const showPanel = dp.panel && wide && !!p.station && vsb !== 11 && vsb !== 14;
+  const showPanel = dp.panel && wide && !!p.station;
 
   const round = "h-9 w-9 rounded-full text-ink transition enabled:hover:bg-surface-2 disabled:opacity-30";
 
@@ -98,14 +48,12 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
       <div className="studio-deck flex min-h-0 flex-1 gap-3 p-3 pb-0">
         {/* Левая колонка: выбираемый вариант сайдбара */}
         <SideNav
-          variant={pickSidebarVariant()}
           tab={tab}
           onTab={onTab}
           stations={stations}
           online={online}
           onAdd={onAdd}
           openAccount={openAccount}
-          library={<Library stations={stations} onPlay={onPlay} />}
           onPlay={onPlay}
         />
 
@@ -151,16 +99,14 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
         {showPanel && <NowPanel stations={stations} onEdit={onEdit} onQr={onQr} />}
       </div>
 
-      {/* Док-плеер */}
-      <div className="p-3">
-        {p.station ? (
+      {/* Док-плеер: показывается только когда выбрана станция */}
+      {p.station && (
+        <div className="p-3">
           <div className="overflow-hidden rounded-2xl border border-line [&>div]:border-t-0">
             <DockPlayer onOpen={openPlayer} />
           </div>
-        ) : (
-          <div className="flex h-12 items-center justify-center rounded-2xl border border-dashed border-line text-xs text-muted">Выберите станцию — управление появится здесь</div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

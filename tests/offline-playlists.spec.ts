@@ -633,7 +633,7 @@ test("local and online search modes remain distinct and usable", async ({ page }
 
   await page.getByRole("button", { name: "Каталог", exact: true }).click();
   await page.locator('[data-tab-panel="catalog"] input[data-search]').fill("SomaFM");
-  await expect(page.getByText("SomaFM · Groove Salad", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-tab-panel="catalog"]').getByText("SomaFM · Groove Salad", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Плейлисты" })).toBeVisible();
 
