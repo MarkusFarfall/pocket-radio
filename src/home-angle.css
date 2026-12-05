@@ -769,3 +769,256 @@
   font-size: 2.5rem;
   letter-spacing: -0.03em;
 }
+
+/* ==========================================================================
+   Масштабные переделки AV21–AV25: меняют композицию страницы
+   ========================================================================== */
+
+/* ---------- AV21 · Биллборд: гигантский герой во всю ширину ---------- */
+.home-av-21 .home-feature-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-av-21 .home-hero-deck {
+  min-height: 52vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.home-av-21 .home-hero-name {
+  font-size: clamp(2.6rem, 4.6vw, 4.6rem);
+  line-height: 1.02;
+}
+
+.home-av-21 .home-hero-deck .home-stream canvas {
+  max-height: 120px;
+}
+
+.home-av-21 .home-feature-grid > div:last-child {
+  flex-direction: row;
+  gap: 0.8rem;
+  align-items: baseline;
+}
+
+.home-av-21 .home-feature-grid > div:last-child > .home-sec-kicker {
+  flex-shrink: 0;
+}
+
+.home-av-21 .home-feature-grid > div:last-child > div {
+  display: flex !important;
+  flex: 1 1 auto;
+  flex-direction: row;
+  gap: 0.8rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 0.3rem;
+}
+
+.home-av-21 .home-feature-grid > div:last-child > div > * {
+  flex: 0 0 auto;
+  width: 300px;
+}
+
+/* ---------- AV22 · Одна колонка: журнальный вертикальный ритм ---------- */
+.home-av-22 .home-hub-root {
+  max-width: 780px;
+  margin-inline: auto;
+  gap: 2.6rem;
+}
+
+.home-av-22 .home-feature-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-av-22 .home-hero-deck {
+  padding: 2.2rem 2.4rem;
+}
+
+.home-av-22 .home-hero-name {
+  font-size: clamp(2.2rem, 3.4vw, 3.4rem);
+}
+
+.home-av-22 .home-feature-grid > div:last-child {
+  padding-top: 0.4rem;
+}
+
+.home-av-22 .home-feature-grid > div:last-child > div {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home-av-22 section.home-enter-2 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-av-22 section.home-enter-2 .home-col-card {
+  padding: 1.4rem 1.6rem;
+}
+
+.home-av-22 section.home-enter-2 .home-col-card .flex.flex-1.flex-col.gap-0\.5 {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1.2rem;
+}
+
+.home-av-22 h1 {
+  font-size: 3rem;
+}
+
+/* ---------- AV23 · Сетка обложек: строки превращаются в плитки ---------- */
+.home-av-23 section.home-enter-2 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-av-23 .home-col-card > div.flex.flex-1.flex-col.gap-0\.5 {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.home-av-23 .home-row-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  text-align: center;
+}
+
+.home-av-23 .home-row-item > *:first-child {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1;
+  max-width: 108px;
+  margin-inline: auto;
+}
+
+.home-av-23 .home-row-item .truncate {
+  text-align: center;
+}
+
+/* ---------- AV24 · Сплит: герой прилипает слева, контент едет справа ---------- */
+.home-av-24.home-hub-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 2rem;
+  row-gap: 2.4rem;
+  align-items: start;
+  grid-auto-flow: dense;
+}
+
+.home-av-24.home-hub-root > .home-enter-1 {
+  grid-column: 1 / -1;
+}
+
+.home-av-24.home-hub-root > .home-feature-container {
+  grid-column: 1;
+  position: sticky;
+  top: 1.25rem;
+}
+
+.home-av-24 .home-feature-container .home-hero-deck {
+  min-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.home-av-24.home-hub-root > section.home-enter-2 {
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-av-24.home-hub-root > section.home-activity-card {
+  grid-column: 2;
+}
+
+/* ---------- AV25 · Инверсия: герой — тёмная плита, секции тонируются ---------- */
+.home-av-25.home-hub-root {
+  --slab-r: 1.9rem;
+}
+
+.home-av-25 .home-hub-root * {
+  border-radius: var(--slab-r);
+}
+
+.home-av-25 .home-hero-deck {
+  background: var(--ink);
+  border: 0;
+  box-shadow: 0 30px 60px -34px rgb(28 25 20 / 0.55);
+}
+
+.dark .home-av-25 .home-hero-deck {
+  box-shadow: 0 30px 60px -34px rgb(0 0 0 / 0.8);
+}
+
+.home-av-25 .home-hero-deck .text-ink,
+.home-av-25 .home-hero-deck h2,
+.home-av-25 .home-hero-deck .font-mono {
+  color: var(--bg) !important;
+}
+
+.home-av-25 .home-hero-deck .text-muted {
+  color: color-mix(in srgb, var(--bg) 68%, transparent) !important;
+}
+
+.home-av-25 .home-hero-deck .home-ticker-badge,
+.home-av-25 .home-hero-deck .rounded-full {
+  background: color-mix(in srgb, var(--bg) 12%, transparent) !important;
+  border-color: color-mix(in srgb, var(--bg) 26%, transparent) !important;
+}
+
+.home-av-25 .home-hero-deck .home-ticker {
+  background: color-mix(in srgb, var(--bg) 8%, transparent);
+  border-color: color-mix(in srgb, var(--bg) 22%, transparent);
+}
+
+.home-av-25 .home-hero-deck .home-wire-node {
+  background: var(--accent);
+}
+
+.home-av-25 .home-hero-deck .home-wire-base {
+  stroke: color-mix(in srgb, var(--bg) 34%, transparent);
+}
+
+.home-av-25 .home-hero-deck .home-wire-packets {
+  stroke: var(--accent);
+}
+
+.home-av-25 .home-hero-deck .home-stream--live {
+  color: var(--accent);
+}
+
+.home-av-25 .home-hero-deck .home-ctrl-chip {
+  border-color: color-mix(in srgb, var(--bg) 30%, transparent);
+  color: var(--bg);
+}
+
+.home-av-25 .home-col-card:nth-child(1) {
+  background: color-mix(in srgb, var(--surface-2) 40%, var(--surface));
+  border: 0;
+}
+
+.home-av-25 .home-col-card:nth-child(2) {
+  background: var(--surface);
+  border: 0;
+}
+
+.home-av-25 .home-col-card:nth-child(3) {
+  background: color-mix(in srgb, var(--surface-2) 26%, var(--surface));
+  border: 0;
+}
+
+.home-av-25 .home-activity-card {
+  border: 0;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.home-av-25 .home-pick-tile {
+  border: 0;
+  background: color-mix(in srgb, var(--surface-2) 52%, var(--surface));
+}
+
+.home-av-25 section.home-enter-2 {
+  column-gap: 1.1rem;
+}

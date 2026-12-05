@@ -19,9 +19,9 @@ export function HomeStudio(props: ViewProps) {
   const sessions = useSessions();
   const playlists = usePlaylists() ?? [];
 
-  // Экспериментальные варианты «антикруглизации» главной (?hav=1..20, временно)
+  // Экспериментальные варианты «антикруглизации» главной (?hav=1..25, временно)
   const havRaw = Number(new URLSearchParams(window.location.search).get("hav")) || Number(localStorage.getItem("pr.homeAngle")) || 0;
-  const hav = havRaw >= 1 && havRaw <= 20 ? havRaw : 0;
+  const hav = havRaw >= 1 && havRaw <= 25 ? havRaw : 0;
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
 
