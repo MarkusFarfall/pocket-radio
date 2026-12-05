@@ -44,6 +44,15 @@
   color-scheme: dark;
 }
 
+/* Отключаем нативный «глазок» показа пароля в Edge / Windows-браузерах поверх кастомной кнопки */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+}
+
 html,
 body,
 #root {

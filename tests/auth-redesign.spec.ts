@@ -54,7 +54,7 @@ test.describe("Redesigned High-Contrast 3D Auth & Registration Pass Studio", () 
     expect(errors).toEqual([]);
   });
 
-  test("unique Registration Pass Studio updates live callsign, persists chosen aura hue, plays real 3D portals, and fits 320px–1440px", async ({ page }) => {
+  test("unique Registration Pass Studio updates live callsign, suppresses duplicate password eye, plays real 3D portals, and fits 320px–1440px", async ({ page }) => {
     const viewports = [
       { width: 320, height: 568 },
       { width: 390, height: 844 },
@@ -74,19 +74,37 @@ test.describe("Redesigned High-Contrast 3D Auth & Registration Pass Studio", () 
       expect(overflow, `overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1);
     }
 
-    // Pick Cobalt aura swatch (hue = 215) without submitting form
-    const cobaltBtn = page.getByRole("button", { name: "Оттенок: Кобальт" });
-    await cobaltBtn.click();
-    await expect(cobaltBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText("Введите логин")).toHaveCount(0);
+    await expect(page.getByText(/спектр профиля/i)).toHaveCount(0);
+    await expect(page.getByText("от 3 символов")).toBeVisible();
 
     await page.getByLabel("Логин", { exact: true }).fill("markus_studio");
     await page.getByLabel("Как вас называть").fill("Markus");
     await expect(page.locator(".auth-pass-studio")).toContainText("@markus_studio");
     await expect(page.locator(".auth-pass-studio")).toContainText("Markus");
 
-    await page.getByLabel("Пароль", { exact: true }).fill("RadioWave#2026!");
+    const pwInput = page.getByLabel("Пароль", { exact: true });
+    await pwInput.fill("RadioWave#2026!");
     await page.getByLabel("Повторите пароль").fill("RadioWave#2026!");
+
+    // Verify native browser ::-ms-reveal is suppressed in delivered CSS and password input box never overlaps custom eye button
+    const hasMsRevealHide = await page.evaluate(async () => {
+      for (const s of Array.from(document.querySelectorAll("style"))) {
+        if (s.textContent?.includes("::-ms-reveal")) return true;
+      }
+      for (const l of Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))) {
+        const txt = await fetch(l.href).then((r) => r.text()).catch(() => "");
+        if (txt.includes("::-ms-reveal")) return true;
+      }
+      return false;
+    });
+    expect(hasMsRevealHide).toBe(true);
+
+    const pwWrapButtons = page.locator("#auth-password").locator("..").locator("button");
+    await expect(pwWrapButtons).toHaveCount(1);
+    const pwBox = await pwInput.boundingBox();
+    const eyeBox = await pwWrapButtons.first().boundingBox();
+    expect(pwBox && eyeBox && pwBox.x + pwBox.width <= eyeBox.x + 1).toBe(true);
+
     await page.getByRole("button", { name: "Создать аккаунт" }).click();
 
     // Real registration motion portal plays!

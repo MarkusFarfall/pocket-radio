@@ -55,7 +55,6 @@ interface MotionSceneState {
   mode: "login" | "register";
   login: string;
   displayName: string;
-  hue: number;
   frequency: number;
   onFinish: () => void;
 }
@@ -65,15 +64,6 @@ const PRESET_FREQS = [
   { mhz: 96.4, tag: "LO-FI" },
   { mhz: 102.8, tag: "STUDIO" },
   { mhz: 106.2, tag: "NIGHT" },
-] as const;
-
-const AURA_HUES = [
-  { hue: 14, label: "Коралл" },
-  { hue: 38, label: "Янтарь" },
-  { hue: 152, label: "Изумруд" },
-  { hue: 215, label: "Кобальт" },
-  { hue: 272, label: "Аметист" },
-  { hue: 342, label: "Рубин" },
 ] as const;
 
 /** Детерминированная частота 88.0–108.0 MHz из логина/имени. */
@@ -103,22 +93,18 @@ function SignalWaveCanvas({
   frequency,
   impulseRef,
   cipher,
-  hueOverride,
   className,
 }: {
   frequency: number;
   impulseRef: React.MutableRefObject<number>;
   cipher: boolean;
-  hueOverride?: number;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const freqRef = useRef(frequency);
   const cipherRef = useRef(cipher);
-  const hueRef = useRef(hueOverride);
   freqRef.current = frequency;
   cipherRef.current = cipher;
-  hueRef.current = hueOverride;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -171,8 +157,7 @@ function SignalWaveCanvas({
       const normF = (smoothFreq - 88) / 20;
       const cycles = 2.1 + normF * 3.4;
       const isCipher = cipherRef.current;
-      const carrierColor =
-        typeof hueRef.current === "number" ? `hsl(${hueRef.current} 82% 58%)` : accentColor;
+      const carrierColor = accentColor;
 
       // Шкала осциллографа (всегда светлый люминофор на тёмном стекле)
       ctx.save();
@@ -317,7 +302,6 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
       role="status"
       aria-live="polite"
       aria-label={scene.mode === "login" ? "Вход в эфир" : "Создание частотного профиля"}
-      style={{ "--auth-user-hue": scene.hue } as CSSProperties}
       onClick={() => {
         if (performance.now() >= armedAtRef.current) finishNow();
       }}
@@ -414,7 +398,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
 
               <div className="relative z-10 flex items-center justify-between font-mono text-[10px] tracking-[0.18em] text-white/60 uppercase">
                 <span className="inline-flex items-center gap-1.5">
-                  <Radio size={12} style={{ color: `hsl(${scene.hue} 80% 60%)` }} /> FREQUENCY PASS
+                  <Radio size={12} className="text-accent" /> FREQUENCY PASS
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -423,12 +407,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="relative z-10 mt-5 flex items-center gap-3.5">
-                <span
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl font-display text-xl font-bold text-white shadow-lg"
-                  style={{
-                    background: `linear-gradient(135deg, hsl(${scene.hue} 68% 52%), hsl(${(scene.hue + 38) % 360} 68% 32%))`,
-                  }}
-                >
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-xl font-bold text-white shadow-lg">
                   {titleName.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1 text-left">
@@ -443,10 +422,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
                 <div className="text-left">
                   <div className="font-mono text-[10px] tracking-[0.16em] text-white/55 uppercase">ЛИЧНАЯ ЧАСТОТА</div>
                   <div className="mt-0.5 font-display text-3xl font-bold tracking-tight text-white tabular-nums">
-                    {readoutFreq.toFixed(1)}{" "}
-                    <span className="text-sm font-semibold" style={{ color: `hsl(${scene.hue} 82% 62%)` }}>
-                      MHz
-                    </span>
+                    {readoutFreq.toFixed(1)} <span className="text-sm font-semibold text-accent">MHz</span>
                   </div>
                 </div>
                 <div className="rounded-lg border border-white/12 bg-white/6 px-2.5 py-1 font-mono text-[10px] tracking-widest text-white/75 uppercase">
@@ -455,12 +431,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="relative z-10 mt-4 h-10 w-full overflow-hidden rounded-xl border border-white/10 bg-black/45 px-2">
-                <SignalWaveCanvas
-                  frequency={scene.frequency}
-                  impulseRef={waveBoostRef}
-                  cipher={false}
-                  hueOverride={scene.hue}
-                />
+                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} />
               </div>
             </div>
           </div>
@@ -582,7 +553,7 @@ function PasswordField({
             onPulse?.();
             props.onChange?.(e);
           }}
-          className="auth-input pr-12"
+          className="auth-input auth-input--password"
         />
         <button
           type="button"
@@ -594,7 +565,7 @@ function PasswordField({
               return next;
             });
           }}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-ink"
           aria-label={show ? "Скрыть пароль" : "Показать пароль"}
           aria-pressed={show}
         >
@@ -667,7 +638,6 @@ function MonolithStage({
   cipher,
   cloudSync,
   passwordScore,
-  userHue,
   callsignPreview,
 }: {
   view: View;
@@ -677,7 +647,6 @@ function MonolithStage({
   cipher: boolean;
   cloudSync: boolean;
   passwordScore: number;
-  userHue?: number;
   callsignPreview: string;
 }) {
   const dialRef = useRef<HTMLDivElement>(null);
@@ -707,8 +676,7 @@ function MonolithStage({
         ? "ДЕШИФРОВКА · RECOVERY"
         : "СИГНАЛ ЗАХВАЧЕН · LOCK";
 
-  const activeAccent =
-    view === "register" && typeof userHue === "number" ? `hsl(${userHue} 78% 54%)` : "var(--accent)";
+  const activeAccent = "var(--accent)";
 
   return (
     <aside className="auth-stage" aria-hidden="true">
@@ -862,12 +830,7 @@ function MonolithStage({
 
             <div className="relative z-10 space-y-2.5">
               <div className="auth-scope-well">
-                <SignalWaveCanvas
-                  frequency={frequency}
-                  impulseRef={impulseRef}
-                  cipher={cipher}
-                  hueOverride={view === "register" ? userHue : undefined}
-                />
+                <SignalWaveCanvas frequency={frequency} impulseRef={impulseRef} cipher={cipher} />
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {PRESET_FREQS.map((p) => (
@@ -1003,7 +966,6 @@ export function AuthScreen() {
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [name, setName] = useState("");
-  const [selectedHue, setSelectedHue] = useState<number>(AURA_HUES[0].hue);
   const [code, setCode] = useState("");
   const [remember, setRemember] = useState(true);
   const [importGuest, setImportGuest] = useState(true);
@@ -1173,7 +1135,6 @@ export function AuthScreen() {
         mode: "login",
         login: u.login,
         displayName: u.displayName,
-        hue: u.hue,
         frequency: deriveFrequency(u.login, activeFrequency),
         onFinish: () => {
           setMotionScene(null);
@@ -1208,7 +1169,6 @@ export function AuthScreen() {
         login,
         password,
         displayName: name,
-        hue: selectedHue,
         remember,
         importGuest: importGuest && guestData > 0,
         deferCommit: !skipAnim,
@@ -1218,7 +1178,6 @@ export function AuthScreen() {
         mode: "register",
         login: r.user.login,
         displayName: r.user.displayName,
-        hue: r.user.hue,
         frequency: deriveFrequency(r.user.login, activeFrequency),
         onFinish: () => {
           setMotionScene(null);
@@ -1267,12 +1226,7 @@ export function AuthScreen() {
         : "ACCESS DECK // 01";
 
   return (
-    <div
-      ref={universeRef}
-      className="auth-universe"
-      data-auth-mode={view}
-      style={{ "--auth-user-hue": selectedHue } as CSSProperties}
-    >
+    <div ref={universeRef} className="auth-universe" data-auth-mode={view}>
       <div className="auth-ambient-backdrop" aria-hidden="true">
         <div className="auth-ambient-grid" />
         <div className="auth-ambient-orb auth-ambient-orb-a" />
@@ -1291,7 +1245,6 @@ export function AuthScreen() {
           cipher={cipher}
           cloudSync={provider.capabilities.cloudSync}
           passwordScore={strength}
-          userHue={selectedHue}
           callsignPreview={previewCallsign.slice(0, 14)}
         />
 
@@ -1339,12 +1292,7 @@ export function AuthScreen() {
 
                 {/* На мобильных/планшетах (< 1024px) живой осциллограф встроен прямо в OLED-шапку */}
                 <div className="mt-2 h-7 w-full lg:hidden">
-                  <SignalWaveCanvas
-                    frequency={activeFrequency}
-                    impulseRef={impulseRef}
-                    cipher={cipher}
-                    hueOverride={view === "register" ? selectedHue : undefined}
-                  />
+                  <SignalWaveCanvas frequency={activeFrequency} impulseRef={impulseRef} cipher={cipher} />
                 </div>
               </div>
 
@@ -1467,7 +1415,7 @@ export function AuthScreen() {
                       </div>
                     )}
 
-                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живой Конструктор Частотного Пропуска + выбор спектра */}
+                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живая карточка частотного пропуска */}
                     {view === "register" && (
                       <div className="auth-pass-studio auth-stagger mt-4" style={{ "--stagger": 1 } as CSSProperties}>
                         <div className="auth-pass-studio-glow" />
@@ -1475,51 +1423,21 @@ export function AuthScreen() {
                         <div className="relative z-10 flex items-center gap-3">
                           <span
                             aria-hidden="true"
-                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl font-display text-base font-bold text-white shadow-md transition-all duration-300"
-                            style={{
-                              background: `linear-gradient(135deg, hsl(${selectedHue} 72% 54%), hsl(${(selectedHue + 38) % 360} 70% 34%))`,
-                            }}
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-base font-bold text-white shadow-md"
                           >
                             {previewTitle.slice(0, 1).toUpperCase()}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-sm font-bold text-white">{previewTitle}</span>
-                              <span
-                                className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
-                                style={{
-                                  background: `hsl(${selectedHue} 80% 55% / 0.18)`,
-                                  color: `hsl(${selectedHue} 88% 72%)`,
-                                }}
-                              >
-                                {activeFrequency.toFixed(1)} MHz
+                              <span className="shrink-0 rounded-full border border-white/12 bg-white/8 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white tabular-nums">
+                                FM {activeFrequency.toFixed(1)} MHz
                               </span>
                             </div>
-                            <div className="truncate font-mono text-[11px] text-white/60">@{previewCallsign}</div>
-                          </div>
-                        </div>
-
-                        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-                          <span className="font-mono text-[10px] tracking-[0.14em] text-white/55 uppercase">
-                            Спектр профиля
-                          </span>
-                          <div className="flex items-center gap-1.5" role="group" aria-label="Цвет профиля">
-                            {AURA_HUES.map((a) => (
-                              <button
-                                key={a.hue}
-                                type="button"
-                                aria-label={`Оттенок: ${a.label}`}
-                                aria-pressed={selectedHue === a.hue}
-                                onClick={() => {
-                                  setSelectedHue(a.hue);
-                                  pulse(0.45);
-                                }}
-                                className="auth-hue-dot"
-                                style={{
-                                  background: `linear-gradient(135deg, hsl(${a.hue} 78% 56%), hsl(${(a.hue + 32) % 360} 72% 38%))`,
-                                }}
-                              />
-                            ))}
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span className="truncate font-mono text-[11px] text-white/60">@{previewCallsign}</span>
+                              <span className="font-mono text-[9.5px] tracking-widest text-accent uppercase">FREQUENCY PASS</span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1546,12 +1464,7 @@ export function AuthScreen() {
                                 login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
                               )}
                             >
-                              <span
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                                style={{
-                                  background: `linear-gradient(135deg, hsl(${k.hue} 58% 48%), hsl(${(k.hue + 35) % 360} 58% 32%))`,
-                                }}
-                              >
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-white">
                                 {(k.displayName || k.login).slice(0, 1).toUpperCase()}
                               </span>
                               <span className="truncate">{k.displayName}</span>
@@ -1578,7 +1491,7 @@ export function AuthScreen() {
                               onChange={(e) => setLogin(e.target.value)}
                               onPulse={() => pulse(0.32)}
                               error={errors.login}
-                              hint="От 3 симв.: буквы, цифры, _ . - @"
+                              hint="от 3 символов"
                               placeholder="ваш логин"
                               autoComplete="username"
                               autoCapitalize="none"
@@ -1706,18 +1619,7 @@ export function AuthScreen() {
                       )}
 
                       <div className="pt-0.5">
-                        <button
-                          type="submit"
-                          className="auth-submit-btn"
-                          disabled={busy}
-                          style={
-                            view === "register"
-                              ? {
-                                  boxShadow: `0 16px 34px -12px hsl(${selectedHue} 75% 42% / 0.45)`,
-                                }
-                              : undefined
-                          }
-                        >
+                        <button type="submit" className="auth-submit-btn" disabled={busy}>
                           {busy ? <Loader2 size={17} className="animate-spin" /> : null}
                           <span>{view === "login" ? "Войти" : "Создать аккаунт"}</span>
                           {!busy && <ArrowRight size={17} />}

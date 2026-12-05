@@ -10,7 +10,7 @@ import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
 import { Modal, btnGhost, btnPrimary, inputCls } from "./ui";
 
-export function Avatar({ user, size = 36, className }: { user: Pick<AuthUser, "displayName" | "login" | "hue"> | null; size?: number; className?: string }) {
+export function Avatar({ user, size = 36, className }: { user: Pick<AuthUser, "displayName" | "login"> | null; size?: number; className?: string }) {
   const text = user ? (user.displayName || user.login || "?").trim().slice(0, 1).toUpperCase() : "";
   return (
     <span
@@ -19,7 +19,7 @@ export function Avatar({ user, size = 36, className }: { user: Pick<AuthUser, "d
         width: size,
         height: size,
         fontSize: size * 0.42,
-        background: user ? `linear-gradient(135deg, hsl(${user.hue} 55% 46%), hsl(${(user.hue + 35) % 360} 55% 32%))` : undefined,
+        background: user ? "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 65%, #111))" : undefined,
       }}
       aria-hidden
     >
@@ -112,8 +112,6 @@ export function AccountCard({ onOpenAccount, onSettings }: { onOpenAccount: () =
   );
 }
 
-const HUES = [8, 28, 48, 95, 150, 175, 200, 225, 255, 285, 320, 345];
-
 function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3">
@@ -133,7 +131,6 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
   const { user, provider } = auth;
   const [tab, setTab] = useState<Tab>("profile");
   const [name, setName] = useState("");
-  const [hue, setHue] = useState(20);
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [next2, setNext2] = useState("");
@@ -149,7 +146,6 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
     if (!open || !user) return;
     setTab("profile");
     setName(user.displayName);
-    setHue(user.hue);
     setCur("");
     setNext("");
     setNext2("");
@@ -170,7 +166,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
   const saveProfile = async () => {
     setBusy("profile");
     try {
-      const u = await provider.updateProfile(user.id, { displayName: name, hue });
+      const u = await provider.updateProfile(user.id, { displayName: name });
       auth.updateUser(u);
       setE("name");
       toast("Профиль сохранён", "ok");
@@ -257,7 +253,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
     >
       <div className="p-5">
         <div className="flex items-center gap-4">
-          <Avatar user={{ ...user, displayName: name || user.displayName, hue }} size={60} />
+          <Avatar user={{ ...user, displayName: name || user.displayName }} size={60} />
           <div className="min-w-0">
             <div className="truncate font-display text-lg font-semibold leading-tight">{user.displayName}</div>
             <div className="truncate text-sm text-muted">{user.login}</div>
@@ -282,21 +278,7 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
                 <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="Имя" />
                 {err.name && <p className="text-xs font-medium text-bad">{err.name}</p>}
               </Section>
-              <Section title="Цвет аватара">
-                <div className="flex flex-wrap gap-2">
-                  {HUES.map((h) => (
-                    <button
-                      key={h}
-                      onClick={() => setHue(h)}
-                      aria-label={`Цвет ${h}`}
-                      aria-pressed={hue === h}
-                      className={cn("h-9 w-9 rounded-full ring-offset-2 ring-offset-surface transition", hue === h ? "ring-2 ring-ink" : "hover:scale-110")}
-                      style={{ background: `linear-gradient(135deg, hsl(${h} 55% 46%), hsl(${(h + 35) % 360} 55% 32%))` }}
-                    />
-                  ))}
-                </div>
-              </Section>
-              <button className={btnPrimary} disabled={busy === "profile" || (name.trim() === user.displayName && hue === user.hue)} onClick={saveProfile}>
+              <button className={btnPrimary} disabled={busy === "profile" || name.trim() === user.displayName} onClick={saveProfile}>
                 Сохранить
               </button>
             </>

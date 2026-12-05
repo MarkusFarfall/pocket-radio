@@ -14,8 +14,6 @@
   --auth-my: 50%;
   --auth-card-rx: 0deg;
   --auth-card-ry: 0deg;
-  --auth-user-hue: 14;
-  --auth-dynamic-accent: hsl(var(--auth-user-hue) 78% 54%);
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -665,26 +663,9 @@
   width: 190px;
   height: 190px;
   border-radius: 9999px;
-  background: radial-gradient(circle, var(--auth-dynamic-accent) 0%, transparent 70%);
-  opacity: 0.34;
+  background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
+  opacity: 0.3;
   filter: blur(22px);
-  transition: background 0.35s ease;
-}
-
-.auth-hue-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  transition: transform 0.2s var(--auth-ease-spring), box-shadow 0.2s ease;
-}
-
-.auth-hue-dot:hover {
-  transform: scale(1.15);
-}
-
-.auth-hue-dot[aria-pressed="true"] {
-  transform: scale(1.18);
-  box-shadow: 0 0 0 2px #181920, 0 0 0 4px #ffffff;
 }
 
 /* ==========================================================================
@@ -742,10 +723,6 @@
   pointer-events: none;
 }
 
-.auth-universe[data-auth-mode="register"] .auth-input-wrap::after {
-  background: var(--auth-dynamic-accent);
-}
-
 .auth-input-wrap:focus-within::after {
   transform: scaleX(1);
 }
@@ -760,6 +737,7 @@
 }
 
 .auth-input {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   border: 0;
@@ -770,8 +748,20 @@
   outline: none;
 }
 
+.auth-input--password {
+  padding-right: 0.35rem;
+}
+
 .auth-input::placeholder {
   color: color-mix(in srgb, var(--muted) 78%, transparent);
+}
+
+.auth-input::-ms-reveal,
+.auth-input::-ms-clear {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Primary Kinetic Action Button */
