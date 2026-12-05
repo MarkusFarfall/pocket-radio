@@ -253,3 +253,255 @@
   transform: translate(-2px, -2px);
   box-shadow: 5px 5px 0 0 var(--ink);
 }
+
+/* ==========================================================================
+   Третья партия AV11–AV15 — по мотивам каталога StyleKit (stylekit.top):
+   Swiss International, Bauhaus, Mecha, Art Deco, Quantized Line Field
+   ========================================================================== */
+
+/* ---------- AV11 · Swiss International: только типографика и линейки ---------- */
+.home-av-11,
+.home-av-11 * {
+  border-radius: 0 !important;
+}
+
+.home-av-11 .home-col-card,
+.home-av-11 .home-activity-card {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.7rem 0 1rem;
+  border-top: 2px solid var(--ink);
+}
+
+.home-av-11 .home-hero-deck {
+  background: var(--surface);
+  border: 0;
+  border-top: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  box-shadow: none;
+}
+
+.home-av-11 .home-pick-tile {
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.home-av-11 .home-sec-kicker {
+  border-left: 4px solid var(--accent);
+  padding-left: 0.5rem;
+  letter-spacing: 0.2em;
+  color: var(--ink);
+}
+
+.home-av-11 h1,
+.home-av-11 .home-col-title {
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+
+.home-av-11 .home-col-note {
+  font-family: var(--font-mono);
+  letter-spacing: 0.1em;
+}
+
+/* ---------- AV12 · Bauhaus: геометрические пластины ---------- */
+.home-av-12,
+.home-av-12 * {
+  border-radius: 0 !important;
+}
+
+.home-av-12 .home-col-card,
+.home-av-12 .home-activity-card {
+  border: 2px solid var(--ink);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.home-av-12 .home-col-head {
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 0.6rem;
+}
+
+.home-av-12 .home-col-title::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 0.5rem;
+  background: var(--accent);
+}
+
+.home-av-12 .home-hero-deck {
+  position: relative;
+  border: 2px solid var(--ink);
+  box-shadow: none;
+}
+
+.home-av-12 .home-hero-deck::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: 26px;
+  height: 26px;
+  background: var(--accent);
+  box-shadow:
+    34px 0 0 0 var(--ink),
+    68px 0 0 0 #52708e;
+  pointer-events: none;
+}
+
+/* ---------- AV13 · Mecha: техно-панели с аварийной полосой ---------- */
+.home-av-13,
+.home-av-13 * {
+  border-radius: 0 !important;
+}
+
+.home-av-13 {
+  counter-reset: mecha;
+}
+
+.home-av-13 .home-col-card,
+.home-av-13 .home-activity-card {
+  position: relative;
+  counter-increment: mecha;
+  border: 1.5px solid var(--ink);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.home-av-13 .home-col-card::before,
+.home-av-13 .home-activity-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 8px;
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 9px, #eab308 9px 18px);
+}
+
+.home-av-13 .home-col-card::after,
+.home-av-13 .home-activity-card::after {
+  content: "MS-0" counter(mecha);
+  position: absolute;
+  right: 10px;
+  top: 14px;
+  z-index: 1;
+  padding: 1px 7px;
+  background: var(--bg);
+  border: 1px solid var(--ink);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
+
+.home-av-13 .home-hero-deck {
+  position: relative;
+  border: 2px solid var(--ink);
+  box-shadow: none;
+}
+
+.home-av-13 .home-hero-deck::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 10px;
+  background: repeating-linear-gradient(-45deg, var(--ink) 0 11px, #eab308 11px 22px);
+}
+
+/* ---------- AV14 · Art Deco: симметрия, двойные рамки, латунь ---------- */
+.home-av-14,
+.home-av-14 * {
+  border-radius: 0 !important;
+}
+
+.home-av-14 .home-col-card,
+.home-av-14 .home-activity-card {
+  border: 1px solid var(--ink);
+  outline: 1px solid color-mix(in srgb, var(--ink) 55%, transparent);
+  outline-offset: 4px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.home-av-14 .home-col-head {
+  border-bottom: 3px double var(--ink);
+  padding-bottom: 0.6rem;
+}
+
+.home-av-14 .home-col-title {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.home-av-14 .home-hero-deck {
+  position: relative;
+  border: 1px solid var(--ink);
+  outline: 1px solid color-mix(in srgb, var(--ink) 55%, transparent);
+  outline-offset: 6px;
+  box-shadow: none;
+}
+
+.home-av-14 .home-hero-deck::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  box-shadow:
+    -14px 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent),
+    14px 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+}
+
+/* ---------- AV15 · Quantized Line Field: штрих-код и линия-текстура ---------- */
+.home-av-15,
+.home-av-15 * {
+  border-radius: 0 !important;
+}
+
+.home-av-15 .home-col-card,
+.home-av-15 .home-activity-card {
+  position: relative;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  background-image: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 0 1px, transparent 1px 9px);
+  box-shadow: none;
+}
+
+.home-av-15 .home-col-card::before,
+.home-av-15 .home-activity-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 10px;
+  background:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 55%, transparent) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 11px);
+}
+
+.home-av-15 .home-hero-deck {
+  border: 1.5px solid var(--ink);
+  background-color: var(--surface);
+  background-image: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 5%, transparent) 0 1px, transparent 1px 12px);
+  box-shadow: none;
+}
+
+.home-av-15 .home-pick-tile {
+  background-color: transparent;
+  background-image: none;
+}
