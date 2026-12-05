@@ -4,11 +4,12 @@ import { useAuth } from "../lib/auth/AuthContext";
 import { AuthError } from "../lib/auth";
 import type { AuthUser } from "../lib/auth/types";
 import { passwordStrength, validatePassword } from "../lib/auth/validation";
-import { INITIALS_AVATAR_ID, STOCK_AVATARS, defaultAvatarIdFor, getStockAvatar } from "../lib/avatars";
+import { defaultAvatarIdFor, getStockAvatar } from "../lib/avatars";
 import { exportJSON } from "../lib/db";
 import { download } from "../lib/m3u";
 import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
+import { AvatarDropdownPicker, StockAvatarTile } from "./AvatarPicker";
 import { Modal, btnGhost, btnPrimary, inputCls } from "./ui";
 
 export function Avatar({
@@ -20,36 +21,22 @@ export function Avatar({
   size?: number;
   className?: string;
 }) {
-  const text = user ? (user.displayName || user.login || "?").trim().slice(0, 1).toUpperCase() : "";
-  const effectiveId = user ? (user.avatar ?? defaultAvatarIdFor(user.login || user.displayName)) : null;
-  const stock = user ? getStockAvatar(effectiveId) : null;
-
-  return (
-    <span
-      className={cn(
-        "relative flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold text-white",
-        !user && "bg-surface-2 text-muted",
-        stock && "bg-[#16171d] ring-1 ring-black/10 dark:ring-white/12",
-        className
-      )}
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.42,
-        background:
-          user && !stock
-            ? "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 65%, #111))"
-            : undefined,
-      }}
-      aria-hidden
-    >
-      {!user ? (
+  if (!user) {
+    return (
+      <span
+        className={cn("flex shrink-0 select-none items-center justify-center rounded-full bg-surface-2 text-muted", className)}
+        style={{ width: size, height: size }}
+        aria-hidden
+      >
         <User size={size * 0.5} />
-      ) : stock ? (
-        <img src={stock.src} alt="" className="h-full w-full object-cover" draggable={false} />
-      ) : (
-        text
-      )}
+      </span>
+    );
+  }
+
+  const stock = getStockAvatar(user.avatar, user.login || user.displayName);
+  return (
+    <span style={{ width: size, height: size }} className="inline-flex shrink-0">
+      <StockAvatarTile avatar={stock} className={cn("h-full w-full rounded-full", className)} />
     </span>
   );
 }
@@ -308,42 +295,8 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
                 <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="Имя" />
                 {err.name && <p className="text-xs font-medium text-bad">{err.name}</p>}
               </Section>
-              <Section title="Аватар" desc="Выберите минималистичную иконку профиля или инициалы.">
-                <div className="grid grid-cols-6 gap-2 sm:grid-cols-6">
-                  {STOCK_AVATARS.map((av) => {
-                    const active = avatarId === av.id;
-                    return (
-                      <button
-                        key={av.id}
-                        type="button"
-                        title={av.label}
-                        aria-label={`Аватар: ${av.label}`}
-                        aria-pressed={active}
-                        onClick={() => setAvatarId(av.id)}
-                        className={cn(
-                          "relative aspect-square overflow-hidden rounded-2xl border bg-[#16171d] transition hover:scale-[1.04]",
-                          active ? "border-accent ring-2 ring-accent/45" : "border-line opacity-85 hover:opacity-100"
-                        )}
-                      >
-                        <img src={av.src} alt="" className="h-full w-full object-cover" draggable={false} />
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    title="Инициал имени"
-                    aria-label="Аватар: Буква"
-                    aria-pressed={avatarId === INITIALS_AVATAR_ID}
-                    onClick={() => setAvatarId(INITIALS_AVATAR_ID)}
-                    className={cn(
-                      "flex aspect-square items-center justify-center rounded-2xl border font-display text-base font-bold text-white transition hover:scale-[1.04]",
-                      avatarId === INITIALS_AVATAR_ID ? "border-accent ring-2 ring-accent/45" : "border-line opacity-85 hover:opacity-100"
-                    )}
-                    style={{ background: "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 65%, #111))" }}
-                  >
-                    {(name || user.displayName || user.login || "?").trim().slice(0, 1).toUpperCase()}
-                  </button>
-                </div>
+              <Section title="Аватар" desc="Минималистичная PNG-иконка профиля.">
+                <AvatarDropdownPicker value={avatarId || currentAvatarId} onChange={setAvatarId} />
               </Section>
               <button
                 className={btnPrimary}

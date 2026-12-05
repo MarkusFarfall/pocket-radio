@@ -1,40 +1,78 @@
+export type AvatarCategoryId = "hardware" | "signal" | "characters";
+
+export interface AvatarCategory {
+  id: AvatarCategoryId;
+  label: string;
+}
+
 export interface StockAvatar {
   id: string;
   label: string;
-  src: string;
+  category: AvatarCategoryId;
+  /** Прозрачный PNG для светлого/белого фона (угольный + коралл) */
+  lightSrc: string;
+  /** Прозрачный PNG для тёмного/чёрного фона (кремовый + коралл) */
+  darkSrc: string;
 }
 
-/**
- * Коллекция стоковых минималистичных ИИ-аватаров в индустриальной эстетике Pocket Radio
- * (Braun / Teenage Engineering: тёмный обсидиан #16171d, тёплый крем #f5f3ee, сигнальный коралл #e4532b).
- */
-export const STOCK_AVATARS: readonly StockAvatar[] = [
-  { id: "01-radio", label: "Приёмник", src: "/avatars/01-radio.webp" },
-  { id: "02-vinyl", label: "Винил", src: "/avatars/02-vinyl.webp" },
-  { id: "03-cassette", label: "Кассета", src: "/avatars/03-cassette.webp" },
-  { id: "04-headphones", label: "Наушники", src: "/avatars/04-headphones.webp" },
-  { id: "05-mic", label: "Микрофон", src: "/avatars/05-mic.webp" },
-  { id: "06-wave", label: "Импульс", src: "/avatars/06-wave.webp" },
-  { id: "07-synth", label: "Тюнер", src: "/avatars/07-synth.webp" },
-  { id: "08-speaker", label: "Монитор", src: "/avatars/08-speaker.webp" },
-  { id: "09-antenna", label: "Радиовышка", src: "/avatars/09-antenna.webp" },
-  { id: "10-satellite", label: "Спутник", src: "/avatars/10-satellite.webp" },
+export const AVATAR_CATEGORIES: readonly AvatarCategory[] = [
+  { id: "hardware", label: "Аппаратура" },
+  { id: "signal", label: "Эфир и сигнал" },
+  { id: "characters", label: "Персонажи и знаки" },
 ] as const;
 
-export const INITIALS_AVATAR_ID = "initials";
+/**
+ * 15 отобранных минималистичных ИИ-аватаров с прозрачным альфа-каналом (.png)
+ * для чёткого отображения как на белом, так и на чёрном фоне.
+ */
+export const STOCK_AVATARS: readonly StockAvatar[] = [
+  // Аппаратура
+  { id: "radio", label: "Приёмник", category: "hardware", lightSrc: "/avatars/radio-light.png", darkSrc: "/avatars/radio-dark.png" },
+  { id: "cassette", label: "Кассета", category: "hardware", lightSrc: "/avatars/cassette-light.png", darkSrc: "/avatars/cassette-dark.png" },
+  { id: "headphones", label: "Наушники", category: "hardware", lightSrc: "/avatars/headphones-light.png", darkSrc: "/avatars/headphones-dark.png" },
+  { id: "speaker", label: "Монитор", category: "hardware", lightSrc: "/avatars/speaker-light.png", darkSrc: "/avatars/speaker-dark.png" },
+  { id: "walkman", label: "Плеер", category: "hardware", lightSrc: "/avatars/walkman-light.png", darkSrc: "/avatars/walkman-dark.png" },
 
-export function getStockAvatar(id?: string | null): StockAvatar | null {
-  if (!id || id === INITIALS_AVATAR_ID) return null;
-  return STOCK_AVATARS.find((a) => a.id === id) ?? null;
-}
+  // Эфир и сигнал
+  { id: "wave", label: "Импульс", category: "signal", lightSrc: "/avatars/wave-light.png", darkSrc: "/avatars/wave-dark.png" },
+  { id: "synth", label: "Тюнер", category: "signal", lightSrc: "/avatars/synth-light.png", darkSrc: "/avatars/synth-dark.png" },
+  { id: "antenna", label: "Радиовышка", category: "signal", lightSrc: "/avatars/antenna-light.png", darkSrc: "/avatars/antenna-dark.png" },
+  { id: "satellite", label: "Спутник", category: "signal", lightSrc: "/avatars/satellite-light.png", darkSrc: "/avatars/satellite-dark.png" },
+  { id: "bolt", label: "Разряд", category: "signal", lightSrc: "/avatars/bolt-light.png", darkSrc: "/avatars/bolt-dark.png" },
+
+  // Персонажи и знаки
+  { id: "cat", label: "Кот-диджей", category: "characters", lightSrc: "/avatars/cat-light.png", darkSrc: "/avatars/cat-dark.png" },
+  { id: "astronaut", label: "Космонавт", category: "characters", lightSrc: "/avatars/astronaut-light.png", darkSrc: "/avatars/astronaut-dark.png" },
+  { id: "robot", label: "Аудио-бот", category: "characters", lightSrc: "/avatars/robot-light.png", darkSrc: "/avatars/robot-dark.png" },
+  { id: "fox", label: "Оригами-лис", category: "characters", lightSrc: "/avatars/fox-light.png", darkSrc: "/avatars/fox-dark.png" },
+  { id: "moon", label: "Ночной эфир", category: "characters", lightSrc: "/avatars/moon-light.png", darkSrc: "/avatars/moon-dark.png" },
+] as const;
+
+const LEGACY_MAP: Record<string, string> = {
+  "01-radio": "radio",
+  "02-vinyl": "synth",
+  "03-cassette": "cassette",
+  "04-headphones": "headphones",
+  "05-mic": "radio",
+  "06-wave": "wave",
+  "07-synth": "synth",
+  "08-speaker": "speaker",
+  "09-antenna": "antenna",
+  "10-satellite": "satellite",
+};
 
 export function normalizeAvatarId(id?: string | null): string | undefined {
   if (!id) return undefined;
-  if (id === INITIALS_AVATAR_ID) return INITIALS_AVATAR_ID;
-  return STOCK_AVATARS.some((a) => a.id === id) ? id : undefined;
+  const mapped = LEGACY_MAP[id] ?? id;
+  return STOCK_AVATARS.some((a) => a.id === mapped) ? mapped : undefined;
 }
 
-/** Детерминированный стоковый аватар по строке (логину/ID), если пользователь не выбрал вручную «Букву». */
+export function randomAvatarId(excludeId?: string): string {
+  const pool = excludeId ? STOCK_AVATARS.filter((a) => a.id !== excludeId) : STOCK_AVATARS;
+  const list = pool.length ? pool : STOCK_AVATARS;
+  return list[Math.floor(Math.random() * list.length)].id;
+}
+
 export function defaultAvatarIdFor(seed: string): string {
   const s = seed.trim().toLowerCase();
   if (!s) return STOCK_AVATARS[0].id;
@@ -44,4 +82,11 @@ export function defaultAvatarIdFor(seed: string): string {
     h = Math.imul(h, 16777619);
   }
   return STOCK_AVATARS[(h >>> 0) % STOCK_AVATARS.length].id;
+}
+
+export function getStockAvatar(id?: string | null, fallbackSeed = ""): StockAvatar {
+  const clean = normalizeAvatarId(id);
+  if (clean) return STOCK_AVATARS.find((a) => a.id === clean)!;
+  const fallbackId = defaultAvatarIdFor(fallbackSeed);
+  return STOCK_AVATARS.find((a) => a.id === fallbackId) ?? STOCK_AVATARS[0];
 }

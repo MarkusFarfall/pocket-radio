@@ -34,12 +34,13 @@ import { useAuth } from "../lib/auth/AuthContext";
 import { AuthError } from "../lib/auth";
 import type { KnownAccount } from "../lib/auth/types";
 import { passwordStrength, validateLogin, validatePassword } from "../lib/auth/validation";
-import { INITIALS_AVATAR_ID, STOCK_AVATARS, defaultAvatarIdFor, getStockAvatar } from "../lib/avatars";
+import { getStockAvatar, randomAvatarId } from "../lib/avatars";
 import { guestSummary } from "../lib/db";
 import { download } from "../lib/m3u";
 import { effective, setThemePrefs, useThemePrefs } from "../lib/themes";
 import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
+import { AvatarDropdownPicker, StockAvatarTile } from "./AvatarPicker";
 import { Toasts, Toggle } from "./ui";
 import { Logo } from "./Logo";
 
@@ -89,24 +90,28 @@ function prefersStaticMotion(): boolean {
   );
 }
 
-/* --------------------- Живой осциллограф на тёмном OLED-экране --------------------- */
+/* --------------------- Живой осциллограф (светлое минеральное стекло / тёмный OLED) --------------------- */
 
 function SignalWaveCanvas({
   frequency,
   impulseRef,
   cipher,
+  forceDark = false,
   className,
 }: {
   frequency: number;
   impulseRef: React.MutableRefObject<number>;
   cipher: boolean;
+  forceDark?: boolean;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const freqRef = useRef(frequency);
   const cipherRef = useRef(cipher);
+  const forceDarkRef = useRef(forceDark);
   freqRef.current = frequency;
   cipherRef.current = cipher;
+  forceDarkRef.current = forceDark;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -119,12 +124,14 @@ function SignalWaveCanvas({
     let smoothEnergy = 0.26;
     let smoothFreq = freqRef.current;
 
-    const readAccent = () =>
-      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e4532b";
+    const readTheme = () => ({
+      accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#e4532b",
+      dark: forceDarkRef.current || document.documentElement.classList.contains("dark"),
+    });
 
-    let accentColor = readAccent();
+    let themeState = readTheme();
     const observer = new MutationObserver(() => {
-      accentColor = readAccent();
+      themeState = readTheme();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-motion"] });
 
@@ -159,11 +166,13 @@ function SignalWaveCanvas({
       const normF = (smoothFreq - 88) / 20;
       const cycles = 2.1 + normF * 3.4;
       const isCipher = cipherRef.current;
-      const carrierColor = accentColor;
+      const darkSurface = forceDarkRef.current || themeState.dark;
+      const carrierColor = themeState.accent;
+      const harmonicColor = darkSurface ? "#f8f7f2" : "#2b2822";
 
-      // Шкала осциллографа (всегда светлый люминофор на тёмном стекле)
+      // Шкала осциллографа
       ctx.save();
-      ctx.strokeStyle = "rgba(248, 247, 242, 0.22)";
+      ctx.strokeStyle = darkSurface ? "rgba(248, 247, 242, 0.22)" : "rgba(32, 28, 22, 0.16)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);
@@ -207,8 +216,8 @@ function SignalWaveCanvas({
       };
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      traceWave(0.62, 1.45, 1.9, "#f8f7f2", 0.14, 1.1 * dpr);
-      traceWave(0.82, 0.78, -0.9, "#f8f7f2", 0.3, 1.35 * dpr);
+      traceWave(0.62, 1.45, 1.9, harmonicColor, 0.14, 1.1 * dpr);
+      traceWave(0.82, 0.78, -0.9, harmonicColor, 0.28, 1.35 * dpr);
       traceWave(1.0, 1.0, 0, carrierColor, 0.98, 2.2 * dpr);
 
       if (!staticOnly) {
@@ -370,7 +379,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="mt-4 h-10 w-full overflow-hidden rounded-xl border border-white/10 bg-black/45 px-2">
-                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} />
+                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} forceDark />
               </div>
 
               <div className="mt-4 flex flex-col items-center gap-1.5">
@@ -409,18 +418,11 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="relative z-10 mt-5 flex items-center gap-3.5">
-                {(() => {
-                  const st = getStockAvatar(scene.avatar ?? defaultAvatarIdFor(scene.login));
-                  return st ? (
-                    <span className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#16171d] shadow-lg">
-                      <img src={st.src} alt="" className="h-full w-full object-cover" draggable={false} />
-                    </span>
-                  ) : (
-                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-xl font-bold text-white shadow-lg">
-                      {titleName.slice(0, 1).toUpperCase()}
-                    </span>
-                  );
-                })()}
+                <StockAvatarTile
+                  avatar={getStockAvatar(scene.avatar, scene.login)}
+                  forceDark
+                  className="h-14 w-14 rounded-2xl shadow-lg"
+                />
                 <div className="min-w-0 flex-1 text-left">
                   <div className="truncate font-display text-xl font-bold tracking-tight text-white">{titleName}</div>
                   <div className="truncate font-mono text-xs text-white/60">@{cleanCallsign}</div>
@@ -442,7 +444,7 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
               </div>
 
               <div className="relative z-10 mt-4 h-10 w-full overflow-hidden rounded-xl border border-white/10 bg-black/45 px-2">
-                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} />
+                <SignalWaveCanvas frequency={scene.frequency} impulseRef={waveBoostRef} cipher={false} forceDark />
               </div>
             </div>
           </div>
@@ -826,8 +828,8 @@ function MonolithStage({
               </div>
 
               <div className="auth-dial-readout">
-                <div className="font-mono text-[9.5px] tracking-[0.22em] text-white/55 uppercase">FM TUNER</div>
-                <div className="mt-0.5 font-display text-3xl font-bold tracking-tight text-white tabular-nums">
+                <div className="font-mono text-[9.5px] tracking-[0.22em] text-muted uppercase dark:text-white/55">FM TUNER</div>
+                <div className="mt-0.5 font-display text-3xl font-bold tracking-tight text-ink tabular-nums dark:text-white">
                   {frequency.toFixed(1)}
                 </div>
                 <div
@@ -903,10 +905,10 @@ function RecoveryStep({ code, onDone }: { code: string; onDone: () => void }) {
       </div>
 
       <div
-        className="auth-stagger relative overflow-hidden rounded-2xl border border-white/10 bg-[#15161b] px-4 py-5 text-center text-white shadow-inner"
+        className="auth-stagger relative overflow-hidden rounded-2xl border border-ink/14 bg-[#efeae0] px-4 py-5 text-center text-ink shadow-inner dark:border-white/10 dark:bg-[#15161b] dark:text-white"
         style={{ "--stagger": 1 } as CSSProperties}
       >
-        <div className="mb-1 font-mono text-[10px] tracking-[0.2em] text-white/50 uppercase">RECOVERY KEY · 16 CHARS</div>
+        <div className="mb-1 font-mono text-[10px] tracking-[0.2em] text-muted uppercase dark:text-white/50">RECOVERY KEY · 16 CHARS</div>
         <div className="select-all font-mono text-xl font-bold tracking-[0.14em] sm:text-2xl">{code}</div>
       </div>
 
@@ -985,7 +987,7 @@ export function AuthScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [known, setKnown] = useState<KnownAccount[]>([]);
   const [guestData, setGuestData] = useState(0);
-  const [selectedAvatar, setSelectedAvatar] = useState<string>(STOCK_AVATARS[0].id);
+  const [selectedAvatar, setSelectedAvatar] = useState<string>(() => randomAvatarId());
 
   const [manualFreq, setManualFreq] = useState(102.8);
   const [cipher, setCipher] = useState(false);
@@ -1291,19 +1293,19 @@ export function AuthScreen() {
 
           <main className="auth-vault-center">
             <div ref={cardRef} onPointerMove={onCardPointerMove} className="auth-vault-card">
-              {/* Верхняя контрастная обсидиановая OLED-шапка карточки */}
+              {/* Верхняя аппаратная шапка карточки */}
               <div className="auth-deck-cap" aria-hidden="true">
                 <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] font-semibold tracking-[0.14em] uppercase">
-                  <span className="inline-flex items-center gap-2 text-white/85">
+                  <span className="inline-flex items-center gap-2 text-ink/80 dark:text-white/85">
                     <span className="auth-live-dot" />
                     {deckSerial}
                   </span>
-                  <span className="rounded-md border border-white/12 bg-white/8 px-2 py-0.5 text-white tabular-nums">
+                  <span className="rounded-md border border-ink/12 bg-white px-2 py-0.5 text-ink tabular-nums shadow-2xs dark:border-white/12 dark:bg-white/8 dark:text-white">
                     FM {activeFrequency.toFixed(1)} MHz
                   </span>
                 </div>
 
-                {/* На мобильных/планшетах (< 1024px) живой осциллограф встроен прямо в OLED-шапку */}
+                {/* На мобильных/планшетах (< 1024px) живой осциллограф встроен прямо в шапку */}
                 <div className="mt-2 h-7 w-full lg:hidden">
                   <SignalWaveCanvas frequency={activeFrequency} impulseRef={impulseRef} cipher={cipher} />
                 </div>
@@ -1416,10 +1418,13 @@ export function AuthScreen() {
                             onClick={() => go(v)}
                             className={cn(
                               "relative z-10 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors",
-                              view === v ? "text-white dark:text-bg" : "text-muted hover:text-ink"
+                              view === v ? "text-ink" : "text-muted hover:text-ink"
                             )}
                           >
-                            <span aria-hidden="true" className="font-mono text-[10px] opacity-60">
+                            <span
+                              aria-hidden="true"
+                              className={cn("font-mono text-[10px]", view === v ? "text-accent" : "opacity-60")}
+                            >
                               {num}
                             </span>
                             <span>{l}</span>
@@ -1428,94 +1433,35 @@ export function AuthScreen() {
                       </div>
                     )}
 
-                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Живая карточка частотного пропуска + стоковые ИИ-аватары */}
+                    {/* УНИКАЛЬНЫЙ РЕЖИМ РЕГИСТРАЦИИ: Карточка частотного пропуска + выпадающий выбор PNG-аватаров */}
                     {view === "register" && (
                       <div className="auth-pass-studio auth-stagger mt-4" style={{ "--stagger": 1 } as CSSProperties}>
-                        <div className="auth-pass-studio-glow" />
+                        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+                          <div className="auth-pass-studio-glow" />
+                        </div>
 
                         <div className="relative z-10 flex items-center gap-3">
-                          {previewStockAvatar ? (
-                            <span
-                              aria-hidden="true"
-                              className="h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#16171d] shadow-md"
-                            >
-                              <img src={previewStockAvatar.src} alt="" className="h-full w-full object-cover" draggable={false} />
-                            </span>
-                          ) : (
-                            <span
-                              aria-hidden="true"
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent font-display text-base font-bold text-white shadow-md"
-                            >
-                              {previewTitle.slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
+                          <StockAvatarTile avatar={previewStockAvatar} className="h-11 w-11 rounded-2xl shadow-xs" />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-sm font-bold text-white">{previewTitle}</span>
-                              <span className="shrink-0 rounded-full border border-white/12 bg-white/8 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white tabular-nums">
+                              <span className="truncate text-sm font-bold text-ink dark:text-white">{previewTitle}</span>
+                              <span className="shrink-0 rounded-full border border-ink/12 bg-white px-2.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums shadow-2xs dark:border-white/12 dark:bg-white/8 dark:text-white">
                                 FM {activeFrequency.toFixed(1)} MHz
                               </span>
                             </div>
                             <div className="mt-0.5 flex items-center justify-between gap-2">
-                              <span className="truncate font-mono text-[11px] text-white/60">@{previewCallsign}</span>
-                              <span className="font-mono text-[9.5px] tracking-widest text-accent uppercase">FREQUENCY PASS</span>
+                              <span className="truncate font-mono text-[11px] text-muted dark:text-white/60">@{previewCallsign}</span>
+                              <span className="font-mono text-[9.5px] font-semibold tracking-widest text-accent uppercase">FREQUENCY PASS</span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="relative z-10 mt-3 border-t border-white/10 pt-2.5">
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="font-mono text-[9.5px] tracking-[0.14em] text-white/55 uppercase">АВАТАР ПРОФИЛЯ</span>
-                            <span className="font-mono text-[9.5px] text-white/70">
-                              {previewStockAvatar ? previewStockAvatar.label : "Инициал"}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-6" role="radiogroup" aria-label="Аватар профиля">
-                            {STOCK_AVATARS.map((av) => {
-                              const active = selectedAvatar === av.id;
-                              return (
-                                <button
-                                  key={av.id}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={active}
-                                  aria-label={`Аватар: ${av.label}`}
-                                  title={av.label}
-                                  onClick={() => {
-                                    pulse(0.45);
-                                    setSelectedAvatar(av.id);
-                                  }}
-                                  className={cn(
-                                    "relative mx-auto h-9 w-9 overflow-hidden rounded-xl border bg-[#16171d] transition hover:scale-105",
-                                    active
-                                      ? "border-accent ring-2 ring-accent/55"
-                                      : "border-white/12 opacity-80 hover:border-white/30 hover:opacity-100"
-                                  )}
-                                >
-                                  <img src={av.src} alt="" className="h-full w-full object-cover" draggable={false} />
-                                </button>
-                              );
-                            })}
-                            <button
-                              type="button"
-                              role="radio"
-                              aria-checked={selectedAvatar === INITIALS_AVATAR_ID}
-                              aria-label="Аватар: Буква"
-                              title="Буква имени"
-                              onClick={() => {
-                                pulse(0.45);
-                                setSelectedAvatar(INITIALS_AVATAR_ID);
-                              }}
-                              className={cn(
-                                "mx-auto flex h-9 w-9 items-center justify-center rounded-xl border bg-accent font-display text-xs font-bold text-white transition hover:scale-105",
-                                selectedAvatar === INITIALS_AVATAR_ID
-                                  ? "border-white ring-2 ring-accent/65"
-                                  : "border-white/15 opacity-80 hover:opacity-100"
-                              )}
-                            >
-                              {previewTitle.slice(0, 1).toUpperCase()}
-                            </button>
-                          </div>
+                        <div className="relative z-20 mt-3 border-t border-ink/10 pt-2.5 dark:border-white/10">
+                          <AvatarDropdownPicker
+                            value={selectedAvatar}
+                            onChange={setSelectedAvatar}
+                            onPulse={() => pulse(0.45)}
+                          />
                         </div>
                       </div>
                     )}
@@ -1527,7 +1473,7 @@ export function AuthScreen() {
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {known.map((k) => {
-                            const st = getStockAvatar(k.avatar ?? defaultAvatarIdFor(k.login));
+                            const st = getStockAvatar(k.avatar, k.login);
                             return (
                               <button
                                 key={k.login}
@@ -1543,15 +1489,7 @@ export function AuthScreen() {
                                   login === k.login ? "border-accent bg-accent/10 text-ink" : "border-line bg-bg/60 text-ink"
                                 )}
                               >
-                                {st ? (
-                                  <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full bg-[#16171d]">
-                                    <img src={st.src} alt="" className="h-full w-full object-cover" draggable={false} />
-                                  </span>
-                                ) : (
-                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-white">
-                                    {(k.displayName || k.login).slice(0, 1).toUpperCase()}
-                                  </span>
-                                )}
+                                <StockAvatarTile avatar={st} className="h-6 w-6 rounded-full" />
                                 <span className="truncate">{k.displayName}</span>
                               </button>
                             );

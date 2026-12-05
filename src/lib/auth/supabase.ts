@@ -1,4 +1,4 @@
-import { defaultAvatarIdFor, normalizeAvatarId } from "../avatars";
+import { STOCK_AVATARS, defaultAvatarIdFor, normalizeAvatarId } from "../avatars";
 import { generateRecoveryCode, normalizeRecovery } from "./crypto";
 import { AuthError, type AuthProvider, type AuthUser } from "./types";
 import { validateLogin, validatePassword } from "./validation";
@@ -320,7 +320,7 @@ export const supabaseProvider: AuthProvider = {
     if (!token) throw new AuthError("credentials", "Сессия истекла. Войдите снова");
     const data: Record<string, unknown> = {};
     if (patch.displayName !== undefined) data.display_name = patch.displayName.trim().slice(0, 40);
-    if (patch.avatar !== undefined) data.avatar = normalizeAvatarId(patch.avatar) ?? "initials";
+    if (patch.avatar !== undefined) data.avatar = normalizeAvatarId(patch.avatar) ?? STOCK_AVATARS[0].id;
     if (patch.hue !== undefined) data.hue = patch.hue;
     const u = await call<SbUser>("/auth/v1/user", { method: "PUT", token, body: { data } });
     const s = load();
