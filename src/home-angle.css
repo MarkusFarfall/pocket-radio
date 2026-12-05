@@ -1,0 +1,100 @@
+/* ==========================================================================
+   Антикруглизация главной: экспериментальные варианты (?hav=1..5).
+   ВРЕМЕННО: после выбора варианта остаётся один, остальные удаляются.
+   ========================================================================== */
+
+/* ---------- AV1 · Полный срез: ни одного скругления ---------- */
+.home-av-1,
+.home-av-1 * {
+  border-radius: 0 !important;
+}
+
+/* ---------- AV2 · Реперные угольники: срез + акцентные уголки на секциях ---------- */
+.home-av-2,
+.home-av-2 * {
+  border-radius: 0 !important;
+}
+
+.home-av-2 .home-col-card,
+.home-av-2 .home-activity-card {
+  position: relative;
+}
+
+.home-av-2 .home-col-card::before,
+.home-av-2 .home-activity-card::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -1px;
+  width: 14px;
+  height: 14px;
+  border-left: 2px solid var(--accent);
+  border-top: 2px solid var(--accent);
+}
+
+.home-av-2 .home-col-card::after,
+.home-av-2 .home-activity-card::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 14px;
+  height: 14px;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+}
+
+/* ---------- AV3 · Фаска: срезанный угол на карточках ---------- */
+.home-av-3,
+.home-av-3 * {
+  border-radius: 0 !important;
+}
+
+.home-av-3 .home-hero-deck,
+.home-av-3 .home-col-card,
+.home-av-3 .home-activity-card {
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+}
+
+/* ---------- AV4 · Двойная рамка: внешняя линия + внутренний волосок ---------- */
+.home-av-4,
+.home-av-4 * {
+  border-radius: 0 !important;
+}
+
+.home-av-4 .home-hero-deck,
+.home-av-4 .home-col-card,
+.home-av-4 .home-activity-card {
+  outline: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  outline-offset: -7px;
+}
+
+/* ---------- AV5 · Плита и линейки: карточки без рамок, секции через линии ---------- */
+.home-av-5,
+.home-av-5 * {
+  border-radius: 0 !important;
+}
+
+.home-av-5 .home-col-card {
+  border: 0;
+  border-top: 2px solid color-mix(in srgb, var(--ink) 55%, var(--line));
+  background: transparent;
+  box-shadow: none;
+}
+
+.home-av-5 .home-hero-deck {
+  box-shadow: none;
+}
+
+.home-av-5 .home-activity-card {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 25%, var(--line));
+  background: transparent;
+  box-shadow: none;
+}
+
+.home-av-5 .home-pick-tile {
+  background: transparent;
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--ink) 14%, var(--line));
+}

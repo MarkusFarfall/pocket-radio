@@ -12,6 +12,8 @@ import "./stats.css";
 import "./auth.css";
 import "./home.css";
 import "./sidebar.css";
+import "./chrome.css";
+import "./home-angle.css";
 import "./equalizer.css";
 import "./lib/appDesign";
 // применяют сохранённые стиль интерфейса и логотип до первой отрисовки

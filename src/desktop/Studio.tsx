@@ -90,7 +90,7 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
               )}
             </div>
           </header>
-          <main ref={mainRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
+          <main ref={mainRef} onScroll={onScroll} className="studio-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
             <div className="mx-auto max-w-[1360px] pt-1">{children}</div>
           </main>
         </div>
