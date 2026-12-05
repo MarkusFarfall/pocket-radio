@@ -9,8 +9,10 @@ test.describe("Redesigned High-Contrast 3D Auth & Registration Pass Studio", () 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "С возвращением" })).toBeVisible();
 
-    // Ensure motion test buttons were removed
+    // Ensure motion test buttons and telemetry lock badge were removed
     await expect(page.getByText(/тест моушена/i)).toHaveCount(0);
+    await expect(page.getByText(/сигнал захвачен/i)).toHaveCount(0);
+    await expect(page.locator(".auth-telemetry-tag")).toHaveCount(0);
 
     // 1. Clicking «Запомнить меня» switch AND its label text must NEVER submit the form
     const rememberSwitch = page.getByRole("switch", { name: "Запомнить меня" });

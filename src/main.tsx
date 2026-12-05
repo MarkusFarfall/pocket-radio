@@ -10,6 +10,7 @@ import "./app-player.css";
 import "./music-search.css";
 import "./stats.css";
 import "./auth.css";
+import "./home.css";
 import "./lib/appDesign";
 // применяют сохранённые стиль интерфейса и логотип до первой отрисовки
 import "./lib/uiStyle";

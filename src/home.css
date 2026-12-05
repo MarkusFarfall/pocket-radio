@@ -1,0 +1,519 @@
+/* ==========================================================================
+   Pocket Radio — Base Home («Эфирный хаб в 1 клик»)
+   Tactile 3D industrial minimalism · Palette-aware Light & Dark surfaces
+   ========================================================================== */
+
+.home-hub-root {
+  position: relative;
+}
+
+/* ---------- Staggered entrance motion ---------- */
+@keyframes home-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.home-enter-1 {
+  animation: home-rise-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.home-enter-2 {
+  animation: home-rise-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+.home-enter-3 {
+  animation: home-rise-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+.home-enter-4 {
+  animation: home-rise-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+@keyframes home-tab-swap {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.home-tab-panel {
+  animation: home-tab-swap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ---------- Live status beacon ---------- */
+@keyframes home-live-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.32);
+    opacity: 0.55;
+  }
+}
+
+.home-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.home-live-dot--active {
+  animation: home-live-pulse 1.9s ease-in-out infinite;
+}
+
+/* ---------- 3D Broadcast Receiver Deck ---------- */
+.home-hero-perspective {
+  perspective: 1200px;
+  min-width: 0;
+}
+
+.home-hero-deck {
+  --hero-rx: 0deg;
+  --hero-ry: 0deg;
+  --hero-mx: 28%;
+  --hero-my: 22%;
+  --hero-hue: 18;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: linear-gradient(
+    152deg,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--surface) 68%, var(--surface-2)) 58%,
+    var(--surface-2) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow:
+    0 20px 42px -22px rgb(28 25 20 / 0.18),
+    0 4px 12px -4px rgb(28 25 20 / 0.07),
+    0 1px 0 color-mix(in srgb, var(--surface) 88%, #ffffff) inset;
+  color: var(--ink);
+  transform-style: preserve-3d;
+  transform: rotateX(var(--hero-rx)) rotateY(var(--hero-ry));
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.36s ease,
+    border-color 0.25s ease;
+}
+
+.dark .home-hero-deck {
+  background: linear-gradient(
+    152deg,
+    color-mix(in srgb, var(--surface) 82%, var(--surface-2)) 0%,
+    var(--surface) 58%,
+    color-mix(in srgb, var(--surface) 72%, var(--bg)) 100%
+  );
+  border-color: color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow:
+    0 24px 50px -24px rgb(0 0 0 / 0.72),
+    0 1px 0 rgb(255 255 255 / 0.07) inset;
+}
+
+.home-hero-deck--active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+/* Soft station-tinted aura + interactive pointer specular sheen */
+.home-hero-aura {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(360px circle at 12% 18%, hsl(var(--hero-hue) 78% 60% / 0.15), transparent 68%),
+    radial-gradient(420px circle at var(--hero-mx) var(--hero-my), color-mix(in srgb, var(--surface) 75%, transparent), transparent 64%);
+  opacity: 0.92;
+}
+
+.dark .home-hero-aura {
+  background:
+    radial-gradient(380px circle at 12% 18%, hsl(var(--hero-hue) 78% 54% / 0.2), transparent 68%),
+    radial-gradient(440px circle at var(--hero-mx) var(--hero-my), rgb(255 255 255 / 0.06), transparent 64%);
+}
+
+/* Precision industrial grid watermark along top right */
+.home-hero-gridmark {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 240px;
+  height: 150px;
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+  mask-image: radial-gradient(ellipse at top right, #000 18%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse at top right, #000 18%, transparent 72%);
+}
+
+/* 3D Turntable / Cover Plinth */
+.home-cover-plinth {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 1.25rem;
+  padding: 0.45rem;
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 100%);
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, var(--line));
+  box-shadow:
+    0 16px 30px -16px rgb(28 25 20 / 0.26),
+    0 1px 0 color-mix(in srgb, var(--surface) 85%, #ffffff) inset;
+  transform: translateZ(16px);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+}
+
+.dark .home-cover-plinth {
+  background: linear-gradient(160deg, var(--surface-2) 0%, var(--surface) 100%);
+  box-shadow:
+    0 18px 34px -16px rgb(0 0 0 / 0.72),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+}
+
+.home-hero-deck:hover .home-cover-plinth {
+  transform: translateZ(24px) translateY(-2px);
+}
+
+.home-cover-ring {
+  pointer-events: none;
+  position: absolute;
+  inset: -4px;
+  border-radius: 1.45rem;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.home-cover-ring--active {
+  opacity: 1;
+}
+
+/* Recessed Oscilloscope & Live Metadata Well */
+.home-scope-well {
+  position: relative;
+  margin-top: 0.85rem;
+  border-radius: 0.95rem;
+  padding: 0.55rem 0.75rem;
+  background: color-mix(in srgb, var(--surface-2) 78%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ink) 8%, var(--line));
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.05);
+}
+
+.dark .home-scope-well {
+  background: color-mix(in srgb, var(--bg) 72%, #000000);
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45);
+}
+
+/* Tactile Hardware Controls on Hero Deck */
+.home-play-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.85rem;
+  padding: 0.65rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 78%, #000);
+  box-shadow:
+    0 10px 22px -10px color-mix(in srgb, var(--accent) 68%, transparent),
+    0 1px 0 rgb(255 255 255 / 0.28) inset;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease, box-shadow 0.18s ease;
+}
+
+.home-play-cta:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.home-play-cta:active {
+  transform: scale(0.97);
+}
+
+.home-ctrl-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 0.8rem;
+  padding: 0.58rem 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, var(--line));
+  box-shadow:
+    0 3px 8px -4px rgb(0 0 0 / 0.1),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.home-ctrl-pill:hover {
+  border-color: color-mix(in srgb, var(--ink) 25%, var(--line));
+  background: color-mix(in srgb, var(--surface) 82%, var(--surface-2));
+  transform: translateY(-1px);
+}
+
+.home-ctrl-pill:active {
+  transform: scale(0.97);
+}
+
+.dark .home-ctrl-pill {
+  background: var(--surface-2);
+  box-shadow:
+    0 4px 10px -4px rgb(0 0 0 / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.06) inset;
+}
+
+.dark .home-ctrl-pill:hover {
+  background: color-mix(in srgb, var(--surface-2) 80%, var(--ink));
+}
+
+.home-ctrl-pill--active {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.dark .home-ctrl-pill--active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+
+/* ---------- Right Telemetry Console ---------- */
+.home-telemetry-console {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-radius: 1.5rem;
+  padding: 1.25rem;
+  background: linear-gradient(
+    165deg,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--surface) 64%, var(--surface-2)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow:
+    0 16px 34px -20px rgb(28 25 20 / 0.15),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+}
+
+.dark .home-telemetry-console {
+  box-shadow:
+    0 20px 40px -22px rgb(0 0 0 / 0.65),
+    0 1px 0 rgb(255 255 255 / 0.06) inset;
+}
+
+.home-metric-well {
+  border-radius: 0.95rem;
+  padding: 0.72rem 0.82rem;
+  background: color-mix(in srgb, var(--surface-2) 76%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
+}
+
+.dark .home-metric-well {
+  background: color-mix(in srgb, var(--bg) 68%, #000000);
+}
+
+/* ---------- 1-Click Tactile Preset Matrix Pads ---------- */
+.home-pad-card {
+  --pad-rx: 0deg;
+  --pad-ry: 0deg;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 1.05rem;
+  padding: 0.55rem 0.65rem 0.55rem 0.55rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  box-shadow:
+    0 8px 20px -14px rgb(28 25 20 / 0.16),
+    0 1px 0 rgb(255 255 255 / 0.06) inset;
+  transform: perspective(760px) rotateX(var(--pad-rx)) rotateY(var(--pad-ry));
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.24s ease,
+    background-color 0.2s ease;
+}
+
+.home-pad-card:hover {
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
+  background: color-mix(in srgb, var(--surface) 88%, var(--surface-2));
+  box-shadow:
+    0 14px 28px -14px rgb(28 25 20 / 0.22),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+}
+
+.dark .home-pad-card {
+  box-shadow:
+    0 10px 24px -14px rgb(0 0 0 / 0.55),
+    0 1px 0 rgb(255 255 255 / 0.05) inset;
+}
+
+.home-pad-card--current {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+/* ---------- Tactile Mood Keycaps ---------- */
+.home-mood-key {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.7rem;
+  border-radius: 1rem;
+  padding: 0.55rem 0.95rem 0.55rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow:
+    0 3px 0 color-mix(in srgb, var(--ink) 7%, transparent),
+    0 8px 18px -12px rgb(28 25 20 / 0.16);
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.16s ease,
+    border-color 0.18s ease;
+}
+
+.home-mood-key:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow:
+    0 5px 0 color-mix(in srgb, var(--ink) 8%, transparent),
+    0 12px 22px -12px rgb(28 25 20 / 0.22);
+}
+
+.home-mood-key:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.dark .home-mood-key {
+  box-shadow:
+    0 3px 0 rgb(0 0 0 / 0.45),
+    0 10px 20px -12px rgb(0 0 0 / 0.55);
+}
+
+/* ---------- Spring Segmented Library Switcher ---------- */
+.home-library-shell {
+  border-radius: 1.4rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  box-shadow: 0 16px 34px -22px rgb(28 25 20 / 0.16);
+}
+
+.dark .home-library-shell {
+  box-shadow: 0 18px 38px -22px rgb(0 0 0 / 0.6);
+}
+
+.home-seg-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 0.9rem;
+  padding: 0.25rem;
+  background: color-mix(in srgb, var(--surface-2) 82%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
+}
+
+.dark .home-seg-track {
+  background: color-mix(in srgb, var(--bg) 70%, #000000);
+}
+
+.home-seg-thumb {
+  pointer-events: none;
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  left: 0.25rem;
+  width: calc((100% - 0.5rem) / 3);
+  border-radius: 0.68rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  box-shadow: 0 4px 12px -4px rgb(0 0 0 / 0.14);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .home-seg-thumb {
+  background: var(--surface-2);
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.55);
+}
+
+/* ---------- Curated Pack Cards ---------- */
+.home-pack-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.15rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow: 0 12px 26px -16px rgb(28 25 20 / 0.25);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+}
+
+.home-pack-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 34px -16px rgb(28 25 20 / 0.34);
+}
+
+.dark .home-pack-card {
+  box-shadow: 0 14px 30px -16px rgb(0 0 0 / 0.65);
+}
+
+/* ---------- Empty State 3D Receiver Stage ---------- */
+.home-empty-chassis {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  background: linear-gradient(
+    155deg,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--surface) 64%, var(--surface-2)) 62%,
+    var(--surface-2) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, var(--line));
+  box-shadow:
+    0 24px 52px -26px rgb(28 25 20 / 0.2),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+}
+
+.dark .home-empty-chassis {
+  box-shadow:
+    0 28px 60px -26px rgb(0 0 0 / 0.72),
+    0 1px 0 rgb(255 255 255 / 0.08) inset;
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-deck,
+  .home-pad-card,
+  .home-seg-thumb,
+  .home-enter-1,
+  .home-enter-2,
+  .home-enter-3,
+  .home-enter-4,
+  .home-tab-panel {
+    animation: none !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+[data-motion="reduced"] .home-hero-deck,
+[data-motion="reduced"] .home-pad-card {
+  transform: none !important;
+}

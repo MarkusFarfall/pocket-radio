@@ -161,31 +161,6 @@
   gap: 1rem;
 }
 
-/* Crisp Porcelain / Smoked Badge for Telemetry */
-.auth-telemetry-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.82rem;
-  border-radius: 9999px;
-  background: #ffffff;
-  color: var(--ink);
-  border: 1px solid rgb(28 25 20 / 0.14);
-  box-shadow: 0 8px 20px -8px rgb(28 25 20 / 0.16);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.dark .auth-telemetry-tag {
-  background: color-mix(in srgb, var(--surface) 82%, #000);
-  color: #f4f3ef;
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.48);
-}
-
 .auth-live-dot {
   width: 7px;
   height: 7px;

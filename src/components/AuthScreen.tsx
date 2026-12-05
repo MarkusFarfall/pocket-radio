@@ -335,11 +335,6 @@ function AuthMotionPortal({ scene }: { scene: MotionSceneState }) {
             <div className="auth-lock-core">
               <div className="auth-passcard-sheen" />
 
-              <span className="auth-telemetry-tag mb-4">
-                <span className="auth-live-dot" />
-                {locked ? "СИГНАЛ ЗАХВАЧЕН · ON AIR" : "ПОИСК НЕСУЩЕЙ ЧАСТОТЫ…"}
-              </span>
-
               <div className="auth-radial-ring">
                 <svg viewBox="0 0 240 240" className="auth-radial-svg" aria-hidden="true">
                   {Array.from({ length: 48 }, (_, i) => {
@@ -682,13 +677,6 @@ function MonolithStage({
     onSelectFrequency(mhz);
   };
 
-  const modeLabel =
-    view === "register"
-      ? "ВЫПУСК ПРОПУСКА · NEW ID"
-      : view === "reset"
-        ? "ДЕШИФРОВКА · RECOVERY"
-        : "СИГНАЛ ЗАХВАЧЕН · LOCK";
-
   const activeAccent = "var(--accent)";
 
   return (
@@ -703,10 +691,6 @@ function MonolithStage({
             </div>
           </div>
         </div>
-        <span className="auth-telemetry-tag">
-          <span className="auth-live-dot" />
-          {modeLabel}
-        </span>
       </div>
 
       <div className="auth-monolith-viewport auth-stage-anim">
