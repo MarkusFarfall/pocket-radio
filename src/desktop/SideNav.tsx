@@ -15,9 +15,9 @@ import { cn } from "../utils/cn";
  * ВРЕМЕННО: вариант переключается через ?sbv=N в адресе или localStorage «pr.sidebar».
  * После выбора пользователем остальные варианты удаляются, остаётся один.
  */
-export type SideNavVariant = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+export type SideNavVariant = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27;
 
-const VARIANTS: SideNavVariant[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const VARIANTS: SideNavVariant[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27];
 
 export function pickSidebarVariant(): SideNavVariant {
   const fromUrl = Number(new URLSearchParams(window.location.search).get("sbv"));
@@ -25,7 +25,7 @@ export function pickSidebarVariant(): SideNavVariant {
   for (const v of [fromUrl, fromStore]) {
     if (VARIANTS.includes(v as SideNavVariant)) return v as SideNavVariant;
   }
-  return 16;
+  return 21;
 }
 
 interface SideNavProps {
@@ -1068,14 +1068,14 @@ function SideNavNotebook({ tab, onTab, stations, onAdd, openAccount, onPlay }: S
   const ids = list.map((s) => s.id);
 
   return (
-    <aside className="sb sb-v20 relative flex w-[16.5rem] shrink-0 flex-col py-3 xl:w-72">
+    <aside className="sb sb-v20 flex w-[16.5rem] shrink-0 py-3 pr-1 xl:w-72">
       <div className="sb-v20-spiral" aria-hidden="true">
-        {Array.from({ length: 16 }).map((_, i) => (
+        {Array.from({ length: 14 }).map((_, i) => (
           <i key={i} />
         ))}
       </div>
 
-      <div className="sb-v20-page flex min-h-0 flex-1 flex-col pl-5 pr-3">
+      <div className="sb-v20-page flex min-h-0 w-full flex-1 flex-col pl-3 pr-3">
         <div className="sb-v20-head">
           <span className="sb-v20-head-name">Pocket Radio</span>
           <span className="sb-v20-head-sub">записная книга</span>
@@ -1122,8 +1122,374 @@ function SideNavNotebook({ tab, onTab, stations, onAdd, openAccount, onPlay }: S
   );
 }
 
+/* --------------------- V21 · Штабель (жёсткие линии) --------------------- */
+function SideNavStack({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v21 flex w-[16rem] shrink-0 flex-col xl:w-72">
+      <div className="sb-v21-head">
+        <span className="sb-v21-head-name">Pocket Radio</span>
+        <span className="sb-v21-head-sub">{online ? "СЕТЬ · OK" : "СЕТЬ · --"}</span>
+      </div>
+
+      <nav className="sb-v21-rows" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v21-row", on && "sb-v21-row--on")}>
+              <span className="sb-v21-bar" aria-hidden="true" />
+              <n.icon size={16} />
+              <span className="sb-v21-name">{n.label}</span>
+              <span className="sb-v21-idx">{String(i + 1).padStart(2, "0")}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v21-row sb-v21-row--add">
+          <span className="sb-v21-bar" aria-hidden="true" />
+          <Plus size={16} />
+          <span className="sb-v21-name">Добавить поток</span>
+          <span className="sb-v21-idx">+</span>
+        </button>
+      </nav>
+
+      <div className="sb-v21-lib">
+        <span className="sb-v21-lib-label">Библиотека</span>
+        {list.slice(0, 6).map((s) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v21-st">
+            <Cover s={s} size={30} className="rounded-none" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v21-empty">Пусто</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v21-sign">
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold text-ink">Гость</span>
+        <ArrowRight size={14} className="shrink-0 text-accent" />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V22 · Чертёж (рамка с реперными крестами) --------------------- */
+function SideNavBlueprint({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v22 flex w-[16.5rem] shrink-0 flex-col p-4 xl:w-72">
+      <div className="sb-v22-frame flex min-h-0 flex-1 flex-col">
+        <span className="sb-v22-cross sb-v22-cross--tl" aria-hidden="true" />
+        <span className="sb-v22-cross sb-v22-cross--tr" aria-hidden="true" />
+        <span className="sb-v22-cross sb-v22-cross--bl" aria-hidden="true" />
+        <span className="sb-v22-cross sb-v22-cross--br" aria-hidden="true" />
+
+        <div className="sb-v22-head">
+          <span className="sb-v22-head-name">Pocket Radio</span>
+          <span className="sb-v22-head-sub">ЛИСТ 01 · ПРИЁМНИК</span>
+        </div>
+
+        <nav className="mt-2 flex flex-col" aria-label="Разделы">
+          {NAV.map((n, i) => {
+            const on = tab === n.id;
+            return (
+              <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v22-row", on && "sb-v22-row--on")}>
+                <span className="sb-v22-idx">[{String(i + 1).padStart(2, "0")}]</span>
+                <n.icon size={15} />
+                <span className="sb-v22-name">{n.label}</span>
+                {on && <span className="sb-v22-flag" aria-hidden="true" />}
+              </button>
+            );
+          })}
+          <button onClick={onAdd} className="sb-v22-row sb-v22-row--add">
+            <span className="sb-v22-idx">[++]</span>
+            <Plus size={15} />
+            <span className="sb-v22-name">Добавить поток</span>
+          </button>
+        </nav>
+
+        <div className="sb-v22-nodes mt-3">
+          <span className="sb-v22-nodes-label">УЗЛЫ · {String(stations.length).padStart(2, "0")}</span>
+          {list.slice(0, 6).map((s, i) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v22-node">
+              <span className="sb-v22-idx">{String(i + 1).padStart(2, "0")}</span>
+              <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+              <span className="sb-v22-tick" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+
+        <div className="sb-v22-foot">
+          <span>{online ? "NET/OK" : "NET/--"}</span>
+          <button onClick={openAccount} className="sb-v22-account">АККАУНТ →</button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/* --------------------- V23 · Индекс-цифры (крупные номера) --------------------- */
+function SideNavNumerals({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v23 flex w-[16.5rem] shrink-0 flex-col py-2 xl:w-72">
+      <div className="sb-v23-head">
+        <span className="sb-v23-head-name">Pocket Radio</span>
+      </div>
+
+      <nav className="mt-1 flex flex-col" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v23-row", on && "sb-v23-row--on")}>
+              <span className="sb-v23-num" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+              <span className="sb-v23-body">
+                <n.icon size={15} />
+                <span className="sb-v23-name">{n.label}</span>
+              </span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v23-row sb-v23-row--add">
+          <span className="sb-v23-num" aria-hidden="true">+</span>
+          <span className="sb-v23-body">
+            <span className="sb-v23-name">Добавить поток</span>
+          </span>
+        </button>
+      </nav>
+
+      <div className="sb-v23-index mt-3">
+        <span className="sb-v23-index-label">Указатель</span>
+        {list.slice(0, 7).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v23-entry">
+            <span className="sb-v23-entry-no">{String(i + 1).padStart(2, "0")}.</span>
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+      </div>
+
+      <button onClick={openAccount} className="sb-v23-sign">
+        Гость <span className="sb-v23-sign-cta">войти →</span>
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V24 · Заливка (брутализм) --------------------- */
+function SideNavFill({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v24 flex w-[16rem] shrink-0 flex-col xl:w-72">
+      <div className="sb-v24-head">
+        <Logo size={30} />
+        <span className="sb-v24-head-name">Pocket Radio</span>
+        <span className={cn("sb-v24-lamp", !online && "sb-v24-lamp--off")} aria-hidden="true" />
+      </div>
+
+      <nav className="sb-v24-rows" aria-label="Разделы">
+        {NAV.map((n) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v24-row", on && "sb-v24-row--on")}>
+              <n.icon size={16} />
+              <span className="sb-v24-name">{n.label}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v24-row sb-v24-row--add">
+          <Plus size={16} />
+          <span className="sb-v24-name">Добавить поток</span>
+        </button>
+      </nav>
+
+      <div className="sb-v24-lib">
+        <span className="sb-v24-lib-label">Библиотека</span>
+        <div className="sb-v24-grid">
+          {list.slice(0, 8).map((s) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v24-cell" title={s.name}>
+              <Cover s={s} size={44} className="rounded-none" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <button onClick={openAccount} className="sb-v24-sign">
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold">Гость</span>
+        <span className="sb-v24-sign-cta">ВОЙТИ</span>
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V25 · Вертикали (повёрнутые подписи) --------------------- */
+function SideNavVertical({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+  const p = usePlayer();
+  const playing = p.status === "playing" || p.status === "buffering" || p.status === "loading";
+
+  return (
+    <aside className="sb sb-v25 flex w-[4rem] shrink-0 flex-col items-center py-3">
+      <span className="sb-v25-lamp" data-on={online} aria-hidden="true" />
+
+      <nav className="mt-3 flex flex-col items-center gap-1.5" aria-label="Разделы">
+        {NAV.map((n) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v25-tab", on && "sb-v25-tab--on")} title={n.label}>
+              <n.icon size={15} />
+              <span className="sb-v25-vlabel">{n.label}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v25-tab sb-v25-tab--add" title="Добавить поток">
+          <Plus size={15} />
+        </button>
+      </nav>
+
+      <div className="sb-v25-stations mt-3">
+        {list.slice(0, 8).map((s) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v25-st" title={s.name}>
+            <Cover s={s} size={34} className="rounded-none" spin={playing && p.station?.id === s.id} />
+          </button>
+        ))}
+      </div>
+
+      <button onClick={openAccount} className="sb-v25-account mt-auto" title="Аккаунт" aria-label="Аккаунт">
+        <User size={16} />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V26 · Ступени без скруглений (жёсткие тени) --------------------- */
+function SideNavStepsSharp({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v26 flex w-[16.5rem] shrink-0 flex-col gap-3 py-2 xl:w-72">
+      <div className="sb-v26-head">
+        <span className="sb-v26-head-name">Pocket Radio</span>
+        <span className="sb-v26-head-sub">разделы</span>
+      </div>
+
+      <nav className="sb-v26-steps" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v26-step", on && "sb-v26-step--on")} style={{ marginLeft: `${i * 0.9}rem` }}>
+              <n.icon size={16} />
+              <span className="sb-v26-name">{n.label}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v26-step sb-v26-step--add" style={{ marginLeft: `${NAV.length * 0.9}rem` }}>
+          <Plus size={16} />
+          <span className="sb-v26-name">Добавить</span>
+        </button>
+      </nav>
+
+      <div className="sb-v26-cards mt-1">
+        <span className="sb-v26-cards-label">картотека</span>
+        {list.slice(0, 6).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v26-card" style={{ marginLeft: `${(i % 3) * 0.6}rem` }}>
+            <Cover s={s} size={26} className="rounded-none" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+      </div>
+
+      <button onClick={openAccount} className="sb-v26-sign mt-auto">
+        <span className="min-w-0 flex-1 truncate text-left">
+          <span className="block text-[13px] font-bold text-ink">Гость</span>
+          <span className="block text-[11px] text-muted">войти в аккаунт</span>
+        </span>
+        <ArrowRight size={15} className="shrink-0 text-accent" />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V27 · Архивный реестр (заголовки + лидеры) --------------------- */
+function SideNavRegister({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v27 flex w-[16.5rem] shrink-0 flex-col py-2 xl:w-72">
+      <div className="sb-v27-head">
+        <span className="sb-v27-head-name">Pocket Radio</span>
+        <span className="sb-v27-head-sub">{online ? "РЕЕСТР · ОНЛАЙН" : "РЕЕСТР · ОФЛАЙН"}</span>
+      </div>
+
+      <span className="sb-v27-section">Разделы</span>
+      <nav className="sb-v27-rows" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v27-row", on && "sb-v27-row--on")}>
+              <span className={cn("sb-v27-check", on && "sb-v27-check--on")} aria-hidden="true" />
+              <span className="sb-v27-name">{n.label}</span>
+              <span className="sb-v27-leader" aria-hidden="true" />
+              <span className="sb-v27-idx">{String(i + 1).padStart(2, "0")}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v27-row sb-v27-row--add">
+          <span className="sb-v27-check" aria-hidden="true" />
+          <span className="sb-v27-name">Добавить поток</span>
+          <span className="sb-v27-leader" aria-hidden="true" />
+          <span className="sb-v27-idx">+</span>
+        </button>
+      </nav>
+
+      <span className="sb-v27-section">Картотека</span>
+      <div className="sb-v27-rows">
+        {list.slice(0, 6).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v27-row sb-v27-row--file">
+            <Cover s={s} size={22} className="rounded-none" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+            <span className="sb-v27-leader" aria-hidden="true" />
+            <span className="sb-v27-idx">{String(i + 1).padStart(2, "0")}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v27-empty">Пусто</p>}
+      </div>
+
+      <span className="sb-v27-section mt-auto">Аккаунт</span>
+      <button onClick={openAccount} className="sb-v27-row sb-v27-row--sign">
+        <span className="sb-v27-check" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold text-ink">Гость</span>
+        <span className="sb-v27-leader" aria-hidden="true" />
+        <span className="sb-v27-idx">войти →</span>
+      </button>
+    </aside>
+  );
+}
+
 export function SideNav(props: SideNavProps) {
   switch (props.variant) {
+    case 21:
+      return <SideNavStack {...props} />;
+    case 22:
+      return <SideNavBlueprint {...props} />;
+    case 23:
+      return <SideNavNumerals {...props} />;
+    case 24:
+      return <SideNavFill {...props} />;
+    case 25:
+      return <SideNavVertical {...props} />;
+    case 26:
+      return <SideNavStepsSharp {...props} />;
+    case 27:
+      return <SideNavRegister {...props} />;
     case 16:
       return <SideNavSpines {...props} />;
     case 17:
