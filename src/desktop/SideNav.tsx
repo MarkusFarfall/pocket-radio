@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Heart, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { ArrowRight, Heart, PanelLeftClose, PanelLeftOpen, Plus, User } from "lucide-react";
 import { usePlayer } from "../lib/player";
 import { Cover } from "../components/ui";
 import type { Station } from "../lib/types";
@@ -15,9 +15,9 @@ import { cn } from "../utils/cn";
  * ВРЕМЕННО: вариант переключается через ?sbv=N в адресе или localStorage «pr.sidebar».
  * После выбора пользователем остальные варианты удаляются, остаётся один.
  */
-export type SideNavVariant = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type SideNavVariant = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
 
-const VARIANTS: SideNavVariant[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const VARIANTS: SideNavVariant[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 
 export function pickSidebarVariant(): SideNavVariant {
   const fromUrl = Number(new URLSearchParams(window.location.search).get("sbv"));
@@ -25,7 +25,7 @@ export function pickSidebarVariant(): SideNavVariant {
   for (const v of [fromUrl, fromStore]) {
     if (VARIANTS.includes(v as SideNavVariant)) return v as SideNavVariant;
   }
-  return 6;
+  return 16;
 }
 
 interface SideNavProps {
@@ -38,6 +38,8 @@ interface SideNavProps {
   openAccount: () => void;
   /** Библиотека «Избранное / Недавние» (гостит из Studio; рельсовые варианты её скрывают). */
   library?: ReactNode;
+  /** Проиграть станцию (для горизонтальных вариантов с чипами станций). */
+  onPlay?: (s: Station, queue: string[]) => void;
 }
 
 function NetDot({ online }: { online: boolean }) {
@@ -595,8 +597,553 @@ function SideNavNowFirst({ tab, onTab, stations, online, onAdd, openAccount }: S
   );
 }
 
+/* Быстрый список станций: избранное, иначе — первые из каталога. */
+function quickStations(stations: Station[]): Station[] {
+  const favs = stations.filter((s) => s.favorite);
+  return (favs.length ? favs : stations).slice(0, 12);
+}
+
+/* ------------------------- V11 · Верхняя лента ------------------------- */
+function SideNavRibbon({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const [mode, setMode] = useState<"fav" | "recent">("fav");
+  const favs = useMemo(() => stations.filter((s) => s.favorite), [stations]);
+  const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
+  const chosen = mode === "fav" ? favs : recent;
+  const list = (chosen.length ? chosen : stations).slice(0, 12);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v11 flex w-full shrink-0 flex-col gap-2.5">
+      <div className="sb-v11-bar">
+        <Logo size={30} />
+        <nav className="sb-v11-tabs" aria-label="Разделы">
+          {NAV.map((n) => {
+            const on = tab === n.id;
+            return (
+              <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v11-tab", on && "sb-v11-tab--on")}>
+                <n.icon size={15} />
+                <span>{n.label}</span>
+                {on && <span className="sb-v11-lamp" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </nav>
+        <button onClick={onAdd} className="sb-v11-add">
+          <Plus size={15} /> Добавить поток
+        </button>
+        <span className={cn("sb-v11-net", !online && "sb-v11-net--off")}>{online ? "СЕТЬ · OK" : "СЕТЬ · --"}</span>
+        <button onClick={openAccount} className="sb-v11-me" aria-label="Аккаунт" title="Аккаунт">
+          <User size={17} />
+        </button>
+      </div>
+
+      <div className="sb-v11-strip">
+        <span className="sb-v11-strip-label">{chosen.length ? (mode === "fav" ? "Избранное" : "Недавние") : "Быстрый доступ"}</span>
+        <div className="sb-v11-switch" role="group" aria-label="Режим списка">
+          <button onClick={() => setMode("fav")} aria-pressed={mode === "fav"} className={cn(mode === "fav" && "on")}>Избр.</button>
+          <button onClick={() => setMode("recent")} aria-pressed={mode === "recent"} className={cn(mode === "recent" && "on")}>Нед.</button>
+        </div>
+        <div className="sb-v11-chips">
+          {list.map((s) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v11-chip">
+              <Cover s={s} size={24} className="rounded-full" />
+              <span className="sb-v11-chip-name">{s.name}</span>
+            </button>
+          ))}
+          {!list.length && <span className="sb-v11-empty">Пусто — сердечко у станции добавит её сюда</span>}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/* ------------------------- V12 · Плавающий док ------------------------- */
+function SideNavDock({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const p = usePlayer();
+  const playing = p.status === "playing" || p.status === "buffering" || p.status === "loading";
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v12 flex shrink-0 flex-col items-center justify-center gap-3 self-center">
+      <nav className="sb-v12-capsule" aria-label="Разделы">
+        {NAV.map((n) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v12-btn", on && "sb-v12-btn--on")}>
+              <n.icon size={18} />
+              <span className="sb-v12-tip">{n.label}</span>
+            </button>
+          );
+        })}
+        <span className="sb-v12-sep" aria-hidden="true" />
+        <button onClick={onAdd} className="sb-v12-btn sb-v12-btn--accent" aria-label="Добавить поток">
+          <Plus size={18} />
+          <span className="sb-v12-tip">Добавить поток</span>
+        </button>
+        <button onClick={openAccount} className="sb-v12-btn" aria-label="Аккаунт">
+          <User size={18} />
+          <span className="sb-v12-tip">Аккаунт</span>
+        </button>
+        {!online && <span className="sb-v12-offline" aria-label="Нет сети" />}
+      </nav>
+
+      <nav className="sb-v12-capsule sb-v12-stations" aria-label="Быстрый доступ">
+        {list.map((s) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v12-st">
+            <Cover s={s} size={34} className="rounded-full" spin={playing && p.station?.id === s.id} />
+            <span className="sb-v12-tip">{s.name}</span>
+          </button>
+        ))}
+      </nav>
+    </aside>
+  );
+}
+
+/* ------------------------- V13 · Цветной модульный ------------------------- */
+const TONES = ["a", "b", "c", "d", "e", "f"] as const;
+
+function SideNavMosaic({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v13 flex w-[16.5rem] shrink-0 flex-col gap-3 p-1 xl:w-72">
+      <div className="flex items-center gap-2.5 px-2 pt-1">
+        <Logo size={32} />
+        <div className="min-w-0 flex-1 font-display text-[17px] font-bold tracking-tight">Pocket Radio</div>
+      </div>
+
+      <nav className="sb-v13-grid" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} data-tone={TONES[i % TONES.length]} className={cn("sb-v13-tile", on && "sb-v13-tile--on")}>
+              <n.icon size={21} />
+              <span className="sb-v13-name">{n.label}</span>
+              <span className="sb-v13-no">{String(i + 1).padStart(2, "0")}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} data-tone="a" className="sb-v13-tile sb-v13-tile--add col-span-2">
+          <Plus size={19} />
+          <span className="sb-v13-name">Добавить поток</span>
+        </button>
+      </nav>
+
+      <div className="sb-v13-lib">
+        <span className="sb-v13-lib-label">Быстрый доступ</span>
+        <div className="sb-v13-chips">
+          {list.map((s, i) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} data-tone={TONES[i % TONES.length]} className="sb-v13-chip">
+              <i aria-hidden="true" />
+              <span className="min-w-0 truncate">{s.name}</span>
+            </button>
+          ))}
+          {!list.length && <span className="sb-v13-empty">Пока пусто</span>}
+        </div>
+      </div>
+
+      <button onClick={openAccount} className="sb-v13-sign">
+        <span className="sb-v13-sign-name">Гость</span>
+        <span className="sb-v13-sign-cta">Войти →</span>
+      </button>
+    </aside>
+  );
+}
+
+/* ------------------------- V14 · Нижний пульт ------------------------- */
+function SideNavConsole({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v14 flex w-full shrink-0 flex-col gap-2">
+      <div className="sb-v14-strip">
+        <span className="sb-v14-strip-label">Быстрый доступ</span>
+        <div className="sb-v14-chips">
+          {list.map((s) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v14-chip">
+              <Cover s={s} size={22} className="rounded-md" />
+              <span className="sb-v14-chip-name">{s.name}</span>
+            </button>
+          ))}
+          {!list.length && <span className="sb-v14-empty">Пусто — избранное появится здесь</span>}
+        </div>
+      </div>
+
+      <div className="sb-v14-bar">
+        <nav className="sb-v14-segments" aria-label="Разделы">
+          {NAV.map((n) => {
+            const on = tab === n.id;
+            return (
+              <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v14-seg", on && "sb-v14-seg--on")}>
+                <n.icon size={15} />
+                <span>{n.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <span className="sb-v14-sep" aria-hidden="true" />
+        <button onClick={onAdd} className="sb-v14-seg sb-v14-seg--add">
+          <Plus size={15} />
+          <span>Добавить поток</span>
+        </button>
+        <span className="sb-v14-net">{online ? "СЕТЬ OK" : "СЕТЬ --"} · {String(stations.length).padStart(2, "0")} ВОЛН</span>
+        <button onClick={openAccount} className="sb-v14-me" aria-label="Аккаунт">
+          <User size={16} />
+          <span>Аккаунт</span>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/* ------------------------- V15 · Корешки справа ------------------------- */
+function SideNavSpinesRight({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v15 flex w-[16rem] shrink-0 flex-col gap-2.5 py-1 xl:w-[17.5rem]">
+      <div className="sb-v15-head">
+        <span className="sb-v15-head-name">Pocket Radio</span>
+        <span className="sb-v15-head-sub">разделы</span>
+      </div>
+
+      <nav className="sb-v15-tabs" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v15-tab", on && "sb-v15-tab--on")} style={{ width: i % 2 ? "88%" : "100%" }}>
+              <n.icon size={16} />
+              <span className="sb-v15-name">{n.label}</span>
+              <span className="sb-v15-notch" aria-hidden="true" />
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v15-tab sb-v15-tab--add" style={{ width: "70%" }}>
+          <Plus size={16} />
+          <span className="sb-v15-name">Добавить</span>
+        </button>
+      </nav>
+
+      <div className="sb-v15-files mt-1">
+        <span className="sb-v15-files-label">картотека</span>
+        {list.slice(0, 6).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v15-file" style={{ marginRight: `${(i % 3) * 8}px` }}>
+            <span className="sb-v15-punch" aria-hidden="true" />
+            <Cover s={s} size={26} className="rounded-md" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v15-empty">Картотека пуста</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v15-sign mt-auto">
+        <span className="sb-v15-punch" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left">
+          <span className="block text-[13px] font-bold text-ink">Гость</span>
+          <span className="block text-[11px] text-muted">войти в аккаунт</span>
+        </span>
+        <ArrowRight size={15} className="shrink-0 text-accent" />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V16 · Корешки слева (потомок V15) --------------------- */
+function SideNavSpines({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v16 flex w-[16.5rem] shrink-0 flex-col gap-2.5 py-1 xl:w-[17.5rem]">
+      <div className="sb-v16-head">
+        <span className="sb-v16-head-name">Pocket Radio</span>
+        <span className="sb-v16-head-sub">разделы · {String(NAV.length).padStart(2, "0")}</span>
+      </div>
+
+      <nav className="sb-v16-tabs" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v16-tab", on && "sb-v16-tab--on")} style={{ width: i % 2 ? "88%" : "100%" }}>
+              <n.icon size={16} />
+              <span className="sb-v16-name">{n.label}</span>
+              <span className="sb-v16-no">{String(i + 1).padStart(2, "0")}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v16-tab sb-v16-tab--add" style={{ width: "72%" }}>
+          <Plus size={16} />
+          <span className="sb-v16-name">Добавить</span>
+        </button>
+      </nav>
+
+      <div className="sb-v16-files mt-1">
+        <span className="sb-v16-files-label">картотека</span>
+        {list.slice(0, 6).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v16-file" style={{ marginLeft: `${(i % 3) * 8}px` }}>
+            <span className="sb-v16-punch" aria-hidden="true" />
+            <Cover s={s} size={26} className="rounded-md" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v16-empty">Картотека пуста</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v16-sign mt-auto">
+        <span className="sb-v16-punch" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left">
+          <span className="block text-[13px] font-bold text-ink">Гость</span>
+          <span className="block text-[11px] text-muted">войти в аккаунт</span>
+        </span>
+        <ArrowRight size={15} className="shrink-0 text-accent" />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V17 · Цветные закладки (книжный индекс) --------------------- */
+function SideNavBookmarks({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v17 flex w-[15.5rem] shrink-0 flex-col gap-3 py-1 xl:w-64">
+      <div className="flex items-center gap-2.5 px-3 pt-1">
+        <Logo size={30} />
+        <div className="min-w-0 flex-1 font-display text-[16px] font-bold tracking-tight">Pocket Radio</div>
+      </div>
+
+      <nav className="sb-v17-tabs" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} data-tone={TONES[i % TONES.length]} className={cn("sb-v17-tab", on && "sb-v17-tab--on")}>
+              <span className="sb-v17-ribbon" aria-hidden="true" />
+              <n.icon size={16} />
+              <span className="sb-v17-name">{n.label}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} data-tone="a" className="sb-v17-tab sb-v17-tab--add">
+          <span className="sb-v17-ribbon" aria-hidden="true" />
+          <Plus size={16} />
+          <span className="sb-v17-name">Добавить поток</span>
+        </button>
+      </nav>
+
+      <div className="sb-v17-marks mt-1">
+        <span className="sb-v17-marks-label">закладки · станции</span>
+        {list.slice(0, 7).map((s, i) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} data-tone={TONES[i % TONES.length]} className="sb-v17-mark">
+            <span className="sb-v17-ribbon" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v17-empty">Пока нет закладок</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v17-user mt-auto">
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold text-ink">Гость</span>
+        <span className="sb-v17-user-cta">войти →</span>
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V18 · Папки-регистраторы --------------------- */
+function SideNavFolders({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v18 flex w-[16.5rem] shrink-0 flex-col gap-2 py-1 xl:w-72">
+      <div className="sb-v18-head">
+        <span className="sb-v18-head-name">Pocket Radio</span>
+        <span className="sb-v18-head-sub">архив разделов</span>
+      </div>
+
+      <nav className="sb-v18-drawer" aria-label="Разделы">
+        {NAV.map((n, i) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v18-folder", on && "sb-v18-folder--open")}>
+              <span className="sb-v18-tabstrip">
+                <n.icon size={14} />
+                <span className="min-w-0 flex-1 truncate text-left">{n.label}</span>
+              </span>
+              <span className="sb-v18-front">
+                <span className="sb-v18-front-line" aria-hidden="true" />
+                <span className="sb-v18-front-no">{String(i + 1).padStart(2, "0")}</span>
+                <span className="sb-v18-front-meta">{i === 0 ? `${stations.length} волн` : "раздел"}</span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <button onClick={onAdd} className="sb-v18-newfolder">
+        <Plus size={15} /> Новая папка · добавить поток
+      </button>
+
+      <div className="sb-v18-docs mt-1">
+        <span className="sb-v18-docs-label">вложения · станции</span>
+        {list.slice(0, 5).map((s) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v18-doc">
+            <Cover s={s} size={24} className="rounded-sm" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v18-empty">Вложений нет</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v18-label mt-auto">
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold text-ink">Гость</span>
+        <span className="sb-v18-label-cta">войти</span>
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V19 · Скоросшиватель (кольца) --------------------- */
+function SideNavRingBinder({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v19 flex w-[16.5rem] shrink-0 flex-col gap-1 py-1 pr-2 xl:w-72">
+      <div className="sb-v19-head">
+        <span className="sb-v19-head-name">Pocket Radio</span>
+        <span className="sb-v19-head-sub">скоросшиватель</span>
+      </div>
+
+      <nav className="sb-v19-rings" aria-label="Разделы">
+        {NAV.map((n) => {
+          const on = tab === n.id;
+          return (
+            <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v19-row", on && "sb-v19-row--on")}>
+              <span className="sb-v19-holes" aria-hidden="true"><i /><i /></span>
+              <n.icon size={16} />
+              <span className="sb-v19-name">{n.label}</span>
+            </button>
+          );
+        })}
+        <button onClick={onAdd} className="sb-v19-row sb-v19-row--add">
+          <span className="sb-v19-holes" aria-hidden="true"><i /><i /></span>
+          <Plus size={16} />
+          <span className="sb-v19-name">Добавить поток</span>
+        </button>
+      </nav>
+
+      <div className="sb-v19-rings mt-2">
+        <span className="sb-v19-section-label">вложенные листы · станции</span>
+        {list.slice(0, 6).map((s) => (
+          <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v19-row sb-v19-row--file">
+            <span className="sb-v19-holes" aria-hidden="true"><i /><i /></span>
+            <Cover s={s} size={24} className="rounded-md" />
+            <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+          </button>
+        ))}
+        {!list.length && <p className="sb-v19-empty">Листов нет</p>}
+      </div>
+
+      <button onClick={openAccount} className="sb-v19-row sb-v19-row--sign mt-auto">
+        <span className="sb-v19-holes" aria-hidden="true"><i /><i /></span>
+        <span className="min-w-0 flex-1 truncate text-left">
+          <span className="block text-[13px] font-bold text-ink">Гость</span>
+          <span className="block text-[11px] text-muted">войти в аккаунт</span>
+        </span>
+        <ArrowRight size={15} className="shrink-0 text-accent" />
+      </button>
+    </aside>
+  );
+}
+
+/* --------------------- V20 · Блокнот со спиралью --------------------- */
+function SideNavNotebook({ tab, onTab, stations, onAdd, openAccount, onPlay }: SideNavProps) {
+  const list = quickStations(stations);
+  const ids = list.map((s) => s.id);
+
+  return (
+    <aside className="sb sb-v20 relative flex w-[16.5rem] shrink-0 flex-col py-3 xl:w-72">
+      <div className="sb-v20-spiral" aria-hidden="true">
+        {Array.from({ length: 16 }).map((_, i) => (
+          <i key={i} />
+        ))}
+      </div>
+
+      <div className="sb-v20-page flex min-h-0 flex-1 flex-col pl-5 pr-3">
+        <div className="sb-v20-head">
+          <span className="sb-v20-head-name">Pocket Radio</span>
+          <span className="sb-v20-head-sub">записная книга</span>
+        </div>
+
+        <nav className="mt-2 flex flex-col gap-0.5" aria-label="Разделы">
+          {NAV.map((n) => {
+            const on = tab === n.id;
+            return (
+              <button key={n.id} onClick={() => onTab(n.id)} aria-current={on ? "page" : undefined} className={cn("sb-v20-row", on && "sb-v20-row--on")}>
+                <n.icon size={15} />
+                <span className="sb-v20-name">{n.label}</span>
+                {on && <span className="sb-v20-tag" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <button onClick={onAdd} className="sb-v20-row sb-v20-row--add mt-1.5">
+          <Plus size={15} />
+          <span className="sb-v20-name">Добавить поток</span>
+        </button>
+
+        <div className="sb-v20-tear mt-4">
+          <span className="sb-v20-tear-label">отрывные листы · станции</span>
+          {list.slice(0, 5).map((s) => (
+            <button key={s.id} onClick={() => onPlay?.(s, ids)} className="sb-v20-strip">
+              <Cover s={s} size={22} className="rounded-md" />
+              <span className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink">{s.name}</span>
+            </button>
+          ))}
+          {!list.length && <p className="sb-v20-empty">Листы пусты</p>}
+        </div>
+
+        <button onClick={openAccount} className="sb-v20-sign mt-auto">
+          <span className="min-w-0 flex-1 truncate text-left">
+            <span className="block text-[13px] font-bold text-ink">Гость</span>
+            <span className="block text-[11px] text-muted">войти в аккаунт</span>
+          </span>
+          <ArrowRight size={15} className="shrink-0 text-accent" />
+        </button>
+      </div>
+    </aside>
+  );
+}
+
 export function SideNav(props: SideNavProps) {
   switch (props.variant) {
+    case 16:
+      return <SideNavSpines {...props} />;
+    case 17:
+      return <SideNavBookmarks {...props} />;
+    case 18:
+      return <SideNavFolders {...props} />;
+    case 19:
+      return <SideNavRingBinder {...props} />;
+    case 20:
+      return <SideNavNotebook {...props} />;
+    case 11:
+      return <SideNavRibbon {...props} />;
+    case 12:
+      return <SideNavDock {...props} />;
+    case 13:
+      return <SideNavMosaic {...props} />;
+    case 14:
+      return <SideNavConsole {...props} />;
+    case 15:
+      return <SideNavSpinesRight {...props} />;
     case 6:
       return <SideNavShelf {...props} />;
     case 7:

@@ -88,13 +88,14 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
   const dp = useDesktopPrefs();
   const wide = useMedia("(min-width: 1280px)");
   const p = usePlayer();
-  const showPanel = dp.panel && wide && !!p.station;
+  const vsb = pickSidebarVariant();
+  const showPanel = dp.panel && wide && !!p.station && vsb !== 11 && vsb !== 14;
 
   const round = "h-9 w-9 rounded-full text-ink transition enabled:hover:bg-surface-2 disabled:opacity-30";
 
   return (
     <div id="app-shell" className="studio-shell flex h-dvh flex-col overflow-hidden text-ink" style={style}>
-      <div className="flex min-h-0 flex-1 gap-3 p-3 pb-0">
+      <div className="studio-deck flex min-h-0 flex-1 gap-3 p-3 pb-0">
         {/* Левая колонка: выбираемый вариант сайдбара */}
         <SideNav
           variant={pickSidebarVariant()}
@@ -105,6 +106,7 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
           onAdd={onAdd}
           openAccount={openAccount}
           library={<Library stations={stations} onPlay={onPlay} />}
+          onPlay={onPlay}
         />
 
         {/* Центр */}
