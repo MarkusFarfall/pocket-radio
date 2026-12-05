@@ -84,62 +84,6 @@
   }
 }
 
-@keyframes home-scan-idle {
-  0% {
-    top: 6px;
-    opacity: 0;
-  }
-  9% {
-    opacity: 0.11;
-  }
-  92% {
-    opacity: 0.11;
-  }
-  100% {
-    top: calc(100% - 3px);
-    opacity: 0;
-  }
-}
-
-/* The scan line travels the full deck height (animated `top`). */
-.home-hero-scan {
-  pointer-events: none;
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  top: 6px;
-  height: 1px;
-  background: var(--ink);
-  opacity: 0;
-  animation: home-scan-idle 9s linear 1.4s infinite;
-}
-
-.home-hero-scan--live {
-  background: var(--accent);
-  animation-duration: 5.5s;
-}
-
-@keyframes home-scan-live {
-  0% {
-    top: 6px;
-    opacity: 0;
-  }
-  9% {
-    opacity: 0.55;
-  }
-  92% {
-    opacity: 0.55;
-  }
-  100% {
-    top: calc(100% - 3px);
-    opacity: 0;
-  }
-}
-
-.home-hero-scan--live {
-  animation-name: home-scan-live;
-}
-
 @keyframes home-needle-set {
   from {
     left: 2%;
@@ -921,7 +865,6 @@
 /* ---------- Reduced Motion Respect ---------- */
 @media (prefers-reduced-motion: reduce) {
   .home-hero-deck,
-  .home-hero-scan,
   .home-hero-bracket,
   .home-hero-name,
   .home-tuner-needle,
@@ -938,7 +881,6 @@
   }
 }
 
-[data-motion="reduced"] .home-hero-scan,
 [data-motion="reduced"] .home-tuner-needle,
 [data-motion="reduced"] .home-cursor-blink {
   animation: none !important;

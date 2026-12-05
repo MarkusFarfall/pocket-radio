@@ -256,7 +256,6 @@ export function HomeHeroDeck({
           <span className="home-hero-bracket br-tr" aria-hidden="true" />
           <span className="home-hero-bracket br-bl" aria-hidden="true" />
           <span className="home-hero-bracket br-br" aria-hidden="true" />
-          <span className={cn("home-hero-scan", heroActive && "home-hero-scan--live")} aria-hidden="true" />
           <div className="home-hero-gridmark" aria-hidden="true" />
 
           {/* Единая архитектурная клавиша Избранного в правом верхнем углу приёмника */}
