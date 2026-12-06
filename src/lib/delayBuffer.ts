@@ -172,6 +172,14 @@ async function run(
     await opened;
     if (stopped) return { ok: false, reason: "unsupported" };
     sb = source.addSourceBuffer(mime);
+    // Пока буфер копится, элемент держим на паузе: живой поток не может отдать
+    // будущее аудио раньше времени, и если играть сразу — буфер съедается так же
+    // быстро, как рождается, и задержка никогда не набирается.
+    try {
+      el.pause();
+    } catch {
+      /* ignore */
+    }
 
     void (async () => {
       if (pending) {
@@ -213,6 +221,14 @@ async function run(
       const end = el.buffered.end(el.buffered.length - 1);
       const ahead = end - el.currentTime;
       if (!started) {
+        // случайный play() мимо наших флагов — гасим, пока не набрана задержка
+        if (!el.paused) {
+          try {
+            el.pause();
+          } catch {
+            /* ignore */
+          }
+        }
         events.onProgress?.({ ahead, target, priming: true });
         if (ahead >= target) {
           try {

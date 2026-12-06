@@ -155,6 +155,8 @@ class Engine {
   private equalizerFallbackToken: number | null = null;
   private delayHandle: import("./delayBuffer").DelayHandle | null = null;
   private delayFailToasted = false;
+  /** Движок задержки копит буфер: до набора задержки play() элемента подавляется. */
+  private delayPriming = false;
 
   constructor() {
     const vol = Number(localStorage.getItem("radio.volume") ?? "0.8");
@@ -564,7 +566,7 @@ class Engine {
       await this.attach(station, my);
       if (my !== this.token) return;
       this.switching = false;
-      await this.audio.play();
+      await this.playAudio();
     } catch (e) {
       this.switching = false;
       if (my !== this.token) return;
@@ -616,7 +618,7 @@ class Engine {
       await this.attach(station, my, resumePosition);
       if (my !== this.token) return false;
       this.switching = false;
-      if (resume) await this.audio.play();
+      if (resume) await this.playAudio();
       return true;
     } catch (error) {
       this.switching = false;
@@ -655,7 +657,7 @@ class Engine {
       await this.attach(station, my, position);
       if (my !== this.token) return;
       this.switching = false;
-      if (resume) await this.audio.play();
+      if (resume) await this.playAudio();
       this.updateMediaSession();
     } catch (error) {
       this.switching = false;
@@ -711,7 +713,7 @@ class Engine {
     } else {
       try {
         if (this.audio === this.eqAudio) await this.eqContext?.resume();
-        await this.audio.play();
+        await this.playAudio();
       } catch {
         /* ignore */
       }
@@ -883,7 +885,18 @@ class Engine {
   private stopDelayEngine() {
     this.delayHandle?.stop();
     this.delayHandle = null;
+    this.delayPriming = false;
     if (this.state.delay) this.set({ delay: null });
+  }
+
+  /**
+   * Запуск воспроизведения активного элемента. Пока движок задержки копит буфер
+   * (delayPriming), внешние вызовы play() подавляются: элемент запустит сам движок
+   * после набора целевой задержки — иначе поток играл бы «вживую» и буфер не рос.
+   */
+  private async playAudio(): Promise<void> {
+    if (this.delayPriming) return;
+    await this.audio.play();
   }
 
   /** Разовое объяснение, почему задержка не работает на этом потоке/с EQ. */
@@ -906,16 +919,11 @@ class Engine {
     }
     if (st.kind !== "http" && st.kind !== "shoutcast") return false;
     const { startDelayed } = await import("./delayBuffer");
-    // Пока буфер набирается, звук заглушён: без этого элемент успевает сыграть
-    // первые секунды живого потока до того, как playhead отстанет на target.
-    a.muted = true;
     const result = await startDelayed(a, [url], sec, {
       onProgress: (p) => {
-        if (my === this.token) this.set({ delay: p });
-      },
-      onStarted: () => {
-        // возвращаем глушение к пользовательскому состоянию (кнопка «мью»)
-        if (my === this.token) this.applyAudioSettings(a);
+        if (my !== this.token) return;
+        this.delayPriming = p.priming;
+        this.set({ delay: p });
       },
     });
     if (my !== this.token) {
@@ -923,10 +931,11 @@ class Engine {
       return false;
     }
     if (result.ok) {
+      // движок копит буфер: пока delayPriming, вызовы audio.play() снаружи подавляются
+      this.delayPriming = true;
       this.delayHandle = result.handle;
       return true;
     }
-    this.applyAudioSettings(a);
     // Прямой fetch не читается (нет CORS) — пробуем наш same-origin прокси.
     if (result.reason === "cors" && allowProxy && (await this.ensureProxyEndpoint())) {
       return this.maybeAttachDelayed(a, st, this.proxyUrlFor(url), my, false);
@@ -1333,7 +1342,7 @@ class Engine {
         this.set({ status: "paused" });
         return;
       }
-      await this.audio.play();
+      await this.playAudio();
       if (this.audio.error) throw new Error("Не удалось запустить аудиофайл");
       if (my === this.token) this.recordPlay(station);
     } catch (error) {
@@ -1376,7 +1385,7 @@ class Engine {
           this.teardownSource();
           await this.attach(st, my);
           if (my !== this.token) return;
-          await this.audio.play();
+          await this.playAudio();
         } catch {
           /* следующий error-ивент/catch повторит попытку или исчерпает лестницу */
         }
@@ -1409,7 +1418,7 @@ class Engine {
           try {
             this.teardownSource();
             await this.attach(st, my, position);
-            await this.audio.play();
+            await this.playAudio();
           } catch {
             /* следующий error-ивент повторит попытку или откатит на натив */
           }
