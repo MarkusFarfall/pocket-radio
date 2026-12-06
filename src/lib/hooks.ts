@@ -98,33 +98,47 @@ interface BIPEvent extends Event {
   userChoice: Promise<{ outcome: string }>;
 }
 
+/* Событие установки ловим ОДИН раз на уровне модуля (до монтирования React):
+   независимые слушатели в каждом компоненте теряли beforeinstallprompt,
+   пришедший до их монтирования, и кнопка в настройках не появлялась. */
+let bipEvt: BIPEvent | null = null;
+let bipInstalled = false;
+const bipListeners = new Set<() => void>();
+
+if (typeof window !== "undefined") {
+  bipInstalled = matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    bipEvt = e as BIPEvent;
+    bipListeners.forEach((l) => l());
+  });
+  window.addEventListener("appinstalled", () => {
+    bipInstalled = true;
+    bipEvt = null;
+    bipListeners.forEach((l) => l());
+  });
+}
+
 export function useInstall() {
-  const [evt, setEvt] = useState<BIPEvent | null>(null);
-  const [installed, setInstalled] = useState(
-    () => matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true
-  );
+  const [evt, setEvt] = useState<BIPEvent | null>(bipEvt);
+  const [installed, setInstalled] = useState(bipInstalled);
   useEffect(() => {
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setEvt(e as BIPEvent);
+    const sync = () => {
+      setEvt(bipEvt);
+      setInstalled(bipInstalled);
     };
-    const onInstalled = () => {
-      setInstalled(true);
-      setEvt(null);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", onInstalled);
+    bipListeners.add(sync);
     return () => {
-      window.removeEventListener("beforeinstallprompt", onPrompt);
-      window.removeEventListener("appinstalled", onInstalled);
+      bipListeners.delete(sync);
     };
   }, []);
   const install = useCallback(async () => {
-    if (!evt) return;
-    await evt.prompt();
-    await evt.userChoice;
-    setEvt(null);
-  }, [evt]);
+    if (!bipEvt) return;
+    await bipEvt.prompt();
+    await bipEvt.userChoice;
+    bipEvt = null;
+    bipListeners.forEach((l) => l());
+  }, []);
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return { canInstall: !!evt, installed, install, ios };
 }

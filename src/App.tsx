@@ -19,6 +19,7 @@ import { useAuth } from "./lib/auth/AuthContext";
 import { startSync, syncAvailable } from "./lib/sync";
 import { cn } from "./utils/cn";
 import { Modal, Toasts } from "./components/ui";
+import { InstallBanner } from "./components/InstallBanner";
 import { DockPlayer, FullPlayer, MiniPlayer } from "./components/PlayerUI";
 import { StationForm } from "./components/StationForm";
 import { StationMenu } from "./components/StationMenu";
@@ -331,6 +332,7 @@ export default function App() {
           </button>
         </div>
       </Modal>
+      <InstallBanner />
       <Toasts />
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm">
