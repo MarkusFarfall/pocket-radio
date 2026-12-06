@@ -6,7 +6,6 @@
    ========================================================================== */
 
 .home-glass {
-  --g-blur: blur(60px) saturate(170%);
   --g-radius: 1rem;
   --g-ctl: 0.75rem;
 
@@ -16,8 +15,8 @@
     radial-gradient(46rem 28rem at 4% 34%, color-mix(in srgb, var(--ink) 5%, transparent), transparent 58%),
     radial-gradient(50rem 34rem at 55% 112%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
     color-mix(in srgb, var(--accent) 5%, var(--bg));
-  --g-surface: color-mix(in srgb, var(--accent) 3%, rgb(255 255 255 / 0.62));
-  --g-surface-soft: rgb(255 255 255 / 0.45);
+  --g-surface: color-mix(in srgb, var(--accent) 3%, rgb(255 255 255 / 0.72));
+  --g-surface-soft: rgb(255 255 255 / 0.52);
   --g-border: rgb(28 25 20 / 0.14);
   --g-border-strong: rgb(28 25 20 / 0.32);
   --g-text: var(--ink);
@@ -37,8 +36,8 @@
     radial-gradient(46rem 28rem at 4% 34%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 58%),
     radial-gradient(50rem 34rem at 55% 112%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
     color-mix(in srgb, var(--accent) 6%, var(--bg));
-  --g-surface: color-mix(in srgb, var(--accent) 4%, rgb(255 255 255 / 0.07));
-  --g-surface-soft: rgb(255 255 255 / 0.045);
+  --g-surface: color-mix(in srgb, var(--accent) 4%, rgb(255 255 255 / 0.10));
+  --g-surface-soft: rgb(255 255 255 / 0.075);
   --g-border: rgb(255 255 255 / 0.13);
   --g-border-strong: rgb(255 255 255 / 0.30);
   --g-text: #f0ede6;
@@ -75,7 +74,6 @@
   border-radius: var(--g-radius);
   border: 1px solid var(--g-border);
   background: var(--g-surface);
-  backdrop-filter: var(--g-blur);
   box-shadow:
     var(--g-shadow),
     inset 0 1px 0 var(--g-inset-top),
@@ -86,7 +84,6 @@
   border-radius: var(--g-ctl);
   border: 1px solid var(--g-border);
   background: var(--g-surface-soft);
-  backdrop-filter: var(--g-blur);
 }
 
 .home-glass .home-pick-tile:hover {
@@ -111,7 +108,6 @@
   background: var(--g-surface-soft);
   border: 1px solid var(--g-border);
   color: var(--g-text);
-  backdrop-filter: var(--g-blur);
 }
 
 .home-glass .home-ctrl-key:hover {
