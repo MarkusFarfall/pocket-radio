@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { MonitorDown, Share, Smartphone } from "lucide-react";
 import { btnGhost, btnPrimary } from "./ui";
-import { useInstall } from "../lib/hooks";
+import { useInstall, installManualHint } from "../lib/hooks";
 import { cn } from "../utils/cn";
 
 const DISMISS_KEY = "pr.installDismissed";
@@ -76,12 +76,7 @@ export function InstallBanner() {
     );
   }
 
-  const ua = navigator.userAgent;
-  const manualHint = /firefox/i.test(ua)
-    ? "В Firefox: меню → «Установить приложение» (или значок в адресной строке)."
-    : /safari/i.test(ua) && !/chrome|chromium|edg\//i.test(ua)
-      ? "В Safari: меню «Файл» → «Добавить в Dock»."
-      : "В меню браузера (⋮) → «Установить приложение».";
+  const manualHint = installManualHint();
 
   if (!inst.canInstall) {
     return (

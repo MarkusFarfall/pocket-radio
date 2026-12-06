@@ -143,6 +143,15 @@ export function useInstall() {
   return { canInstall: !!evt, installed, install, ios };
 }
 
+/** Подсказка, как установить приложение вручную, когда браузер не показывает своё окно установки. */
+export function installManualHint(): string {
+  const ua = navigator.userAgent;
+  if (/iphone|ipad|ipod/i.test(ua)) return "В Safari: «Поделиться» → «На экран Домой».";
+  if (/firefox/i.test(ua)) return "В Firefox: меню → «Установить приложение» (или значок в адресной строке).";
+  if (/safari/i.test(ua) && !/chrome|chromium|edg\//i.test(ua)) return "В Safari: меню «Файл» → «Добавить в Dock».";
+  return "В меню браузера (⋮) → «Установить приложение».";
+}
+
 /** Секунды → «тик» раз в секунду, пока active. */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());

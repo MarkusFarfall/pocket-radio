@@ -1,8 +1,8 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
-import { ChevronRight, FileUp, Keyboard, MoreHorizontal, Plus, Wifi, WifiOff } from "lucide-react";
+import { ChevronRight, FileUp, Keyboard, MonitorDown, MoreHorizontal, Plus, Wifi, WifiOff } from "lucide-react";
 import type { Draft, Station } from "./lib/types";
-import { useOfflineItems, useOnline, useStations } from "./lib/hooks";
+import { installManualHint, useInstall, useOfflineItems, useOnline, useStations } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
 import { hueOf, parseShare } from "./lib/templates";
@@ -46,6 +46,7 @@ import type { Tab, ViewProps } from "./views/shared";
 
 export default function App() {
   const auth = useAuth();
+  const inst = useInstall();
   const ui = useUiPrefs();
   const design = useAppDesign();
   const [pageHost] = useState(() => { const el = document.createElement("div"); el.className = "global-page-host"; return el; });
@@ -316,6 +317,25 @@ export default function App() {
               <ChevronRight size={18} className="text-muted" />
             </button>
           ))}
+          {!inst.installed && (
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                if (inst.canInstall) void inst.install();
+                else toast(installManualHint(), "info");
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-surface-2"
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-2">
+                <MonitorDown size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">Установить приложение</span>
+                <span className="block truncate text-xs text-muted">{inst.canInstall ? "Откроется как отдельное приложение" : installManualHint()}</span>
+              </span>
+              <ChevronRight size={18} className="text-muted" />
+            </button>
+          )}
           <button
             onClick={() => {
               setMoreOpen(false);
@@ -323,8 +343,7 @@ export default function App() {
             }}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-surface-2"
           >
-            <Avatar user={auth.user} size={40} />
-            <span className="min-w-0 flex-1">
+            <Avatar user={auth.user} size={40} />            <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{auth.user?.displayName ?? "Войти в аккаунт"}</span>
               <span className="block truncate text-xs text-muted">{auth.user?.login ?? "Профиль и синхронизация"}</span>
             </span>

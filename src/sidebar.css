@@ -189,6 +189,48 @@
   font-weight: 600;
 }
 
+/* ---------- Установка ---------- */
+.sb-v24-install {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.45rem 0.6rem 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.75rem;
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sb-v24-install:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+
+.sb-v24-install svg {
+  flex-shrink: 0;
+}
+
+.sb-v24-install-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sb-v24--mini .sb-v24-install {
+  justify-content: center;
+  gap: 0;
+  margin: 0.25rem 0.45rem 0;
+  padding: 0.45rem 0;
+}
+
+.sb-v24--mini .sb-v24-install-name {
+  display: none;
+}
+
 /* ---------- Аккаунт ---------- */
 .sb-v24-sign {
   display: flex;
@@ -284,6 +326,7 @@
   .sb-v24,
   .sb-v24-row,
   .sb-v24-station,
+  .sb-v24-install,
   .sb-v24-sign,
   .sb-v24-head-name,
   .sb-v24-lamp,

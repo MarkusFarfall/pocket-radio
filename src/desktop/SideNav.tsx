@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, MonitorDown, Plus, UserRound } from "lucide-react";
 import type { Station } from "../lib/types";
 import type { Tab } from "../views/shared";
 import { NAV } from "../lib/nav";
 import { Logo } from "../components/Logo";
 import { Cover } from "../components/ui";
 import { useAuth } from "../lib/auth/AuthContext";
+import { installManualHint, useInstall } from "../lib/hooks";
+import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
 
 interface SideNavProps {
@@ -26,12 +28,19 @@ interface SideNavProps {
  */
 export function SideNav({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
   const auth = useAuth();
+  const inst = useInstall();
   const [mini, setMini] = useState(() => localStorage.getItem("pr.sbCollapsed") === "1");
   const fold = () =>
     setMini((v) => {
       localStorage.setItem("pr.sbCollapsed", v ? "0" : "1");
       return !v;
     });
+
+  /** Установить приложение: системное окно браузера или подсказка, где включается вручную. */
+  const askInstall = () => {
+    if (inst.canInstall) void inst.install();
+    else toast(installManualHint(), "info");
+  };
 
   const favs = stations.filter((s) => s.favorite);
   const list = (favs.length ? favs : stations).slice(0, 10);
@@ -80,6 +89,18 @@ export function SideNav({ tab, onTab, stations, online, onAdd, openAccount, onPl
           ))}
         </div>
       </div>
+
+      {!inst.installed && (
+        <button
+          onClick={askInstall}
+          className="sb-v24-install"
+          title={mini ? "Установить приложение" : undefined}
+          aria-label="Установить приложение"
+        >
+          <MonitorDown size={16} />
+          <span className="sb-v24-install-name">Установить приложение</span>
+        </button>
+      )}
 
       <button
         onClick={openAccount}
