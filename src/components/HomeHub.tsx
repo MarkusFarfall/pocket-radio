@@ -21,6 +21,14 @@ import {
 import type { Playlist, PlaylistItem, Session, Station } from "../lib/types";
 import type { ViewProps } from "../views/shared";
 import { Cover, btnGhost, btnPrimary } from "./ui";
+
+/** «30 с» / «2 мин» — компактный формат для индикатора задержки. */
+function fmtDelay(sec: number): string {
+  if (sec < 60) return `${Math.round(sec)} с`;
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return s ? `${m}:${String(s).padStart(2, "0")} мин` : `${m} мин`;
+}
 import { KindBadge } from "./kind";
 import { EqualizerPanel } from "./EqualizerPanel";
 import { PlaylistArtwork } from "./PlaylistArtwork";
@@ -317,6 +325,16 @@ export function HomeHeroDeck({
                   <span className="rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-ink/80">
                     {hero.bitrate ? `${hero.bitrate} kbps` : "поток"}
                   </span>
+                  {p.delay && hero.id === p.station?.id && (
+                    <span
+                      className="rounded-md bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-accent"
+                      title={p.delay.priming ? "Накапливаем буфер задержки" : "Поток играет с отставанием от эфира"}
+                    >
+                      {p.delay.priming
+                        ? `буфер ${fmtDelay(p.delay.ahead)}/${fmtDelay(p.delay.target)}`
+                        : `−${fmtDelay(p.delay.target)}`}
+                    </span>
+                  )}
                   {cachedIds.has(hero.id) && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-ok/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-ok">
                       <Download size={11} /> офлайн

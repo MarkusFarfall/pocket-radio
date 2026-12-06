@@ -15,6 +15,20 @@ const START_TABS = [
   ["stats", "Статистика"],
 ] as const;
 
+const DELAY_OPTIONS = [
+  ["0", "Выкл"],
+  ["30", "30 с"],
+  ["60", "1 мин"],
+  ["120", "2 мин"],
+  ["300", "5 мин"],
+] as const;
+
+function delayDesc(sec: number): string {
+  if (!sec) return "Отложенное прослушивание: поток играет с отставанием, и короткие сбои сети не слышны. Выберите величину, чтобы включить.";
+  const m = sec >= 60 ? `${sec / 60} мин` : `${sec} с`;
+  return `Поток играет на ${m} позади эфира. Перед стартом буфер набирается ${m} тишины; сбои сети короче задержки проходят незаметно. Не совмещается с эквалайзером.`;
+}
+
 export function Playback() {
   const p = usePlayer();
   const a = useAppPrefs();
@@ -24,6 +38,14 @@ export function Playback() {
       <Group title="Воспроизведение">
         <Row title="Экономия трафика" desc="HLS — самое низкое качество, меньший буфер, без опроса метаданных трека.">
           <Toggle checked={p.dataSaver} onChange={(v) => player.setDataSaver(v)} label="Экономия трафика" />
+        </Row>
+        <Row title="Задержка эфира" desc={delayDesc(p.delaySec)} stack>
+          <Seg
+            label="Задержка эфира"
+            value={String(p.delaySec)}
+            options={DELAY_OPTIONS}
+            onChange={(v) => player.setDelay(Number(v))}
+          />
         </Row>
         {wakeSupported && (
           <Row title="Не гасить экран" desc="Пока играет эфир, экран не засыпает: удобно для настольной станции и автомобиля.">

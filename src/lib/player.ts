@@ -74,6 +74,10 @@ export interface PlayerState {
   history: TrackEntry[];
   /** режим «нет интернета»: играет эмбиент или офлайн-станция вместо эфира */
   fallback: FallbackInfo | null;
+  /** Целевая задержка эфира в секундах (0 — выключена). */
+  delaySec: number;
+  /** Прогресс буфера задержки; null — задержка не активна для текущего потока. */
+  delay: { ahead: number; target: number; priming: boolean } | null;
   /** Сохранённый плейлист, из которого запущен трек; используется для прямого перехода по id. */
   sourcePlaylistId: string | null;
   /** Контекст открытого списка/альбома до его сохранения; живёт только в текущей сессии. */
@@ -149,6 +153,8 @@ class Engine {
   private hiddenWhilePlaying = false;
   private handledEndedToken: number | null = null;
   private equalizerFallbackToken: number | null = null;
+  private delayHandle: import("./delayBuffer").DelayHandle | null = null;
+  private delayFailToasted = false;
 
   constructor() {
     const vol = Number(localStorage.getItem("radio.volume") ?? "0.8");
@@ -163,6 +169,8 @@ class Engine {
       sleepAt: null,
       queue: [],
       dataSaver: localStorage.getItem("radio.dataSaver") === "1",
+      delaySec: Number(localStorage.getItem("radio.delay") ?? 0) || 0,
+      delay: null,
       fromCache: false,
       rate: Number(localStorage.getItem("radio.rate")) || 1,
       equalizer: loadEqualizerSettings(),
@@ -860,6 +868,73 @@ class Engine {
     }
   }
 
+  /** Задержка эфира (0 — выключена). Вступает в силу для текущего потока сразу: перезапускаем его. */
+  setDelay(sec: number) {
+    const v = Math.max(0, Math.min(600, Math.round(sec)));
+    localStorage.setItem("radio.delay", String(v));
+    markSyncKey(prefDocKey("app"));
+    this.set({ delaySec: v });
+    const s = this.state;
+    if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
+      void this.play(s.station, s.queue, { sourcePlaylistId: s.sourcePlaylistId, sourceContext: s.sourceContext });
+    }
+  }
+
+  private stopDelayEngine() {
+    this.delayHandle?.stop();
+    this.delayHandle = null;
+    if (this.state.delay) this.set({ delay: null });
+  }
+
+  /** Разовое объяснение, почему задержка не работает на этом потоке/с EQ. */
+  private delayUnavailableOnce(msg: string) {
+    if (this.delayFailToasted) return;
+    this.delayFailToasted = true;
+    toast(msg, "info");
+  }
+
+  /**
+   * Попытка вести поток через буфер задержки. Возвращает true, если движок стартовал
+   * и src уже назначен им; false — обычный путь a.src = url.
+   */
+  private async maybeAttachDelayed(a: HTMLAudioElement, st: Station, url: string, my: number, allowProxy = true): Promise<boolean> {
+    const sec = this.state.delaySec;
+    if (!sec || this.state.dataSaver) return false;
+    if (a !== this.nativeAudio) {
+      this.delayUnavailableOnce("Задержка эфира не совмещается с эквалайзером — играет без задержки");
+      return false;
+    }
+    if (st.kind !== "http" && st.kind !== "shoutcast") return false;
+    const { startDelayed } = await import("./delayBuffer");
+    // Пока буфер набирается, звук заглушён: без этого элемент успевает сыграть
+    // первые секунды живого потока до того, как playhead отстанет на target.
+    a.muted = true;
+    const result = await startDelayed(a, [url], sec, {
+      onProgress: (p) => {
+        if (my === this.token) this.set({ delay: p });
+      },
+      onStarted: () => {
+        // возвращаем глушение к пользовательскому состоянию (кнопка «мью»)
+        if (my === this.token) this.applyAudioSettings(a);
+      },
+    });
+    if (my !== this.token) {
+      if (result.ok) result.handle.stop();
+      return false;
+    }
+    if (result.ok) {
+      this.delayHandle = result.handle;
+      return true;
+    }
+    this.applyAudioSettings(a);
+    // Прямой fetch не читается (нет CORS) — пробуем наш same-origin прокси.
+    if (result.reason === "cors" && allowProxy && (await this.ensureProxyEndpoint())) {
+      return this.maybeAttachDelayed(a, st, this.proxyUrlFor(url), my, false);
+    }
+    if (result.reason !== "unsupported") this.delayUnavailableOnce("Задержка эфира недоступна для этого потока — играет в обычном режиме");
+    return false;
+  }
+
   updateEqualizer(settings: EqualizerSettings) {
     const previous = this.state.equalizer;
     const next = normalizeEqualizerSettings(settings);
@@ -988,6 +1063,7 @@ class Engine {
     this.loadAbort = null;
     this.seekAbort?.abort();
     this.seekAbort = null;
+    this.stopDelayEngine();
     if (this.metaTimer) clearInterval(this.metaTimer);
     this.metaTimer = null;
     if (this.hls) {
@@ -1118,6 +1194,8 @@ class Engine {
       });
       hls.loadSource(url);
       hls.attachMedia(a);
+    } else if (await this.maybeAttachDelayed(a, st, url, my)) {
+      // поток идёт через буфер задержки: src назначил движок (MediaSource)
     } else {
       a.src = url;
       a.load();
