@@ -5,6 +5,7 @@ import type { Tab } from "../views/shared";
 import { NAV } from "../lib/nav";
 import { Logo } from "../components/Logo";
 import { Cover } from "../components/ui";
+import { useAuth } from "../lib/auth/AuthContext";
 import { cn } from "../utils/cn";
 
 interface SideNavProps {
@@ -20,10 +21,11 @@ interface SideNavProps {
 /**
  * Сайдбар «Студии»: разделы с иконками, библиотека — компактные строки
  * «мини-обложка + название» (не иконочная сетка и не голый текст).
- * Активный раздел — мягкая акцентная подливка (в тёмной — чернильная заливка).
+ * Активный раздел — мягкая акцентная подливка в обеих темах.
  * Сворачивается в иконочный рельс с плавным растворением контента. Состояние — localStorage.
  */
 export function SideNav({ tab, onTab, stations, online, onAdd, openAccount, onPlay }: SideNavProps) {
+  const auth = useAuth();
   const [mini, setMini] = useState(() => localStorage.getItem("pr.sbCollapsed") === "1");
   const fold = () =>
     setMini((v) => {
@@ -79,10 +81,15 @@ export function SideNav({ tab, onTab, stations, online, onAdd, openAccount, onPl
         </div>
       </div>
 
-      <button onClick={openAccount} className="sb-v24-sign" aria-label="Аккаунт: Гость" title={mini ? "Аккаунт: Гость" : undefined}>
+      <button
+        onClick={openAccount}
+        className="sb-v24-sign"
+        aria-label={auth.user ? `Аккаунт: ${auth.user.displayName}` : "Аккаунт: Гость"}
+        title={mini ? (auth.user ? `Аккаунт: ${auth.user.displayName}` : "Аккаунт: Гость") : undefined}
+      >
         {mini && <UserRound size={16} />}
-        {!mini && <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold">Гость</span>}
-        {!mini && <span className="sb-v24-sign-cta">ВОЙТИ</span>}
+        {!mini && <span className="min-w-0 flex-1 truncate text-left text-[13px] font-bold">{auth.user ? auth.user.displayName : "Гость"}</span>}
+        {!mini && <span className="sb-v24-sign-cta">{auth.user ? "АККАУНТ" : "ВОЙТИ"}</span>}
       </button>
     </aside>
   );

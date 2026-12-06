@@ -4,6 +4,7 @@ import { db, getSetting, setSetting } from "./db";
 import { itemStationId, itemToStation, loadProgress } from "./playlistModel";
 import type { FallbackInfo, Playlist, Session, Station } from "./types";
 import { ambient } from "./ambient";
+import { toast } from "./toast";
 import { fixText } from "./text";
 import { cachedBlobUrl } from "./offline";
 import { markSyncKey } from "./syncBus";
@@ -239,6 +240,36 @@ class Engine {
     }
   }
 
+  /** Источники, для которых CORS-проба/элемент EQ уже провалились: тост показываем один раз. */
+  private eqUnavailableNotified = new Set<string>();
+
+  /**
+   * Быстрая CORS-проба источника ПЕРЕД переключением звука на EQ-элемент:
+   * не обрывает текущее воспроизведение и сразу даёт честный статус.
+   * Живой поток никогда не «закончится» — заголовки получены, тело обрываем.
+   */
+  private async probeEqualizerCors(url: string): Promise<boolean> {
+    if (!/^https?:/i.test(url)) return true; // blob:/data:/relative — CORS не участвует
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: controller.signal, headers: { "Icy-MetaData": "0" } });
+      return response.ok && (response.type === "cors" || response.type === "basic");
+    } catch {
+      return false;
+    } finally {
+      window.clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
+  private notifyEqualizerUnavailable(url: string, status: EqualizerAvailability) {
+    if (status === "unavailable" && !this.eqUnavailableNotified.has(url)) {
+      this.eqUnavailableNotified.add(url);
+      toast("Эквалайзер недоступен для этого потока: сервер не разрешает обработку звука (CORS). Воспроизведение продолжается без изменений.", "info");
+    }
+  }
+
   private applyEqualizerGraph() {
     if (this.eqGraph && this.eqContext) {
       applyEqualizerGraph(this.eqGraph, this.eqContext, this.state.equalizer, this.state.equalizerBypass, this.currentOutputLevel());
@@ -468,7 +499,14 @@ class Engine {
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
     // Создаём и будим контекст только по запросу пользователя. Нативный элемент не подключаем к Web Audio.
-    const eqReady = useEq && this.ensureEqualizerGraph();
+    let eqReady = useEq && this.ensureEqualizerGraph();
+    if (eqReady) {
+      const corsOk = await this.probeEqualizerCors(station.url);
+      if (!corsOk) {
+        eqReady = false;
+        this.notifyEqualizerUnavailable(station.url, "unavailable");
+      }
+    }
     // обычный запуск станции выключает режим «нет интернета» (эмбиент останавливается)
     if (this.state.fallback && !opts?.fallback) this.fallbackStop?.(false);
     const my = ++this.token;
@@ -492,7 +530,7 @@ class Engine {
       fallback: opts?.fallback ?? null,
       sourcePlaylistId,
       sourceContext,
-      equalizerAvailability: useEq ? (eqReady ? "checking" : "unsupported") : "idle",
+      equalizerAvailability: useEq ? (eqReady ? "checking" : "unavailable") : "idle",
       equalizerBypass: false,
       equalizerComparison: emptyEqualizerComparison(),
     });
@@ -549,6 +587,7 @@ class Engine {
     this.useAudioElement(this.nativeAudio);
     this.retries = 0;
     this.bufferSince = null;
+    this.notifyEqualizerUnavailable(station.url, "unavailable");
     this.set({ equalizerAvailability: "unavailable", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison(), status: resume ? "loading" : "paused", error: null });
     this.setTime({ position: !this.state.isLive && Number.isFinite(resumePosition) ? resumePosition! : 0, duration: 0 });
     try {
@@ -576,6 +615,12 @@ class Engine {
     if (!station || this.state.fallback || this.audio !== this.nativeAudio || !this.state.equalizer.enabled) return;
     if (!this.ensureEqualizerGraph()) {
       this.set({ equalizerAvailability: "unsupported" });
+      return;
+    }
+    const corsOk = await this.probeEqualizerCors(station.url);
+    if (!corsOk) {
+      this.notifyEqualizerUnavailable(station.url, "unavailable");
+      this.set({ equalizerAvailability: "unavailable" });
       return;
     }
     const my = ++this.token;
