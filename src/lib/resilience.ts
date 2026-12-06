@@ -153,6 +153,21 @@ class Resilience {
     player.setFallbackStop((resume) => void this.leave(resume));
     player.subscribe(this.onPlayer);
     connectivity.subscribe(this.onNet);
+    // Телефон в кармане: пока страница скрыта, браузер тормозит таймеры и события сети
+    // могут обрабатываться с большой задержкой. Когда пользователь возвращает приложение
+    // на экран — сами проверяем связь и сразу действуем по настройке возврата.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      const s = player.getState();
+      const fb = s.fallback;
+      if (!fb || fb.manual) return;
+      if (this.recoverTimer) clearTimeout(this.recoverTimer);
+      void connectivity.probe().then((ok) => {
+        const cur = player.getState().fallback;
+        // «Продолжить офлайн» в этом обрыве уже выбрано — не напоминаем при каждом открытии.
+        if (ok && cur && !cur.manual && cur.since !== this.declinedSince) this.recovered();
+      });
+    });
     // медленная сеть (Chrome/Android): предлагаем экономию трафика
     const conn = (navigator as unknown as { connection?: EventTarget & { saveData?: boolean; effectiveType?: string } }).connection;
     conn?.addEventListener?.("change", () => {
