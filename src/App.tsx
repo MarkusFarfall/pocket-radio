@@ -366,10 +366,8 @@ export default function App() {
           onPlay={onPlay}
           onAdd={openAdd}
           openHelp={() => setHelpOpen(true)}
-          openAccount={() => setAccountOpen(true)}
+          openAccount={() => (auth.user ? setAccountOpen(true) : auth.openAuth())}
           openPlayer={() => setPlayerOpen(true)}
-          onEdit={openEdit}
-          onQr={setQrStation}
           mainRef={mainRef}
           onScroll={rememberMainScroll}
           style={glow}

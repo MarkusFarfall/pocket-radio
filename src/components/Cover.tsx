@@ -36,6 +36,7 @@ export const Cover = memo(function Cover({
     return () => { window.removeEventListener("online", retry); document.removeEventListener("visibilitychange", retry); };
   }, [image]);
   const Icon = glyphIcon(s);
+  const explicitGlyph = !!(s.icon && s.icon.startsWith("g:"));
   const resolvedFit = fit === "auto" ? (mediaArtwork ? "cover" : "contain") : fit;
   const showLogo = !!logo && !logoBad;
   const fill = size === "fill";
@@ -66,7 +67,7 @@ export const Cover = memo(function Cover({
         style={{ background: `linear-gradient(140deg, hsl(${hue} 55% 46%), hsl(${(hue + 45) % 360} 62% 30%))` }}
       />
       <div className="absolute inset-0 flex items-center justify-center">
-        {initials && !mediaArtwork ? (
+        {initials && !mediaArtwork && !explicitGlyph ? (
           <span
             className="font-semibold tracking-tight text-white/90 drop-shadow-sm"
             style={{ fontSize: px ? Math.round(px * 0.38) : "38cqw" }}

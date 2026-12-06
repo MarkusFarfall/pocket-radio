@@ -178,6 +178,7 @@ test("a stream without CORS keeps playing natively when EQ processing is unavail
     await page.getByRole("button", { name: "Добавить станцию" }).click();
     const stationDialog = page.getByRole("dialog");
     await stationDialog.getByLabel("Адрес потока *").fill(streamUrl);
+    await stationDialog.getByRole("button", { name: "Дальше" }).click();
     await stationDialog.getByLabel("Название").fill("No CORS station");
     await stationDialog.getByRole("button", { name: "Слушать", exact: true }).click();
 

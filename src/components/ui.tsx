@@ -112,7 +112,7 @@ export function Modal({
           <span className="h-1 w-10 rounded-full bg-line" />
         </div>
         {title !== undefined && (
-          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-7 py-3.5 sm:px-10">
             <h2 className="font-display text-lg font-bold tracking-tight">{title}</h2>
             <button type="button" onClick={onClose} className="rounded-full p-2 text-muted transition hover:bg-surface-2 hover:text-ink" aria-label="Закрыть">
               <X size={20} />
@@ -120,7 +120,7 @@ export function Modal({
           </div>
         )}
         <div className="min-h-0 flex-1 overscroll-contain overflow-x-hidden overflow-y-auto">{children}</div>
-        {footer && <div className="safe-bottom border-t border-line bg-surface px-5 py-3">{footer}</div>}
+        {footer && <div className="safe-bottom border-t border-line bg-surface px-7 pt-4 sm:px-10 sm:pt-5" style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}>{footer}</div>}
       </div>
     </div>,
     document.body
