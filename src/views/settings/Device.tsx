@@ -103,7 +103,7 @@ export function Device() {
       <Group title="Установка">
         <Row
           title="На домашний экран"
-          desc={inst.installed ? "Приложение установлено." : inst.ios ? "В Safari: «Поделиться» → «На экран Домой»." : inst.canInstall ? "Работает как отдельное приложение, управление с экрана блокировки." : "Меню браузера → «Установить приложение» (доступно по https/localhost)."}
+          desc={inst.installed ? "Приложение установлено." : inst.ios ? "В Safari: «Поделиться» → «На экран Домой»." : inst.canInstall ? "Работает как отдельное приложение, управление с экрана блокировки." : "Меню браузера → «Установить приложение» (доступно по https/localhost). Если пункта нет — этот браузер не умеет устанавливать сайты: откройте сайт в Chrome или Edge."}
         >
           {inst.canInstall && !inst.installed ? (
             <button className={btnPrimary} onClick={inst.install}>

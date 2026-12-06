@@ -5,6 +5,7 @@ import { connectivity } from "./connectivity";
 import { setThemePrefs, useThemePrefs, type ThemeMode } from "./themes";
 import type { OfflineItem, PlayEvent, SavedTrack, Session, Station } from "./types";
 import { fixText } from "./text";
+import { toast } from "./toast";
 
 export function useStations(): Station[] | undefined {
   return useLiveQuery(async () =>
@@ -149,7 +150,21 @@ export function installManualHint(): string {
   if (/iphone|ipad|ipod/i.test(ua)) return "В Safari: «Поделиться» → «На экран Домой».";
   if (/firefox/i.test(ua)) return "В Firefox: меню → «Установить приложение» (или значок в адресной строке).";
   if (/safari/i.test(ua) && !/chrome|chromium|edg\//i.test(ua)) return "В Safari: меню «Файл» → «Добавить в Dock».";
-  return "В меню браузера (⋮) → «Установить приложение».";
+  // Chromium-браузеры без системного приглашения: установка есть не во всех (например, её нет в Comet).
+  return "В меню браузера (⋮) → «Установить приложение». Если такого пункта нет — этот браузер не поддерживает установку сайтов: откройте сайт в Chrome или Edge и установите там.";
+}
+
+/** Действие для тоста: скопировать адрес сайта, чтобы открыть его в браузере с поддержкой установки. */
+export function copyAddressAction() {
+  return {
+    label: "Скопировать адрес",
+    run: () => {
+      navigator.clipboard
+        .writeText(location.href)
+        .then(() => toast("Адрес скопирован — откройте его в Chrome или Edge", "ok"))
+        .catch(() => toast("Не удалось скопировать адрес", "error"));
+    },
+  };
 }
 
 /** Секунды → «тик» раз в секунду, пока active. */

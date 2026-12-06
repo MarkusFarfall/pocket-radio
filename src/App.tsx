@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { ChevronRight, FileUp, Keyboard, MonitorDown, MoreHorizontal, Plus, Wifi, WifiOff } from "lucide-react";
 import type { Draft, Station } from "./lib/types";
-import { installManualHint, useInstall, useOfflineItems, useOnline, useStations } from "./lib/hooks";
+import { copyAddressAction, installManualHint, useInstall, useOfflineItems, useOnline, useStations } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
 import { hueOf, parseShare } from "./lib/templates";
@@ -322,7 +322,7 @@ export default function App() {
               onClick={() => {
                 setMoreOpen(false);
                 if (inst.canInstall) void inst.install();
-                else toast(installManualHint(), "info");
+                else toast(installManualHint(), "info", copyAddressAction());
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-surface-2"
             >

@@ -6,7 +6,7 @@ import { NAV } from "../lib/nav";
 import { Logo } from "../components/Logo";
 import { Cover } from "../components/ui";
 import { useAuth } from "../lib/auth/AuthContext";
-import { installManualHint, useInstall } from "../lib/hooks";
+import { copyAddressAction, installManualHint, useInstall } from "../lib/hooks";
 import { toast } from "../lib/toast";
 import { cn } from "../utils/cn";
 
@@ -39,7 +39,7 @@ export function SideNav({ tab, onTab, stations, online, onAdd, openAccount, onPl
   /** Установить приложение: системное окно браузера или подсказка, где включается вручную. */
   const askInstall = () => {
     if (inst.canInstall) void inst.install();
-    else toast(installManualHint(), "info");
+    else toast(installManualHint(), "info", copyAddressAction());
   };
 
   const favs = stations.filter((s) => s.favorite);
