@@ -1,108 +1,150 @@
 /* ==========================================================================
-   Pocket Radio — Sidebar variants (Студия, левая колонка)
-   Flat engineering-print language: panels, hairlines, mono indices,
-   accent bars, sliding thumb, rail tooltips. No gradients.
+   Pocket Radio — сайдбар «Студии»: стеклянная панель в стиле главной.
+   Палитра темы, мягкие скругления, активная строка — скруглённая заливка.
+   Сворачивание: плавная ширина панели + растворение контента (станции тают).
    ========================================================================== */
 
 .sb {
   min-width: 0;
 }
 
-/* ---------- V24 · Заливка ---------- */
 .sb-v24 {
-  border-right: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: color-mix(in srgb, var(--accent) 3%, var(--surface));
+  overflow: hidden;
+  transition: width 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ---------- Шапка ---------- */
 .sb-v24-head {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.9rem 1rem;
-  border-bottom: 2px solid color-mix(in srgb, var(--ink) 55%, var(--line));
+  gap: 0.55rem;
+  padding: 0.8rem 0.8rem 0.5rem;
 }
 
 .sb-v24-head-name {
   min-width: 0;
   flex: 1 1 auto;
-  font-family: var(--font-display, inherit);
-  font-size: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 15px;
   font-weight: 800;
   color: var(--ink);
+  transition: opacity 200ms ease;
 }
 
 .sb-v24-lamp {
   width: 9px;
   height: 9px;
   flex-shrink: 0;
+  border-radius: 999px;
   background: var(--ok);
+  transition: opacity 200ms ease;
 }
 
 .sb-v24-lamp--off {
   background: color-mix(in srgb, var(--ink) 30%, transparent);
 }
 
+.sb-v24-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  color: var(--muted);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.sb-v24-fold:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+/* ---------- Разделы ---------- */
 .sb-v24-rows {
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, var(--line));
+  gap: 2px;
+  padding: 0.35rem 0.6rem 0.65rem;
 }
 
 .sb-v24-row {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  min-height: 2.7rem;
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, var(--line));
-  font-size: 14px;
+  gap: 0.6rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.7rem;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--muted);
   text-align: left;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .sb-v24-row:hover {
   color: var(--ink);
-  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
+/* Активный раздел: мягкая акцентная подливка (светлая) / чернильная заливка (тёмная) */
 .sb-v24-row--on {
-  background: var(--ink);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .sb-v24-row--on:hover {
-  background: var(--ink);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--ink);
 }
 
 .sb-v24-row--on svg {
   color: var(--accent);
 }
 
+.dark .sb-v24-row--on {
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.dark .sb-v24-row--on:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+
 .sb-v24-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  transition: opacity 180ms ease;
 }
 
 .sb-v24-row--add {
   color: var(--accent);
 }
 
+/* ---------- Библиотека ---------- */
 .sb-v24-lib {
   display: flex;
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 0.75rem 1rem;
+  padding: 0.1rem 0.6rem 0.6rem;
+  transition: opacity 220ms ease, visibility 220ms;
 }
 
 .sb-v24-lib-label {
-  padding-bottom: 0.55rem;
+  padding-bottom: 0.5rem;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
@@ -111,37 +153,78 @@
   color: var(--muted);
 }
 
-.sb-v24-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
+.sb-v24-stations {
+  display: flex;
   min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
   overflow-y: auto;
 }
 
-.sb-v24-cell {
-  border: 1px solid var(--line);
-  padding: 0;
-  line-height: 0;
-  transition: border-color 0.14s ease;
+.sb-v24-station {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.28rem 0.25rem;
+  border-radius: 0.55rem;
+  color: var(--muted);
+  text-align: left;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.sb-v24-cell:hover {
-  border-color: var(--accent);
+.sb-v24-station:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
+.sb-v24-station .cover {
+  flex-shrink: 0;
+}
+
+.sb-v24-station-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* ---------- Аккаунт ---------- */
 .sb-v24-sign {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.85rem 1rem;
-  border-top: 2px solid color-mix(in srgb, var(--ink) 55%, var(--line));
+  margin: 0.45rem 0.6rem 0.7rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
   color: var(--ink);
-  transition: background-color 0.14s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .sb-v24-sign:hover {
-  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--line));
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.sb-v24-sign svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.sb-v24-sign-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  transition: opacity 180ms ease;
 }
 
 .sb-v24-sign-cta {
@@ -150,12 +233,67 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--accent);
+  white-space: nowrap;
+  transition: opacity 180ms ease;
 }
 
+/* ---------- Мини-рельс (свёрнутый) ---------- */
+.sb-v24--mini .sb-v24-head {
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.35rem 0.5rem;
+}
+
+.sb-v24--mini .sb-v24-head-name,
+.sb-v24--mini .sb-v24-lamp,
+.sb-v24--mini .sb-v24-sign-name,
+.sb-v24--mini .sb-v24-sign-cta {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.sb-v24--mini .sb-v24-name {
+  display: none;
+}
+
+.sb-v24--mini .sb-v24-lib {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sb-v24--mini .sb-v24-rows {
+  padding: 0.25rem 0.45rem 0.45rem;
+}
+
+.sb-v24--mini .sb-v24-row {
+  justify-content: center;
+  gap: 0;
+  padding: 0.45rem 0;
+  color: color-mix(in srgb, var(--ink) 76%, transparent);
+}
+
+.sb-v24--mini .sb-v24-row--on {
+  color: var(--ink);
+}
+
+.sb-v24--mini .sb-v24-sign {
+  justify-content: center;
+  padding: 0.55rem 0.3rem;
+}
 
 @media (prefers-reduced-motion: reduce) {
+  .sb-v24,
   .sb-v24-row,
-  .sb-v24-cell {
+  .sb-v24-station,
+  .sb-v24-sign,
+  .sb-v24-head-name,
+  .sb-v24-lamp,
+  .sb-v24-name,
+  .sb-v24-lib,
+  .sb-v24-sign-name,
+  .sb-v24-sign-cta,
+  .sb-v24-fold {
     transition: none !important;
   }
 }

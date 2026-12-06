@@ -132,7 +132,6 @@ test("desktop home hero adapts to the center column and does not clip its contro
     expect(geometry.sameRow).toBe(expectedTwoColumns);
 
     if (width >= 1280) {
-      await expect(page.getByRole("button", { name: "Панель «Сейчас играет»" })).toBeDisabled();
       await expect(page.getByText("Тишина в эфире")).toHaveCount(0);
     }
   }
@@ -143,7 +142,6 @@ test("desktop home hero adapts to the center column and does not clip its contro
     else await route.continue();
   });
   await page.getByRole("button", { name: "Слушать" }).click();
-  await expect(page.getByRole("button", { name: "Панель «Сейчас играет»" })).toBeEnabled();
   await expect(page.getByText("Тишина в эфире")).toHaveCount(0);
   await expectNoHorizontalPageOverflow(page);
 });

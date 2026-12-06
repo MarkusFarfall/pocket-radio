@@ -1,12 +1,10 @@
 import { type CSSProperties, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { ChevronLeft, ChevronRight, Keyboard, PanelRight, Wifi, WifiOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Keyboard, Wifi, WifiOff } from "lucide-react";
 import type { Station } from "../lib/types";
 import type { Tab } from "../views/shared";
 import { usePlayer } from "../lib/player";
-import { setDesktopPrefs, useDesktopPrefs, useMedia } from "../lib/desktop";
 import { cn } from "../utils/cn";
 import { DockPlayer } from "../components/PlayerUI";
-import { NowPanel } from "./NowPanel";
 import { SideNav } from "./SideNav";
 
 interface Props {
@@ -23,8 +21,6 @@ interface Props {
   openHelp: () => void;
   openAccount: () => void;
   openPlayer: () => void;
-  onEdit: (s: Station) => void;
-  onQr: (s: Station) => void;
   mainRef?: Ref<HTMLElement>;
   onScroll?: UIEventHandler<HTMLElement>;
   style?: CSSProperties;
@@ -35,11 +31,8 @@ interface Props {
  * Компоновка «Студия» для компьютера: слева — разделы и библиотека, в центре — страница,
  * справа — «Сейчас играет», внизу — док-плеер.
  */
-export function Studio({ tab, onTab, back, forward, canBack, canForward, stations, online, onPlay, onAdd, openHelp, openAccount, openPlayer, onEdit, onQr, mainRef, onScroll, style, children }: Props) {
-  const dp = useDesktopPrefs();
-  const wide = useMedia("(min-width: 1280px)");
+export function Studio({ tab, onTab, back, forward, canBack, canForward, stations, online, onPlay, onAdd, openHelp, openAccount, openPlayer, mainRef, onScroll, style, children }: Props) {
   const p = usePlayer();
-  const showPanel = dp.panel && wide && !!p.station;
 
   const round = "h-9 w-9 rounded-full text-ink transition enabled:hover:bg-surface-2 disabled:opacity-30";
 
@@ -76,18 +69,6 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
               <button onClick={openHelp} className="rounded-full p-2 text-muted transition hover:bg-surface-2 hover:text-ink" aria-label="Горячие клавиши" title="Горячие клавиши (?)">
                 <Keyboard size={19} />
               </button>
-              {wide && (
-                <button
-                  onClick={() => p.station && setDesktopPrefs({ panel: !dp.panel })}
-                  disabled={!p.station}
-                  aria-pressed={!!p.station && dp.panel}
-                  className={cn("rounded-full p-2 transition hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-35", dp.panel && p.station ? "text-accent" : "text-muted hover:text-ink")}
-                  aria-label="Панель «Сейчас играет»"
-                  title={p.station ? "Панель «Сейчас играет» (P)" : "Панель появится после выбора станции"}
-                >
-                  <PanelRight size={19} />
-                </button>
-              )}
             </div>
           </header>
           <main ref={mainRef} onScroll={onScroll} className="studio-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
@@ -95,8 +76,6 @@ export function Studio({ tab, onTab, back, forward, canBack, canForward, station
           </main>
         </div>
 
-        {/* Правая панель */}
-        {showPanel && <NowPanel stations={stations} onEdit={onEdit} onQr={onQr} />}
       </div>
 
       {/* Док-плеер: показывается только когда выбрана станция */}
