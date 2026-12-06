@@ -13,7 +13,6 @@ import { fetchCddaWav, parseCddaTrackUrl } from "./cdda";
 import { connectivity } from "./connectivity";
 import { isLanUrl, mixedContentRisk, uid } from "./templates";
 import { isPlaceholderArtwork } from "./artwork";
-import { toast } from "./toast";
 import {
   applyEqualizerGraph,
   createEqualizerGraph,
@@ -242,6 +241,34 @@ class Engine {
 
   /** Потоки, для которых EQ-элемент уже провалился: тост показываем один раз на URL. */
   private eqUnavailableNotified = new Set<string>();
+
+  /** Потоки, которые EQ-элемент играет через same-origin прокси /api/stream (сервер без CORS). */
+  private eqProxyNeeded = new Set<string>();
+
+  /** Доступность прокси-эндпоинта: true/false после первой проверки, null — ещё не проверяли. */
+  private eqProxyEndpointOk: boolean | null = null;
+
+  /** Число авто-переподключений проксированного потока подряд (сбрасывается в onPlaying/new play). */
+  private eqProxyRetries = 0;
+
+  /** Same-origin адрес потока через прокси: для Web Audio это «свой» источник, тейнтинга нет. */
+  private proxyUrlFor(url: string): string {
+    return `/api/stream?u=${encodeURIComponent(url)}`;
+  }
+
+  /** Доступен ли прокси-эндпоинт (на Vercel — функция; на статическом хостинге — 404). */
+  private async ensureProxyEndpoint(): Promise<boolean> {
+    if (this.eqProxyEndpointOk !== null) return this.eqProxyEndpointOk;
+    try {
+      const response = await fetch("/api/stream?u=probe", { cache: "no-store" });
+      void response.body?.cancel().catch(() => undefined);
+      // 400 валидации = эндпоинт жив; 404/501 = хостинг без серверных функций.
+      this.eqProxyEndpointOk = response.status !== 404 && response.status !== 501;
+    } catch {
+      this.eqProxyEndpointOk = false;
+    }
+    return this.eqProxyEndpointOk;
+  }
 
   /** Одноразовый честный сигнал, когда EQ-элемент реально не смог (CORS/сеть/worklet). */
   private notifyEqualizerUnavailable(url: string) {
@@ -491,6 +518,7 @@ class Engine {
     this.teardownSource();
     this.useAudioElement(eqReady ? this.eqAudio : this.nativeAudio);
     this.retries = 0;
+    this.eqProxyRetries = 0;
     this.bufferSince = null;
     const q = queue ?? this.state.queue;
     this.set({
@@ -1022,19 +1050,27 @@ class Engine {
       url = url.replace(/^http:\/\//i, "https://");
     }
 
+    const isHlsSource = st.kind === "hls" || /\.m3u8(\?|$)/i.test(st.url);
     if (a === this.eqAudio) {
       // MediaElementAudioSourceNode can silently output zero for a cross-origin source without CORS.
       // Probe the exact final URL before connecting it; on failure attach() throws and the native
       // audio element continues with the browser's normal, non-CORS playback path.
-      if (!(await this.hasCorsAccess(url, my))) {
-        if (my !== this.token) return;
-        throw new Error("Источник не разрешает безопасную обработку звука (CORS)");
+      const elementPlaysDirectly = st.kind !== "lan" && !isHlsSource;
+      if (elementPlaysDirectly && !(await this.hasCorsAccess(url, my))) {
+        // Нет CORS у источника — гоним поток через наш same-origin прокси: EQ обрабатывает
+        // ЛЮБОЙ поток. Прокси недоступен (хостинг без функций) — прежний путь нативного звука.
+        if (await this.ensureProxyEndpoint()) {
+          url = this.proxyUrlFor(url);
+          this.eqProxyNeeded.add(st.url);
+        } else {
+          if (my !== this.token) return;
+          throw new Error("Источник не разрешает безопасную обработку звука (CORS)");
+        }
       }
       if (my !== this.token) return;
     }
 
-    const isHls = st.kind === "hls" || /\.m3u8(\?|$)/i.test(st.url);
-    if (isHls && !a.canPlayType("application/vnd.apple.mpegurl")) {
+    if (isHlsSource && !a.canPlayType("application/vnd.apple.mpegurl")) {
       const { default: HlsLib } = await import("hls.js");
       if (my !== this.token) return;
       if (!HlsLib.isSupported()) throw new Error("HLS не поддерживается в этом браузере");
@@ -1098,6 +1134,7 @@ class Engine {
     }
     this.wasPlaying = true;
     this.retries = 0;
+    this.eqProxyRetries = 0;
     this.set({
       status: "playing",
       error: null,
@@ -1232,8 +1269,27 @@ class Engine {
     const my = this.token;
     if (!this.audio.getAttribute("src")) return;
     if (this.audio === this.eqAudio && this.state.equalizer.enabled && this.state.station) {
-      const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : this.state.station.resumePos;
-      void this.fallbackEqToNative(this.state.station, my, position);
+      const st = this.state.station;
+      const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : st.resumePos;
+      const code = this.eqAudio.error?.code;
+      // Проксированный поток оборвался (сеть/лимит длительности функции) — переподключаемся
+      // через прокси, а не сваливаемся на натив без EQ.
+      if (this.eqProxyNeeded.has(st.url) && (code === 2 || code === 4) && this.eqProxyRetries < 3) {
+        this.eqProxyRetries++;
+        this.set({ status: "loading" });
+        setTimeout(async () => {
+          if (my !== this.token) return;
+          try {
+            this.teardownSource();
+            await this.attach(st, my, position);
+            await this.audio.play();
+          } catch {
+            /* следующий error-ивент повторит попытку или откатит на натив */
+          }
+        }, 1200 * this.eqProxyRetries);
+        return;
+      }
+      void this.fallbackEqToNative(st, my, position);
       return;
     }
     if (this.hls) return;
