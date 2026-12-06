@@ -124,6 +124,12 @@ class Engine {
   private ephemeral = new Map<string, Station>();
   private token = 0;
   private retries = 0;
+  /** Терпеливая лестница переподключений live-потока (мс): суммарно ~27 с ожидания вместо 3 быстрых ретраев за 9 с. */
+  private liveBackoff = [1500, 3000, 5000, 8000, 10000];
+  /** Отложенное переподключение уже запланировано — чтобы error-ивент и reject play() не удваивали попытки. */
+  private liveRetryTimer: number | null = null;
+  /** Сколько недоступных треков подряд мы перепрыгнули: больше двух за серию — перестаём листать очередь. */
+  private skipStreak = 0;
   private playlistRetries = 0;
   private playlistRetryTimer: number | null = null;
   private playlistRetryToken: number | null = null;
@@ -518,6 +524,10 @@ class Engine {
     this.teardownSource();
     this.useAudioElement(eqReady ? this.eqAudio : this.nativeAudio);
     this.retries = 0;
+    // NB: skipStreak здесь НЕ сбрасываем — перебор очереди сам зовёт play(),
+    // и лимит «не больше двух прыжков за серию» должен переживать эти play().
+    // Сбрасывается только по факту успешного воспроизведения (onPlaying).
+    this.clearLiveRetry();
     this.eqProxyRetries = 0;
     this.bufferSince = null;
     const q = queue ?? this.state.queue;
@@ -562,6 +572,7 @@ class Engine {
         if (await this.fallbackEqToNative(station, my, position)) this.recordPlay(station);
         return;
       }
+      if (this.retryLive(station, my)) return;
       if (this.retryPlaylistTrack(station, my)) return;
       this.fail(err?.message || "Не удалось запустить поток", my);
       return;
@@ -588,6 +599,7 @@ class Engine {
     this.teardownSource();
     this.useAudioElement(this.nativeAudio);
     this.retries = 0;
+    this.clearLiveRetry();
     this.bufferSince = null;
     this.notifyEqualizerUnavailable(station.url);
     this.set({ equalizerAvailability: "unavailable", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison(), status: resume ? "loading" : "paused", error: null });
@@ -606,6 +618,7 @@ class Engine {
         this.set({ status: "paused" });
         return false;
       }
+      if (this.retryLive(station, my)) return true;
       if (this.retryPlaylistTrack(station, my)) return false;
       this.fail(err?.message || "Не удалось воспроизвести поток", my);
       return false;
@@ -743,6 +756,7 @@ class Engine {
     this.wantsPlayback = false;
     void this.eqContext?.suspend().catch(() => undefined);
     this.clearPlaylistRetry();
+    this.clearLiveRetry();
     this.hiddenWhilePlaying = false;
     if (this.state.fallback) this.fallbackStop?.(false);
     this.token++;
@@ -1090,10 +1104,10 @@ class Engine {
           void this.fallbackEqToNative(this.state.station, my, position);
           return;
         }
-        if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < 3) {
+        if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < this.liveBackoff.length) {
           this.retries++;
           this.logEvent("error", `HLS сеть: ${d.details}`);
-          setTimeout(() => my === this.token && hls.startLoad(), 1500 * this.retries);
+          setTimeout(() => my === this.token && hls.startLoad(), this.liveBackoff[this.retries - 1]);
         } else if (d.type === HlsLib.ErrorTypes.MEDIA_ERROR && this.retries < 3) {
           this.retries++;
           hls.recoverMediaError();
@@ -1134,6 +1148,7 @@ class Engine {
     }
     this.wasPlaying = true;
     this.retries = 0;
+    this.skipStreak = 0;
     this.eqProxyRetries = 0;
     this.set({
       status: "playing",
@@ -1265,6 +1280,40 @@ class Engine {
     }
   }
 
+  /** Живой поток упал — терпеливо переподключаемся по лестнице бэкоффа, не меняя станцию. */
+  private retryLive(st: Station, my: number): boolean {
+    if (!this.state.isLive || this.state.fallback || this.state.station?.id !== st.id) return false;
+    if (this.retries >= this.liveBackoff.length) return false;
+    if (this.liveRetryTimer !== null) return true; // попытка уже запланирована
+    this.retries++;
+    this.set({ status: "loading" });
+    // Один тост на эпизод: объясняем, почему наступила тишина, не спамя на каждом ретрае.
+    if (this.retries === 2) toast(`Переподключаемся к «${st.name}»…`, "info");
+    const wait = this.liveBackoff[this.retries - 1];
+    this.liveRetryTimer = window.setTimeout(() => {
+      this.liveRetryTimer = null;
+      if (my !== this.token || this.state.fallback || this.state.station?.id !== st.id) return;
+      void (async () => {
+        try {
+          this.teardownSource();
+          await this.attach(st, my);
+          if (my !== this.token) return;
+          await this.audio.play();
+        } catch {
+          /* следующий error-ивент/catch повторит попытку или исчерпает лестницу */
+        }
+      })();
+    }, wait);
+    return true;
+  }
+
+  private clearLiveRetry() {
+    if (this.liveRetryTimer !== null) {
+      clearTimeout(this.liveRetryTimer);
+      this.liveRetryTimer = null;
+    }
+  }
+
   private onError = () => {
     const my = this.token;
     if (!this.audio.getAttribute("src")) return;
@@ -1309,22 +1358,7 @@ class Engine {
     // The global connectivity monitor decides whether the whole network is down; a stream error alone
     // should stay station-specific and still get the usual reconnect attempts.
     this.logEvent("error", msg);
-    if (this.state.isLive && this.retries < 3) {
-      this.retries++;
-      this.set({ status: "loading" });
-      const st = this.state.station!;
-      setTimeout(async () => {
-        if (my !== this.token) return;
-        try {
-          this.teardownSource();
-          await this.attach(st, my);
-          await this.audio.play();
-        } catch {
-          /* следующий error-ивент повторит */
-        }
-      }, 1500 * this.retries);
-      return;
-    }
+    if (station && this.retryLive(station, my)) return;
     this.fail(msg, my, false);
   };
 
@@ -1387,21 +1421,31 @@ class Engine {
     // Одна битая песня или серия не должна останавливать весь плейлист.
     // Но перебор запрещён, когда пропал сам интернет: иначе обрыв листал очередь до
     // случайной позиции (при возврате связи играла «не та» станция) и блокировал
-    // эмбиент resilience. Разрешаем перебор только при подтверждённой сети — тот же
-    // probe(), которым resilience подтверждает офлайн-режим, плюс пауза на его реакцию.
+    // эмбиент resilience. При дрожащей сети (короткие моргания) одиночная проба тоже
+    // может успеть пройти, поэтому требуем ДВЕ успешные пробы подряд — и даже после
+    // этого листаем не больше двух треков за серию: очередь не должна «улетать».
     const failedId = this.state.station?.id;
-    if (failedId?.startsWith("pli:") && this.hasNext()) {
+    if (failedId?.startsWith("pli:") && this.hasNext() && this.skipStreak < 2) {
+      const alive = () =>
+        this.state.status === "error" && !this.state.fallback && this.state.station?.id === failedId;
       window.setTimeout(() => {
-        if (this.state.status !== "error" || this.state.fallback || this.state.station?.id !== failedId) return;
-        void connectivity.probe().then((ok) => {
-          if (!ok) return;
+        if (!alive()) return;
+        void connectivity.probe().then((ok1) => {
+          if (!ok1 || !alive()) return;
           window.setTimeout(() => {
-            if (this.state.status !== "error" || this.state.fallback || this.state.station?.id !== failedId) return;
-            toast("Трек недоступен — включаем следующий", "info");
-            this.step(1);
+            if (!alive()) return;
+            void connectivity.probe().then((ok2) => {
+              if (!ok2 || !alive()) return;
+              toast("Трек недоступен — включаем следующий", "info");
+              this.skipStreak++;
+              this.step(1);
+            });
           }, 600);
         });
       }, 1200);
+    } else if (failedId?.startsWith("pli:") && this.hasNext() && this.skipStreak >= 2) {
+      // Уже перепрыгнули два трека подряд — дальше листать не рискуем: пусть решает пользователь.
+      toast("Следующие треки в очереди тоже не отвечают — очередь остановлена", "info");
     }
   }
 
