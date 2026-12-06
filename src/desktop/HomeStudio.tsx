@@ -19,9 +19,6 @@ export function HomeStudio(props: ViewProps) {
   const sessions = useSessions();
   const playlists = usePlaylists() ?? [];
 
-  // Экспериментальные варианты «антикруглизации» главной (?hav=1..25, временно)
-  const havRaw = Number(new URLSearchParams(window.location.search).get("hav")) || Number(localStorage.getItem("pr.homeAngle")) || 0;
-  const hav = havRaw >= 1 && havRaw <= 25 ? havRaw : 0;
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
 
@@ -41,7 +38,7 @@ export function HomeStudio(props: ViewProps) {
   };
 
   return (
-    <div className={`home-hub-root space-y-7 pt-1.5${hav ? ` home-av-${hav}` : ""}`}>
+    <div className="home-hub-root home-glass space-y-7 pt-1.5">
       <div className="home-enter-1 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="home-sec-kicker">01 // ПРИЁМНИК · {greeting()}</div>
