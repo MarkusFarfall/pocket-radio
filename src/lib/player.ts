@@ -1385,9 +1385,23 @@ class Engine {
     this.updateMediaSession();
     this.flush(false);
     // Одна битая песня или серия не должна останавливать весь плейлист.
-    if (this.state.station?.id.startsWith("pli:") && this.hasNext()) {
-      toast("Трек недоступен — включаем следующий", "info");
-      window.setTimeout(() => this.state.status === "error" && this.step(1), 1200);
+    // Но перебор запрещён, когда пропал сам интернет: иначе обрыв листал очередь до
+    // случайной позиции (при возврате связи играла «не та» станция) и блокировал
+    // эмбиент resilience. Разрешаем перебор только при подтверждённой сети — тот же
+    // probe(), которым resilience подтверждает офлайн-режим, плюс пауза на его реакцию.
+    const failedId = this.state.station?.id;
+    if (failedId?.startsWith("pli:") && this.hasNext()) {
+      window.setTimeout(() => {
+        if (this.state.status !== "error" || this.state.fallback || this.state.station?.id !== failedId) return;
+        void connectivity.probe().then((ok) => {
+          if (!ok) return;
+          window.setTimeout(() => {
+            if (this.state.status !== "error" || this.state.fallback || this.state.station?.id !== failedId) return;
+            toast("Трек недоступен — включаем следующий", "info");
+            this.step(1);
+          }, 600);
+        });
+      }, 1200);
     }
   }
 
