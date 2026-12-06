@@ -240,33 +240,14 @@ class Engine {
     }
   }
 
-  /** Источники, для которых CORS-проба/элемент EQ уже провалились: тост показываем один раз. */
+  /** Потоки, для которых EQ-элемент уже провалился: тост показываем один раз на URL. */
   private eqUnavailableNotified = new Set<string>();
 
-  /**
-   * Быстрая CORS-проба источника ПЕРЕД переключением звука на EQ-элемент:
-   * не обрывает текущее воспроизведение и сразу даёт честный статус.
-   * Живой поток никогда не «закончится» — заголовки получены, тело обрываем.
-   */
-  private async probeEqualizerCors(url: string): Promise<boolean> {
-    if (!/^https?:/i.test(url)) return true; // blob:/data:/relative — CORS не участвует
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
-    try {
-      const response = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: controller.signal, headers: { "Icy-MetaData": "0" } });
-      return response.ok && (response.type === "cors" || response.type === "basic");
-    } catch {
-      return false;
-    } finally {
-      window.clearTimeout(timer);
-      controller.abort();
-    }
-  }
-
-  private notifyEqualizerUnavailable(url: string, status: EqualizerAvailability) {
-    if (status === "unavailable" && !this.eqUnavailableNotified.has(url)) {
+  /** Одноразовый честный сигнал, когда EQ-элемент реально не смог (CORS/сеть/worklet). */
+  private notifyEqualizerUnavailable(url: string) {
+    if (!this.eqUnavailableNotified.has(url)) {
       this.eqUnavailableNotified.add(url);
-      toast("Эквалайзер недоступен для этого потока: сервер не разрешает обработку звука (CORS). Воспроизведение продолжается без изменений.", "info");
+      toast("Эквалайзер не смог обработать этот поток — воспроизведение продолжается без изменений.", "info");
     }
   }
 
@@ -499,14 +480,7 @@ class Engine {
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
     // Создаём и будим контекст только по запросу пользователя. Нативный элемент не подключаем к Web Audio.
-    let eqReady = useEq && this.ensureEqualizerGraph();
-    if (eqReady) {
-      const corsOk = await this.probeEqualizerCors(station.url);
-      if (!corsOk) {
-        eqReady = false;
-        this.notifyEqualizerUnavailable(station.url, "unavailable");
-      }
-    }
+    const eqReady = useEq && this.ensureEqualizerGraph();
     // обычный запуск станции выключает режим «нет интернета» (эмбиент останавливается)
     if (this.state.fallback && !opts?.fallback) this.fallbackStop?.(false);
     const my = ++this.token;
@@ -530,7 +504,7 @@ class Engine {
       fallback: opts?.fallback ?? null,
       sourcePlaylistId,
       sourceContext,
-      equalizerAvailability: useEq ? (eqReady ? "checking" : "unavailable") : "idle",
+      equalizerAvailability: useEq ? (eqReady ? "checking" : "unsupported") : "idle",
       equalizerBypass: false,
       equalizerComparison: emptyEqualizerComparison(),
     });
@@ -587,7 +561,7 @@ class Engine {
     this.useAudioElement(this.nativeAudio);
     this.retries = 0;
     this.bufferSince = null;
-    this.notifyEqualizerUnavailable(station.url, "unavailable");
+    this.notifyEqualizerUnavailable(station.url);
     this.set({ equalizerAvailability: "unavailable", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison(), status: resume ? "loading" : "paused", error: null });
     this.setTime({ position: !this.state.isLive && Number.isFinite(resumePosition) ? resumePosition! : 0, duration: 0 });
     try {
@@ -617,12 +591,7 @@ class Engine {
       this.set({ equalizerAvailability: "unsupported" });
       return;
     }
-    const corsOk = await this.probeEqualizerCors(station.url);
-    if (!corsOk) {
-      this.notifyEqualizerUnavailable(station.url, "unavailable");
-      this.set({ equalizerAvailability: "unavailable" });
-      return;
-    }
+
     const my = ++this.token;
     const resume = this.wantsPlayback && ["playing", "buffering", "loading"].includes(this.state.status);
     const position = !this.state.isLive && Number.isFinite(this.nativeAudio.currentTime) ? this.nativeAudio.currentTime : station.resumePos;
