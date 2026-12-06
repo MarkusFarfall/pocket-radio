@@ -5,11 +5,13 @@ import { SCENES } from "../lib/ambient";
 import { usePlayer } from "../lib/player";
 import { resilience, setResilience, useResilience } from "../lib/resilience";
 import { useOnline } from "../lib/hooks";
+import { Seg } from "../views/settings/parts";
 import { cn } from "../utils/cn";
+import type { RecoveryMode } from "../lib/resilience";
 
-function Line({ title, desc, children, last }: { title: string; desc?: ReactNode; children?: ReactNode; last?: boolean }) {
+function Line({ title, desc, children, last, stack }: { title: string; desc?: ReactNode; children?: ReactNode; last?: boolean; stack?: boolean }) {
   return (
-    <div data-row={title} className={cn("flex items-center justify-between gap-4 p-4", !last && "border-b border-line")}>
+    <div data-row={title} className={cn("flex gap-4 p-4", stack ? "flex-col" : "items-center justify-between", !last && "border-b border-line")}>
       <div className="min-w-0">
         <div className="text-[15px] font-semibold">{title}</div>
         {desc && <div className="mt-0.5 text-xs leading-relaxed text-muted">{desc}</div>}
@@ -18,6 +20,24 @@ function Line({ title, desc, children, last }: { title: string; desc?: ReactNode
     </div>
   );
 }
+
+const RECOVERY_OPTIONS = [
+  ["return", "Вернуться в эфир"],
+  ["stay", "Продолжить офлайн"],
+  ["ask", "Спрашивать каждый раз"],
+] as const;
+
+const RECOVERY_DESC: Record<RecoveryMode, string> = {
+  return: "Автоматически включится станция, которая играла до обрыва.",
+  stay: "Эмбиент или офлайн-плейлист продолжат играть — без вопросов.",
+  ask: "Каждый раз покажем окно: вернуться в эфир или продолжить офлайн.",
+};
+
+const DROP_DESC_SUFFIX: Record<RecoveryMode, string> = {
+  return: "Когда связь вернётся, сама включится станция, которая играла.",
+  stay: "Когда связь вернётся, офлайн-музыка продолжит играть без вопросов.",
+  ask: "Когда связь вернётся, спросим, что делать: вернуться в эфир или остаться в офлайне.",
+};
 
 /** Поведение без интернета: эмбиент по жанру, офлайн-станции, возврат к эфиру. */
 export function OfflineSection() {
@@ -38,8 +58,17 @@ export function OfflineSection() {
 
         <Line
           title="Что произойдёт при обрыве"
-          desc="Если играла трансляция, сначала покажем плейлисты со скачанными треками — вы сами выберете музыку. Если ничего не скачано, включится эмбиент. Когда связь вернётся, предложим вернуться в эфир."
+          desc={`Если играла трансляция, сначала покажем плейлисты со скачанными треками — вы сами выберете музыку. Если ничего не скачано, включится эмбиент. ${DROP_DESC_SUFFIX[r.recovery]}`}
         />
+
+        <Line title="Когда интернет вернётся" desc={RECOVERY_DESC[r.recovery]} stack>
+          <Seg
+            label="Действие при возврате интернета"
+            value={r.recovery}
+            options={RECOVERY_OPTIONS}
+            onChange={(v) => setResilience({ recovery: v })}
+          />
+        </Line>
 
         <div className="border-b border-line p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -17,16 +17,21 @@ import { prefDocKey } from "./syncKeys";
  * 1. Мы замечаем проблему: событие «offline», поток завис или упал, нажали «играть» без сети.
  * 2. Проверяем реальную связь (connectivity.probe) — чтобы не реагировать на сбой одной станции.
  * 3. Если интернета нет — предлагаем скачать плейлист; если таких нет, запускаем эмбиент.
- * 4. Когда связь вернулась — предлагаем вернуться к исходной трансляции.
+ * 4. Когда связь вернулась — действуем по настройке «Когда интернет вернётся»: сами возвращаемся
+ *    к эфиру, остаёмся в офлайне или спрашиваем.
  */
+
+export type RecoveryMode = "return" | "stay" | "ask";
 
 export interface ResilienceSettings {
   scene: SceneId | "auto";
   volume: number;
+  /** Действие при возврате интернета: вернуться в эфир, продолжить офлайн или спросить. */
+  recovery: RecoveryMode;
 }
 
 const KEY = "pr.resilience";
-const DEFAULTS: ResilienceSettings = { scene: "auto", volume: 0.6 };
+const DEFAULTS: ResilienceSettings = { scene: "auto", volume: 0.6, recovery: "return" };
 
 function load(): ResilienceSettings {
   try {
@@ -281,13 +286,34 @@ class Resilience {
   private recovered() {
     const fb = player.getState().fallback;
     if (!fb) return;
-    connectivity.setFast(false);
-    const ignoredOutageDialog = offer !== null;
-    setOffer(null);
+    const outageDialogOpen = offer !== null;
     const orig = fb.original;
-    if (!orig) return;
-    // Пользователь не трогал окно обрыва: продолжаем то, что прервалось, без второго вопроса.
-    if (ignoredOutageDialog) {
+    if (!orig) {
+      setOffer(null);
+      connectivity.setFast(false);
+      return;
+    }
+    if (settings.recovery === "return") {
+      // Автовозврат: сами включаем то, что играло до обрыва.
+      setOffer(null);
+      connectivity.setFast(false);
+      toast(`Связь вернулась — продолжаем «${orig.name}»`, "ok");
+      void this.leave(true);
+      return;
+    }
+    if (settings.recovery === "stay") {
+      // Остаёмся в офлайне: не отбираем выбранную музыку и не задаём вопросов.
+      if (!outageDialogOpen) {
+        this.continueOffline();
+        toast("Связь вернулась — продолжаем офлайн", "info");
+      }
+      return;
+    }
+    // «Спрашивать каждый раз».
+    setOffer(null);
+    connectivity.setFast(false);
+    if (outageDialogOpen) {
+      // Пользователь не трогал окно обрыва: продолжаем то, что прервалось, без второго вопроса.
       toast(`Связь вернулась — продолжаем «${orig.name}»`, "ok");
       void this.leave(true);
       return;
