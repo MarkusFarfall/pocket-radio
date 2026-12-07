@@ -185,7 +185,7 @@ export function InstallBanner({ onInstall, onDismiss }: { onInstall: () => void;
       <Logo size={34} />
       <div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">Установить Pocket Radio</div><div className="hidden truncate text-xs opacity-65 sm:block">Работает офлайн, запускается с домашнего экрана, не мешает вкладкам</div></div>
       <button type="button" className="btn btn-tint btn-sm shrink-0" onClick={onInstall}>Установить</button>
-      <button type="button" className="grid h-9 w-9 shrink-0 place-items-center rounded-full opacity-60 hover:bg-white/15 hover:opacity-100" aria-label="Закрыть" onClick={onDismiss}><X size={17} /></button>
+      <button type="button" className="grid h-9 w-9 shrink-0 place-items-center rounded-full opacity-60 hover:bg-current/12 hover:opacity-100" aria-label="Закрыть" onClick={onDismiss}><X size={17} /></button>
     </div>
   );
 }

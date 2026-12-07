@@ -46,8 +46,8 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
     >
       <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-surface-2" />
       <span className="absolute left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-tint transition-[top,height] duration-150" style={{ top: `${value >= 0 ? top : 50}%`, height: `${(Math.abs(value) / (2 * MAX)) * 100}%` }} />
-      <span className="absolute left-1/2 h-6 w-9 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-ink shadow-[0_4px_10px_-2px_rgb(0_0_0/0.45)] transition-[top] duration-150" style={{ top: `${top}%` }}>
-        <span className="absolute inset-x-2 top-1/2 h-0.5 -translate-y-1/2 rounded bg-bg/50" />
+      <span className="absolute left-1/2 h-6 w-9 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-[0_4px_12px_-2px_rgb(0_0_0/0.25)] transition-[top] duration-150" style={{ top: `${top}%` }}>
+        <span className="absolute inset-x-2 top-1/2 h-0.5 -translate-y-1/2 rounded bg-accent" />
       </span>
     </div>
   );

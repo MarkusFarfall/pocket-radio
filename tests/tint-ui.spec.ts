@@ -173,5 +173,19 @@ test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random statio
   await page.getByRole("button", { name: /Удиви меня/i }).click();
   await expect(heroHeading).toHaveText("Nordic Aurora Synthwave");
   expect(initialHero).not.toBe("Nordic Aurora Synthwave");
+
+  // Mobile Discover: all 5 feature cards visible in viewport & equal-width source Segmented
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("nav").getByRole("button", { name: "Обзор" }).click();
+  const mobileTabs = page.locator('div.md\\:hidden[role="tablist"] [role="tab"]');
+  await expect(mobileTabs).toHaveCount(5);
+  await mobileTabs.filter({ hasText: "Поиск станций" }).click();
+
+  const widths = await page.locator('[aria-label="Источник каталога"] .seg-btn').evaluateAll((els) =>
+    els.map((el) => Math.round(el.getBoundingClientRect().width))
+  );
+  expect(widths).toHaveLength(3);
+  expect(Math.abs(widths[0] - widths[1])).toBeLessThanOrEqual(1);
+  expect(Math.abs(widths[1] - widths[2])).toBeLessThanOrEqual(1);
 });
 

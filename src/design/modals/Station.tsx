@@ -234,9 +234,9 @@ export function StationForm({
                   type="button"
                   onClick={() => set("kind", k.id)}
                   aria-pressed={f.kind === k.id}
-                  className={cn("flex items-start gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98]", f.kind === k.id ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2")}
+                  className={cn("flex items-start gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98]", f.kind === k.id ? "border-accent bg-tint-soft" : "border-line hover:bg-surface-2")}
                 >
-                  <span className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition", f.kind === k.id ? "border-ink bg-ink text-bg" : "border-line")}>
+                  <span className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition", f.kind === k.id ? "border-tint bg-tint text-tint-ink" : "border-line")}>
                     {f.kind === k.id && <Check size={11} strokeWidth={3.5} />}
                   </span>
                   <span>

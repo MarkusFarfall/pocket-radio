@@ -40,12 +40,13 @@
   --tint-soft: oklch(0.93 0.055 var(--tint-h)); /* спокойный фон */
   --accent: oklch(0.47 0.15 var(--tint-h)); /* акцентный ТЕКСТ/иконки на фоне */
 
-  /* бренд-значок и парящий остров (всегда глубокие тёмные, без «белой вспышки» в ночи) */
+  /* бренд-значок и парящий остров (светлая тема — матовое светлое стекло, без чёрных пятен) */
   --logo-bg: #15140e;
   --logo-border: rgb(0 0 0 / 0.08);
-  --island-bg: rgb(22 22 17 / 0.96);
-  --island-fg: #f5f3ec;
-  --island-border: rgb(255 255 255 / 0.1);
+  --island-bg: oklch(0.985 0.012 var(--tint-h) / 0.94);
+  --island-fg: #15140e;
+  --island-border: oklch(0.25 0.04 var(--tint-h) / 0.13);
+  --island-shadow: 0 18px 42px -14px rgb(20 18 10 / 0.18), 0 4px 12px -3px rgb(20 18 10 / 0.07);
 
   /* геометрия */
   --rs: 1; /* множитель скруглений: 0.5 острые · 1 мягкие · 1.5 круглые */
@@ -78,6 +79,7 @@
   --island-bg: oklch(0.205 0.032 var(--tint-h) / 0.94);
   --island-fg: #f4f2e8;
   --island-border: oklch(0.84 0.12 var(--tint-h) / 0.22);
+  --island-shadow: 0 22px 48px -16px rgb(0 0 0 / 0.68);
 
   color-scheme: dark;
 }

@@ -347,10 +347,10 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
         </SettingRow>
         {(sync.phase === "setup" || sync.readiness?.docs === false) && (
           <SettingRow icon={Database} title="Подготовить сервер" desc="Один раз выполните SQL (supabase/schema.sql) в панели Supabase" stack>
-            <pre className="relative overflow-x-auto rounded-xl bg-ink p-3.5 font-mono text-xs leading-relaxed text-bg" aria-label="SQL для синхронизации">
+            <pre className="relative overflow-x-auto rounded-xl border border-line bg-surface-2 p-3.5 font-mono text-xs leading-relaxed text-ink" aria-label="SQL для синхронизации">
               {SYNC_DOCS_SQL}
               <button
-                className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-bg/15 hover:bg-bg/25"
+                className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-lg bg-surface hover:bg-tint-soft"
                 aria-label="Копировать"
                 onClick={() =>
                   navigator.clipboard

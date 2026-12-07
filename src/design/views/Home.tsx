@@ -271,7 +271,7 @@ export function Home(props: HomeProps) {
                       <i className="block h-full origin-left rounded-full bg-tint-strong" style={{ width: `${pct}%`, animation: "grow-x 1s var(--ease) both" }} />
                     </span>
                   </span>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-bg">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink">
                     <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
                   </span>
                 </button>
@@ -380,7 +380,7 @@ export function HomeEmpty({ onAdd, onScan, onDemo, onSurprise }: { onAdd: () => 
       </section>
       <div className={cn("grid gap-3", cards.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
         {cards.map((c, i) => (
-          <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "island !border-transparent")} style={{ ["--i" as string]: i + 2 }}>
+          <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "hero-soft !border-accent/25")} style={{ ["--i" as string]: i + 2 }}>
             <span className={cn("grid h-12 w-12 place-items-center rounded-2xl", c.primary ? "bg-tint text-tint-ink" : "bg-surface-2")}>
               <c.icon size={22} />
             </span>

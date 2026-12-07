@@ -44,12 +44,12 @@ import { Chip, Disclosure, EmptyState, Field, PageHeader, SearchInput, Segmented
 import { fmtClock, hueOf, plural } from "../util";
 
 type Sub = "packs" | "search" | "podcasts" | "collections" | "playlists";
-const TABS: [Sub, string, typeof Package][] = [
-  ["packs", "Паки", Package],
-  ["search", "Поиск станций", Globe2],
-  ["podcasts", "Подкасты", Mic2],
-  ["collections", "Музыка офлайн", Disc3],
-  ["playlists", "Каталоги M3U", FileText],
+const TABS: [Sub, string, string, typeof Package][] = [
+  ["packs", "Паки", "Готовые подборки", Package],
+  ["search", "Поиск станций", "Мировой эфир", Globe2],
+  ["podcasts", "Подкасты", "Шоу и выпуски", Mic2],
+  ["collections", "Музыка офлайн", "Скачать в плеер", Disc3],
+  ["playlists", "Каталоги M3U", "Списки потоков со всего мира", FileText],
 ];
 
 export interface DiscoverProps extends ViewProps {
@@ -68,7 +68,49 @@ export function Discover(p: DiscoverProps) {
         title="Обзор"
         subtitle="Радиостанции, подкасты, готовые подборки и музыка, которую можно скачать и слушать без интернета."
       />
-      <div className="sticky top-0 z-20 -mx-4 overflow-x-auto bg-bg/90 px-4 py-2.5 backdrop-blur-xl no-scrollbar lg:-mx-10 lg:px-10">
+
+      {/* Мобильная сетка разделов — все 5 функций сразу на виду без скрытой прокрутки */}
+      <div className="grid grid-cols-2 gap-2 md:hidden" role="tablist" aria-label="Разделы обзора">
+        {TABS.map(([id, label, hint, I], idx) => {
+          const active = sub === id;
+          const wide = idx === TABS.length - 1 && TABS.length % 2 === 1;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-pressed={active}
+              onClick={() => setSub(id)}
+              className={cn(
+                "flex items-center gap-2 rounded-2xl border p-2.5 text-left transition active:scale-[0.97]",
+                wide && "col-span-2",
+                active
+                  ? "border-transparent bg-tint text-tint-ink shadow-[0_8px_20px_-10px_color-mix(in_oklab,var(--tint)_80%,transparent)]"
+                  : "border-line bg-surface text-ink hover:bg-surface-2"
+              )}
+            >
+              <span
+                className={cn(
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl transition-colors",
+                  active ? "bg-black/10 text-tint-ink" : "bg-tint-soft text-accent"
+                )}
+              >
+                <I size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.8rem] font-bold leading-tight">{label}</span>
+                <span className={cn("mt-0.5 block truncate text-[0.68rem] leading-tight", active ? "opacity-75" : "text-muted")}>
+                  {hint}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Планшет / десктоп: компактная липкая панель */}
+      <div className="sticky top-0 z-20 -mx-4 hidden overflow-x-auto bg-bg/90 px-4 py-2.5 backdrop-blur-xl no-scrollbar md:block lg:-mx-10 lg:px-10">
         <div
           className="seg min-w-max"
           style={{ ["--n" as string]: TABS.length, ["--i" as string]: TABS.findIndex((t) => t[0] === sub) }}
@@ -76,8 +118,8 @@ export function Discover(p: DiscoverProps) {
           aria-label="Разделы обзора"
         >
           <span className="seg-thumb" />
-          {TABS.map(([id, label, I]) => (
-            <button key={id} role="tab" aria-pressed={sub === id} className="seg-btn !px-3.5 lg:!px-5" onClick={() => setSub(id)}>
+          {TABS.map(([id, label, , I]) => (
+            <button key={id} type="button" role="tab" aria-selected={sub === id} aria-pressed={sub === id} className="seg-btn !px-4 lg:!px-5" onClick={() => setSub(id)}>
               <I size={16} /> {label}
             </button>
           ))}
@@ -209,6 +251,7 @@ function Packs(p: DiscoverProps) {
       <div className="flex flex-wrap gap-2.5">
         <SearchInput className="min-w-[14rem] flex-1" value={q} onChange={setQ} placeholder="Найти пак, жанр или станцию" />
         <Segmented
+          className="w-full sm:w-auto"
           value={group}
           onChange={setGroup}
           ariaLabel="Тип паков"
@@ -365,6 +408,7 @@ function WebSearch(p: DiscoverProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2.5">
         <Segmented
+          className="w-full sm:w-auto"
           value={src}
           onChange={setSrc}
           ariaLabel="Источник каталога"
@@ -374,12 +418,14 @@ function WebSearch(p: DiscoverProps) {
             { id: "soma", label: "SomaFM" },
           ]}
         />
-        <SearchInput className="min-w-[14rem] flex-1" value={q} onChange={setQ} placeholder="Название, жанр, город…" />
-        {src === "rb" && (
-          <button className={cn("btn btn-ghost", filters && "!border-ink")} onClick={() => setFilters(!filters)}>
-            <SlidersHorizontal size={16} /> Фильтры
-          </button>
-        )}
+        <div className="flex min-w-[14rem] flex-1 gap-2">
+          <SearchInput className="min-w-0 flex-1" value={q} onChange={setQ} placeholder="Название, жанр, город…" />
+          {src === "rb" && (
+            <button type="button" className={cn("btn btn-ghost shrink-0 !px-3.5", filters && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
+              <SlidersHorizontal size={16} /> Фильтры
+            </button>
+          )}
+        </div>
       </div>
 
       {src === "rb" && (
@@ -637,7 +683,7 @@ function Podcasts(p: DiscoverProps) {
             filteredEps.map((e, i) => (
               <div key={e.id} className="row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2.5 rise" style={{ ["--i" as string]: Math.min(i, 12) }}>
                 <button
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-bg transition active:scale-90"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition active:scale-90"
                   aria-label={`Слушать ${e.name}`}
                   onClick={() => void playEpisodes(filteredEps, i)}
                 >
@@ -911,6 +957,7 @@ function Collections(p: DiscoverProps) {
 
       <div className="flex flex-wrap gap-2.5">
         <Segmented
+          className="w-full sm:w-auto"
           value={mode}
           onChange={setMode}
           ariaLabel="Тип поиска"
@@ -1239,6 +1286,7 @@ function M3U(p: DiscoverProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2.5">
         <Segmented
+          className="w-full sm:w-auto"
           value={type}
           onChange={setType}
           ariaLabel="Тип плейлистов"

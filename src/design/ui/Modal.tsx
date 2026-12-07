@@ -198,14 +198,14 @@ export function Toasts() {
         const I = t.kind === "ok" ? CheckCircle2 : t.kind === "error" ? TriangleAlert : Info;
         return (
           <div key={t.id} className="island pointer-events-auto flex max-w-[min(26rem,calc(100vw-2rem))] items-center gap-3 !rounded-2xl py-2.5 pl-3.5 pr-2.5 text-sm font-medium" style={{ animation: "toast-in .5s var(--spring) both" }}>
-            <I size={18} className={cn("shrink-0", t.kind === "error" ? "text-[#ff8a7e]" : "text-tint")} />
+            <I size={18} className={cn("shrink-0", t.kind === "error" ? "text-bad" : "text-accent")} />
             <span className="min-w-0 flex-1 leading-snug">{t.msg}</span>
             {t.action && (
-              <button type="button" className="shrink-0 rounded-lg bg-white/12 px-2.5 py-1.5 text-xs font-bold text-tint transition hover:bg-white/20" onClick={() => { t.action!.run(); dismissToast(t.id); }}>
+              <button type="button" className="shrink-0 rounded-lg bg-current/10 px-2.5 py-1.5 text-xs font-bold text-accent transition hover:bg-current/18" onClick={() => { t.action!.run(); dismissToast(t.id); }}>
                 {t.action.label}
               </button>
             )}
-            <button type="button" className="grid h-7 w-7 shrink-0 place-items-center rounded-full opacity-60 hover:bg-white/12 hover:opacity-100" onClick={() => dismissToast(t.id)} aria-label="Закрыть"><X size={14} /></button>
+            <button type="button" className="grid h-7 w-7 shrink-0 place-items-center rounded-full opacity-60 hover:bg-current/12 hover:opacity-100" onClick={() => dismissToast(t.id)} aria-label="Закрыть"><X size={14} /></button>
           </div>
         );
       })}

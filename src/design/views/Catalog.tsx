@@ -242,7 +242,7 @@ export function Catalog(p: CatalogProps) {
           <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U}>
             <Download size={16} /> <span className="hidden sm:inline">M3U</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-[#ff8a7e] disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)}>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-bad disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)}>
             <Trash2 size={16} />
           </button>
         </div>

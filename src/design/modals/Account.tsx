@@ -301,10 +301,10 @@ export function AccountModal({
             </div>
             {revealedCode && (
               <div className="island flex items-center gap-2 !rounded-2xl p-4 font-mono text-lg font-bold tracking-[0.18em]" style={{ animation: "pop-in .4s var(--spring) both" }}>
-                <span className="flex-1 break-all text-tint">{revealedCode}</span>
+                <span className="flex-1 break-all text-accent">{revealedCode}</span>
                 <button
                   type="button"
-                  className="grid h-9 w-9 place-items-center rounded-lg bg-white/15 hover:bg-white/25"
+                  className="grid h-9 w-9 place-items-center rounded-lg bg-current/10 hover:bg-current/18"
                   aria-label="Копировать"
                   onClick={() => navigator.clipboard.writeText(revealedCode).then(() => toast("Код скопирован", "ok")).catch(() => toast("Не удалось скопировать", "error"))}
                 >
@@ -561,12 +561,12 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
             <div className="island relative overflow-hidden !rounded-3xl p-6">
               <div className="rings-bg pointer-events-none absolute inset-0 opacity-40" />
               <div className="eyebrow relative opacity-65">Код восстановления</div>
-              <div className="relative mt-3 break-all font-mono text-[1.5rem] font-bold leading-tight tracking-[0.14em] text-tint md:text-2xl">
+              <div className="relative mt-3 break-all font-mono text-[1.5rem] font-bold leading-tight tracking-[0.14em] text-accent md:text-2xl">
                 {shownKey}
               </div>
               <button
                 type="button"
-                className="btn btn-sm relative mt-4 bg-white/15 text-white hover:bg-white/25"
+                className="btn btn-sm relative mt-4 bg-current/10 text-[var(--island-fg)] hover:bg-current/18"
                 onClick={() =>
                   navigator.clipboard
                     .writeText(shownKey)
@@ -578,7 +578,7 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
               </button>
             </div>
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line p-4 text-sm font-medium">
-              <span className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition", saved ? "border-ink bg-ink text-bg" : "border-line")}>
+              <span className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition", saved ? "border-tint bg-tint text-tint-ink" : "border-line")}>
                 {saved && <Check size={13} strokeWidth={3.5} />}
               </span>
               <input type="checkbox" className="sr-only" checked={saved} onChange={(e) => setSaved(e.target.checked)} />

@@ -64,7 +64,7 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
         key="compact"
         className={cn(
           "island relative inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-2 !rounded-full p-1.5 pr-2",
-          playing && "shadow-[0_20px_46px_-14px_rgb(0_0_0/0.72),0_0_0_1px_var(--island-border)_inset,0_0_26px_-8px_color-mix(in_oklab,var(--tint)_42%,transparent)]",
+          playing && "shadow-[var(--island-shadow),0_0_0_1px_var(--island-border)_inset,0_0_24px_-8px_color-mix(in_oklab,var(--tint)_55%,transparent)]",
           className
         )}
         style={{ animation: "pop-in .45s var(--spring) both" }}
@@ -76,7 +76,7 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
           title={`${s.name} — открыть полноэкранный плеер`}
           className="group flex min-w-0 items-center gap-2.5 rounded-full pr-1 text-left"
         >
-          <div className="relative h-10 w-10 shrink-0 rounded-full ring-1 ring-white/15">
+          <div className="relative h-10 w-10 shrink-0 rounded-full ring-1 ring-current/15">
             <div
               className="h-full w-full overflow-hidden rounded-full"
               style={{
@@ -86,12 +86,12 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
             >
               <Cover s={s} size={40} radius={50} />
             </div>
-            <span className="pointer-events-none absolute inset-0 m-auto h-2.5 w-2.5 rounded-full bg-[var(--island-bg)] ring-1 ring-white/30" />
+            <span className="pointer-events-none absolute inset-0 m-auto h-2.5 w-2.5 rounded-full bg-[var(--island-bg)] ring-1 ring-current/25" />
           </div>
           <div className="min-w-0 max-w-[7.5rem] sm:max-w-[10rem]">
             <div className="truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
-            <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-[#ff9a8f]" : "opacity-65")}>
-              <Eq active={playing} className="!h-2.5 text-tint" />
+            <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
+              <Eq active={playing} className="!h-2.5 text-accent" />
               <span className="truncate">{error ? "Сбой" : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}</span>
             </div>
           </div>
@@ -130,14 +130,14 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
         </div>
         <div className="min-w-0 flex-1">
           <Marquee key={s.id + title} className="text-[0.95rem] font-semibold leading-tight">{title}</Marquee>
-          <div className={cn("mt-0.5 truncate text-[0.78rem]", error ? "text-[#ff9a8f]" : "opacity-65")}>{sub}</div>
+          <div className={cn("mt-0.5 truncate text-[0.78rem]", error ? "text-bad" : "opacity-65")}>{sub}</div>
         </div>
       </button>
 
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
       <button type="button" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform duration-300 hover:scale-105 active:scale-90 lg:h-12 lg:w-12" style={{ transitionTimingFunction: "var(--spring)" }}>
-        {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-tint" />}
+        {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-accent" />}
         <PlayPause playing={playing || loading} size={20} />
       </button>
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
@@ -152,11 +152,11 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
       <button type="button" className="island-btn hidden lg:grid" aria-label="Развернуть плеер" title="Полноэкранный плеер" onClick={open}><ChevronUp size={20} /></button>
 
       {/* лента эфира / прогресс подкаста */}
-      <div className="pointer-events-none absolute inset-x-4 bottom-[3px] text-tint lg:inset-x-5">
+      <div className="pointer-events-none absolute inset-x-4 bottom-[3px] text-accent dark:text-tint lg:inset-x-5">
         {p.isLive ? (
           <Ribbon active={playing} loading={loading} height={10} thin />
         ) : (
-          <div className="h-[3px] overflow-hidden rounded-full bg-white/15"><i className="block h-full origin-left rounded-full bg-tint transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
+          <div className="h-[3px] overflow-hidden rounded-full bg-current/15"><i className="block h-full origin-left rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
         )}
       </div>
     </div>
