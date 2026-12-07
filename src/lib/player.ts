@@ -461,29 +461,48 @@ class Engine {
     this.catalog = new Map(list.map((s) => [s.id, s]));
     const cur = this.state.station;
     if (cur) {
-      const fresh = this.catalog.get(cur.id);
+      const clean = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+      const curUrl = cur.url ? clean(cur.url) : "";
+      const fresh =
+        this.catalog.get(cur.id) ??
+        (!cur.id.startsWith("pli:") && !cur.id.startsWith("ambient:") && curUrl
+          ? list.find((s) => s.url && clean(s.url) === curUrl)
+          : undefined);
       if (!fresh) {
         // эмбиент, предпросмотр и треки плейлистов не лежат в каталоге — их не трогаем
         if (!this.lookup(cur.id) && !this.state.fallback) this.stop();
       } else if (fresh !== cur) {
-        const urlChanged = fresh.url !== cur.url;
-        this.set({ station: fresh });
-        if (urlChanged && this.state.status === "playing") void this.play(fresh, this.state.queue, { sourcePlaylistId: this.state.sourcePlaylistId, sourceContext: this.state.sourceContext });
-        else this.updateMediaSession();
+        const idChanged = fresh.id !== cur.id;
+        const urlChanged = clean(fresh.url) !== curUrl;
+        const nextQueue = idChanged
+          ? this.state.queue.map((qid) => (qid === cur.id ? fresh.id : qid))
+          : this.state.queue;
+        this.set({ station: fresh, queue: nextQueue });
+        if (idChanged) {
+          void setSetting("lastStationId", fresh.id);
+          void setSetting("lastQueue", nextQueue);
+        }
+        if (urlChanged && this.state.status === "playing") {
+          void this.play(fresh, nextQueue, { sourcePlaylistId: this.state.sourcePlaylistId, sourceContext: this.state.sourceContext });
+        } else {
+          this.updateMediaSession();
+        }
       }
     }
   }
 
   /** Восстановить последнюю станцию/позицию без автозапуска. */
   async restore() {
-    const [id, savedQueue, savedPlaylistId] = await Promise.all([
+    const [id, savedQueue, savedPlaylistId, savedSnapshot, savedSourceContext] = await Promise.all([
       getSetting<string | null>("lastStationId", null),
       getSetting<string[]>("lastQueue", []),
       getSetting<string | null>("lastSourcePlaylistId", null),
+      getSetting<Station | null>("lastStationSnapshot", null),
+      getSetting<PlayerSourceContext | null>("lastSourceContext", null),
     ]);
     let queue = Array.isArray(savedQueue) ? savedQueue.filter((x): x is string => typeof x === "string") : [];
     let sourcePlaylistId = savedPlaylistId;
-    let sourceContext: PlayerSourceContext | null = null;
+    let sourceContext: PlayerSourceContext | null = savedSourceContext ?? null;
     if (sourcePlaylistId) {
       try {
         const row = await db.settings.get(`pl:${sourcePlaylistId}`);
@@ -523,6 +542,12 @@ class Engine {
       } catch {
         // Повреждённый/удалённый плейлист не должен ломать восстановление обычной станции.
       }
+    }
+
+    // Если последняя станция не добавлялась в каталог (Обзор, M3U, «Удиви меня»), восстанавливаем из сохранённого снимка.
+    if (!st && id && !id.startsWith("ambient:") && savedSnapshot && savedSnapshot.id === id && typeof savedSnapshot.url === "string") {
+      st = savedSnapshot;
+      this.pin([st]);
     }
 
     if (st && !this.state.station) {
@@ -583,6 +608,13 @@ class Engine {
     void setSetting("lastStationId", station.id);
     void setSetting("lastQueue", this.state.queue);
     void setSetting("lastSourcePlaylistId", this.state.sourcePlaylistId);
+    void setSetting("lastSourceContext", this.state.sourceContext);
+    if (!station.id.startsWith("ambient:")) {
+      const now = Date.now();
+      const snap = { ...station, lastPlayedAt: now };
+      void setSetting("lastStationSnapshot", snap);
+      void setSetting("lastPlayedStation", { station: snap, ts: now });
+    }
     this.updateMediaSession();
     try {
       await this.attach(station, my);
@@ -614,9 +646,15 @@ class Engine {
   }
 
   private recordPlay(station: Station) {
+    const now = Date.now();
+    if (!station.id.startsWith("ambient:")) {
+      const snap = { ...station, lastPlayedAt: now };
+      void setSetting("lastStationSnapshot", snap);
+      void setSetting("lastPlayedStation", { station: snap, ts: now });
+    }
     void db.stations.where("id").equals(station.id).modify((s) => {
       s.plays = (s.plays || 0) + 1;
-      s.lastPlayedAt = Date.now();
+      s.lastPlayedAt = now;
     });
   }
 
@@ -801,8 +839,10 @@ class Engine {
       navigator.mediaSession.playbackState = "none";
     }
     void setSetting("lastStationId", null);
+    void setSetting("lastStationSnapshot", null);
     void setSetting("lastQueue", []);
     void setSetting("lastSourcePlaylistId", null);
+    void setSetting("lastSourceContext", null);
   }
 
   step(dir: 1 | -1) {

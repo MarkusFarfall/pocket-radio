@@ -105,7 +105,7 @@ export function AppShell(p: ShellProps) {
           <ThemeButton className="hidden sm:inline-flex" />
           <button className="btn btn-tint btn-sm hidden sm:inline-flex" onClick={p.onAdd}><Plus size={17} strokeWidth={2.4} /> Станция</button>
           <button className="btn btn-tint btn-icon btn-sm sm:hidden" aria-label="Добавить станцию" onClick={p.onAdd}><Plus size={18} strokeWidth={2.4} /></button>
-          <button className="lg:hidden" aria-label="Аккаунт" onClick={p.onAccount}><Avatar user={p.user} size={36} /></button>
+          <button type="button" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 lg:hidden" aria-label="Аккаунт" onClick={p.onAccount}><Avatar user={p.user} size={36} /></button>
         </header>
 
         {p.banner}

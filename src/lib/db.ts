@@ -317,6 +317,8 @@ export async function clearHistory() {
       delete s.resumeUpdatedAt;
     });
     await db.settings.where(":id").startsWith("pp:").delete();
+    await db.settings.delete("lastPlayedStation");
+    await db.settings.delete("lastStationSnapshot");
   });
 }
 

@@ -332,7 +332,7 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
           />
         </SettingRow>
         {cloudCapable && user && (
-          <SettingRow title="Обмен вручную" desc="Мгновенная синхронизация документов или резервный снимок">
+          <SettingRow title="Обмен вручную" desc="Мгновенная синхронизация документов или резервный снимок" stack>
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-ink btn-sm" disabled={!online || busy || sync.phase === "syncing"} onClick={() => void handleSyncNow()}>
                 {busy || sync.phase === "syncing" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Синхронизировать
@@ -442,7 +442,7 @@ function Appearance() {
       </SettingGroup>
       <SettingGroup title="Плеер">
         <SettingRow title="Движение обложки" desc="Что происходит вокруг обложки, пока играет музыка" stack>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
             {(
               [
                 ["rings", "Кольца", "Расходящиеся волны"],
@@ -454,7 +454,7 @@ function Appearance() {
                 key={id}
                 onClick={() => setAppearance({ artMotion: id })}
                 aria-pressed={ap.artMotion === id}
-                className={cn("rounded-2xl border p-2.5 text-left transition active:scale-95", ap.artMotion === id ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2")}
+                className={cn("min-w-0 rounded-2xl border p-2 text-left transition active:scale-95 sm:p-2.5", ap.artMotion === id ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2")}
               >
                 <div className="relative">
                   <div data-art={id} className="art aspect-[4/3] w-full !rounded-xl" data-playing="true">
@@ -467,8 +467,8 @@ function Appearance() {
                     )}
                   </div>
                 </div>
-                <div className="mt-2 text-sm font-bold">{l}</div>
-                <div className="text-xs text-muted">{d}</div>
+                <div className="mt-2 truncate text-xs font-bold sm:text-sm">{l}</div>
+                <div className="line-clamp-2 text-[0.68rem] leading-tight text-muted sm:text-xs">{d}</div>
               </button>
             ))}
           </div>
@@ -512,16 +512,16 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
         <SettingRow title="Таймер сна" desc="Включается в полноэкранном плеере; звук плавно затихает последние 20 секунд." />
       </SettingGroup>
       <SettingGroup title="Звук">
-        <SettingRow icon={Activity} title="Эквалайзер" desc="10 полос, профили, предусиление и режим сравнения A/B">
-          <div className="flex items-center gap-3">
+        <SettingRow icon={Activity} title="Эквалайзер" desc="10 полос, профили, предусиление и режим сравнения A/B" stackMobile>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
             <button className="btn btn-ghost btn-sm" onClick={onEqualizer} aria-label="Настроить эквалайзер">Настроить</button>
             <Toggle checked={pl.equalizer.enabled} onChange={(enabled) => player.updateEqualizer({ ...pl.equalizer, enabled })} label="Включить эквалайзер" />
           </div>
         </SettingRow>
       </SettingGroup>
       <SettingGroup title="Приложение">
-        <SettingRow title="Стартовый раздел" desc="Открывать при запуске">
-          <Select label="Стартовый раздел" value={prefs.startTab} onChange={(v) => setAppPrefs({ startTab: v as Tab })} className="w-40">
+        <SettingRow title="Стартовый раздел" desc="Открывать при запуске" stackMobile>
+          <Select label="Стартовый раздел" value={prefs.startTab} onChange={(v) => setAppPrefs({ startTab: v as Tab })} className="w-full sm:w-44">
             <option value="home">Главная</option>
             <option value="catalog">Каталог</option>
             <option value="playlists">Плейлисты</option>
@@ -582,8 +582,8 @@ function Offline({ onShowOffline, onShowRecovery }: SettingsProps) {
           </div>
         </SettingRow>
         {(onShowOffline || onShowRecovery) && (
-          <SettingRow title="Посмотреть окна" desc="Предпросмотр уведомлений о потере и возвращении связи">
-            <div className="flex gap-2">
+          <SettingRow title="Посмотреть окна" desc="Предпросмотр уведомлений о потере и возвращении связи" stackMobile>
+            <div className="flex flex-wrap gap-2">
               {onShowOffline && <button className="btn btn-ghost btn-sm" onClick={onShowOffline}>Пропал</button>}
               {onShowRecovery && <button className="btn btn-ghost btn-sm" onClick={onShowRecovery}>Вернулся</button>}
             </div>
@@ -592,7 +592,7 @@ function Offline({ onShowOffline, onShowRecovery }: SettingsProps) {
       </SettingGroup>
 
       <section>
-        <div className="mb-2 flex items-center justify-between px-1">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="eyebrow" data-setting="Сцены эмбиента">Сцены эмбиента (нажмите, чтобы послушать)</div>
           <button
             className={cn("chip !h-7 !text-xs", res.scene === "auto" && "is-on")}
@@ -725,7 +725,7 @@ function Data({ stations, playlists = [], online, onClearStations }: SettingsPro
       />
 
       <SettingGroup title="Резервная копия и экспорт">
-        <SettingRow icon={Download} title="Скачать резервную копию" desc="JSON — каталог, плейлисты и прогресс; скачанное аудио в копию не входит">
+        <SettingRow icon={Download} title="Скачать резервную копию" desc="JSON — каталог, плейлисты и прогресс; скачанное аудио в копию не входит" stackMobile>
           <div className="flex gap-2">
             <button className="btn btn-ink btn-sm" onClick={() => void handleExportJson()}>JSON</button>
             <button className="btn btn-ghost btn-sm" onClick={handleExportM3U}>M3U</button>

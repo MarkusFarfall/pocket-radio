@@ -26,7 +26,7 @@ import {
   addMany, db, deleteStation, deleteStations, draftToStation, removeTrack, restoreStation, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
-  copyAddressAction, installManualHint, useEvents, useInstall, useOfflineItems, useOnline, useSavedStation, useSavedTracks, useSessions, useStations,
+  copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedStation, useSavedTracks, useSessions, useStations,
 } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
@@ -38,7 +38,7 @@ import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience"
 import { installStarter } from "./lib/starter";
 import { surpriseFromCatalog } from "./lib/surprise";
 import { startSync, syncAvailable } from "./lib/sync";
-import { hueOf, parseShare } from "./lib/templates";
+import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
 
@@ -87,6 +87,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const sessions = useSessions() ?? [];
   const events = useEvents() ?? [];
   const savedTracks = useSavedTracks() ?? [];
+  const lastPlayed = useLastPlayedStation();
 
   const p = usePlayer();
   const pt = usePlayerTime();
@@ -438,7 +439,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     [activeStation, p.station, p.queue]
   );
 
-  const cleanUrl = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+  const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
   const stationUrlSet = useMemo(() => new Set(stations.map((s) => cleanUrl(s.url))), [stations]);
 
   const isAddedDraft = useCallback(
@@ -452,19 +453,58 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     });
   }, []);
 
+  const handleToggleDraft = useCallback(
+    (d: Draft) => {
+      const targetUrl = d.url ? cleanUrl(d.url) : "";
+      const existing = stations.find((s) => (d.id && s.id === d.id) || (targetUrl && cleanUrl(s.url) === targetUrl));
+      if (existing) {
+        if (player.getState().station?.id === existing.id) {
+          player.setEphemeral([existing]);
+        }
+        void deleteStation(existing.id).then(() => {
+          toast(`«${existing.name}» убрана из каталога`, "info", {
+            label: "Вернуть",
+            run: () => void restoreStation(existing),
+          });
+        });
+      } else {
+        void addMany([d]).then((added) => {
+          if (added) toast(`«${d.name ?? "Станция"}» добавлена в каталог`, "ok");
+        });
+      }
+    },
+    [stations]
+  );
+
   const handlePreviewDraft = useCallback(
     (d: Draft, list?: Draft[], sourceTitle?: string) => {
       const url = d.url;
-      const existing = url ? stations.find((s) => cleanUrl(s.url) === cleanUrl(url)) : undefined;
-      const st = existing ?? draftToStation(d);
-      const pool = (list && list.length ? list : [d]).map((item) => {
-        const u = item.url;
-        const ex = u ? stations.find((s) => cleanUrl(s.url) === cleanUrl(u)) : undefined;
-        return ex ?? draftToStation(item);
+      const targetUrl = url ? cleanUrl(url) : "";
+      const cur = player.getState();
+      if (
+        cur.station &&
+        cur.status !== "idle" &&
+        cur.status !== "error" &&
+        ((d.id && cur.station.id === d.id) || (targetUrl && cleanUrl(cur.station.url) === targetUrl))
+      ) {
+        player.toggle();
+        return;
+      }
+      const rawPool = list && list.length ? list : [d];
+      let picked: Station | undefined;
+      const pool = rawPool.map((item) => {
+        const u = item.url ? cleanUrl(item.url) : "";
+        const ex = stations.find((s) => (item.id && s.id === item.id) || (u && cleanUrl(s.url) === u));
+        const built = ex ?? draftToStation(item);
+        if (!picked && (item === d || (item.id && item.id === d.id) || (targetUrl && u === targetUrl))) {
+          picked = built;
+        }
+        return built;
       });
+      const st = picked ?? (targetUrl ? stations.find((s) => cleanUrl(s.url) === targetUrl) : undefined) ?? draftToStation(d);
+      if (!pool.some((x) => x.id === st.id)) pool.unshift(st);
       player.setEphemeral(pool);
       const queue = pool.map((x) => x.id);
-      if (!queue.includes(st.id)) queue.unshift(st.id);
       onPlay(st, queue, sourceTitle ? { kind: "collection", title: sourceTitle } : undefined);
     },
     [stations, onPlay]
@@ -493,14 +533,21 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     else onOpenAuth();
   }, [auth.user, onOpenAuth]);
 
-  const handleDeleteStation = useCallback(async (s: Station) => {
-    if (player.getState().station?.id === s.id) player.stop();
-    await deleteStation(s.id);
-    toast(`«${s.name}» удалена`, "info", {
-      label: "Вернуть",
-      run: () => void restoreStation(s),
-    });
-  }, []);
+  const handleDeleteStation = useCallback(
+    async (s: Station) => {
+      const target = stations.find((x) => x.id === s.id || (!!s.url && cleanUrl(x.url) === cleanUrl(s.url))) ?? s;
+      const cur = player.getState().station;
+      if (cur && (cur.id === target.id || (!!target.url && cleanUrl(cur.url) === cleanUrl(target.url)))) {
+        player.stop();
+      }
+      await deleteStation(target.id);
+      toast(`«${target.name}» удалена`, "info", {
+        label: "Вернуть",
+        run: () => void restoreStation(target),
+      });
+    },
+    [stations]
+  );
 
   const handleClearStations = useCallback(() => {
     player.stop();
@@ -616,13 +663,17 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         ) : (
           <div key={tab} className="page-enter">
             {tab === "home" &&
-              (stations.length === 0 && (!activeStation || activeStation.id.startsWith("ambient:")) ? (
+              (stations.length === 0 &&
+              (!activeStation || activeStation.id.startsWith("ambient:")) &&
+              (!lastPlayed || lastPlayed.station.id.startsWith("ambient:")) ? (
                 <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={() => setScanOpen(true)} onSurprise={onSurprise} />
               ) : (
                 <Home
                   {...viewProps}
                   activeStation={activeStation}
                   activeQueue={p.queue}
+                  playStatus={playStatus}
+                  lastPlayed={lastPlayed}
                   surpriseBusy={surpriseBusy}
                   sessions={sessions}
                   playlists={playlists}
@@ -630,6 +681,15 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   onSurprise={onSurprise}
                   onAddToCatalog={(s) => {
                     void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
+                  }}
+                  onRemoveFromCatalog={(s) => {
+                    if (player.getState().station?.id === s.id) player.setEphemeral([s]);
+                    void deleteStation(s.id).then(() =>
+                      toast(`«${s.name}» убрана из каталога`, "info", {
+                        label: "Вернуть",
+                        run: () => void restoreStation(s),
+                      })
+                    );
                   }}
                   onOpenPlaylist={(id) => {
                     setOpenPlaylistId(id);
@@ -668,7 +728,11 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 {...viewProps}
                 isAdded={isAddedDraft}
                 onAddDrafts={handleAddDrafts}
+                onToggleDraft={handleToggleDraft}
                 onPreview={handlePreviewDraft}
+                activeStation={activeStation}
+                playStatus={playStatus}
+                nowMetaTitle={p.meta?.title ? [p.meta.artist, p.meta.title].filter(Boolean).join(" — ") : null}
               />
             )}
             {tab === "stats" && <Stats sessions={sessions} events={events} />}
@@ -726,7 +790,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
       <StationMenu
         station={menuStation}
-        inCatalog={!!menuStation && stations.some((x) => x.id === menuStation.id)}
+        inCatalog={!!menuStation && stations.some((x) => x.id === menuStation.id || (!!menuStation.url && cleanUrl(x.url) === cleanUrl(menuStation.url)))}
         onClose={() => setMenuStation(null)}
         onPlay={(s) => {
           const inCat = stations.some((x) => x.id === s.id);

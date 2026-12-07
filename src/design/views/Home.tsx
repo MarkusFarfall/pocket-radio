@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { BookmarkCheck, Clock, Copy, Ellipsis, Flame, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
-import type { Playlist, SavedTrack, Session, Station } from "../types";
+import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
 import { trackLabel } from "../../lib/db";
 import { daySeries, startOfDay, streakDays, todaySeconds } from "../statsMath";
 import { Cover } from "../ui/Cover";
@@ -15,12 +15,15 @@ import { fmtDuration, greeting, hueOf, initials } from "../util";
 export interface HomeProps extends ViewProps {
   activeStation?: Station | null;
   activeQueue?: string[];
+  playStatus?: PlayStatus;
+  lastPlayed?: { station: Station; ts: number } | null;
   surpriseBusy?: boolean;
   sessions: Session[];
   playlists: Playlist[];
   savedTracks: SavedTrack[];
   onSurprise: () => void;
   onAddToCatalog?: (s: Station) => void;
+  onRemoveFromCatalog?: (s: Station) => void;
   onOpenPlaylist: (id: string) => void;
   onPlayPlaylist?: (pl: Playlist) => void;
   onRemoveTrack: (id: number) => void;
@@ -59,9 +62,12 @@ function copyText(text: string, okMsg: string) {
     .catch(() => toast("Не удалось скопировать", "error"));
 }
 
+const cleanUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+
 export function Home(props: HomeProps) {
-  const { stations, activeStation, activeQueue, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
+  const { stations, activeStation, activeQueue, playStatus, lastPlayed, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
   const [spin, setSpin] = useState(false);
+  const [justAddedUrl, setJustAddedUrl] = useState<string | null>(null);
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite), [stations]);
   const picks = useMemo(() => stations.filter((s) => !s.favorite && s.kind !== "vod").sort((a, b) => b.plays - a.plays).slice(0, 4), [stations]);
@@ -69,15 +75,34 @@ export function Home(props: HomeProps) {
   const week = useMemo(() => daySeries(sessions, 7), [sessions]);
   const [allTracks, setAllTracks] = useState(false);
 
+  const findCatalogMatch = (st?: Station | null) =>
+    st ? stations.find((s) => s.id === st.id || (st.url && cleanUrl(s.url) === cleanUrl(st.url))) : undefined;
+
   const liveCandidate = activeStation && !activeStation.id.startsWith("ambient:") ? activeStation : null;
-  const hero = liveCandidate ?? recent[0] ?? favs[0] ?? stations[0];
+  const lastCandidate = useMemo(() => {
+    const lp = lastPlayed && !lastPlayed.station.id.startsWith("ambient:") ? lastPlayed : null;
+    const catTop = recent[0];
+    if (lp && (!catTop || lp.ts >= (catTop.lastPlayedAt ?? 0))) {
+      const matched = findCatalogMatch(lp.station);
+      return matched ? { ...lp.station, ...matched } : lp.station;
+    }
+    return catTop ?? null;
+  }, [lastPlayed, recent, stations]);
+
+  const hero = liveCandidate ?? lastCandidate ?? favs[0] ?? stations[0];
   if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onSurprise={props.onSurprise} />;
 
-  const heroInCatalog = stations.some((s) => s.id === hero.id);
+  const heroCatalogStation = findCatalogMatch(hero);
+  const heroInCatalog = !!heroCatalogStation;
+  const heroUrlKey = cleanUrl(hero.url);
+  const canToggleJustAdded = heroInCatalog && !!heroUrlKey && justAddedUrl === heroUrlKey && !!props.onRemoveFromCatalog;
   const defaultQueue = (recent.length ? recent : favs.length ? favs : stations).map((s) => s.id);
   const heroQueue = liveCandidate && hero.id === liveCandidate.id && activeQueue?.length ? activeQueue : defaultQueue.length ? defaultQueue : [hero.id];
-  const otherRecent = recent.filter((s) => s.id !== hero.id).slice(0, 3);
-  const heroNow = nowId === hero.id && nowPlaying;
+  const otherRecent = recent.filter((s) => s.id !== hero.id && (!hero.url || cleanUrl(s.url) !== heroUrlKey)).slice(0, 3);
+  const heroCurrent = !!nowId && (nowId === hero.id || (!!activeStation?.url && cleanUrl(activeStation.url) === heroUrlKey));
+  const heroLoading = heroCurrent && playStatus === "loading";
+  const heroNow = heroCurrent && (playStatus ? playStatus === "playing" : nowPlaying);
+  const hasPlayedBefore = !!(liveCandidate || lastCandidate);
   const isSpinning = spin || !!surpriseBusy;
   const today = todaySeconds(sessions);
   const streak = streakDays(sessions);
@@ -118,47 +143,127 @@ export function Home(props: HomeProps) {
         <span className="pointer-events-none absolute -bottom-8 right-2 select-none font-display text-[10rem] font-extrabold uppercase leading-none tracking-tighter opacity-[0.05] md:hidden" aria-hidden>
           {initials(hero.name)}
         </span>
-        <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:gap-8">
-          <div className="flex items-center gap-4 md:flex-1 md:gap-7">
-            <Cover s={hero} size={124} radius={26} playing={heroNow} className="!size-[6.5rem] shadow-[0_24px_44px_-18px_rgb(0_0_0/0.45)] md:!size-[9.5rem]" />
-            <div className="min-w-0 flex-1">
-              <div className="eyebrow !text-current mb-2 flex items-center gap-2 opacity-70">
-                {heroNow ? (
-                  <>
-                    <Eq active className="!h-3" /> Играет сейчас
-                  </>
-                ) : liveCandidate ? (
-                  "Продолжить"
-                ) : recent[0] ? (
-                  "Продолжить"
-                ) : (
-                  "Для начала"
-                )}
-              </div>
-              <h2 className="font-display text-[1.6rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-[2.7rem]">{hero.name}</h2>
-              <p className="mt-2 text-sm opacity-75 md:text-base">{[hero.genre, hero.city].filter(Boolean).join(" · ")}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => onPlay(hero, heroQueue)}
-                  className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
-                >
-                  {heroNow ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
-                  {heroNow ? "Пауза" : hero.kind === "vod" ? "Продолжить" : "Слушать"}
-                </button>
-                {!heroInCatalog && !hero.id.startsWith("pli:") && props.onAddToCatalog && (
+        {/* На телефоне кнопка «⋯» аккуратно вынесена в правый верхний угол карточки */}
+        <button
+          type="button"
+          onClick={() => onMore(heroCatalogStation ?? hero)}
+          className="absolute right-3.5 top-3.5 z-10 grid h-9 w-9 place-items-center rounded-full bg-current/10 transition hover:bg-current/18 active:scale-90 md:hidden"
+          aria-label="Действия со станцией"
+        >
+          <Ellipsis size={19} />
+        </button>
+        <div className="relative flex flex-col gap-5 md:flex-row md:items-center md:gap-8">
+          <div className="min-w-0 md:flex md:flex-1 md:items-center md:gap-7">
+            <div className="flex items-center gap-4 md:contents">
+              <Cover s={hero} size={124} radius={26} playing={heroNow} className="!size-[5.5rem] shrink-0 shadow-[0_24px_44px_-18px_rgb(0_0_0/0.45)] sm:!size-[6.5rem] md:!size-[9.5rem]" />
+              <div className="min-w-0 flex-1 pr-9 md:pr-0">
+                <div className="eyebrow !text-current mb-1.5 flex items-center gap-2 opacity-70 md:mb-2">
+                  {heroLoading ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" /> Подключаемся…
+                    </>
+                  ) : heroNow ? (
+                    <>
+                      <Eq active className="!h-3" /> Играет сейчас
+                    </>
+                  ) : hasPlayedBefore ? (
+                    "Продолжить"
+                  ) : (
+                    "Для начала"
+                  )}
+                </div>
+                <h2 className="line-clamp-2 break-words [overflow-wrap:anywhere] font-display text-[1.35rem] font-bold leading-[1.08] tracking-[-0.035em] sm:text-[1.65rem] md:line-clamp-none md:text-[2.6rem]">
+                  {hero.name}
+                </h2>
+                <p className="mt-1.5 line-clamp-2 text-sm opacity-75 md:mt-2 md:text-base">{[hero.genre, hero.city].filter(Boolean).join(" · ")}</p>
+                {/* На ПК кнопки остаются под заголовком, на телефоне — вынесены на всю ширину ниже */}
+                <div className="mt-4 hidden flex-wrap items-center gap-2 md:flex">
                   <button
                     type="button"
-                    onClick={() => props.onAddToCatalog!(hero)}
-                    className="btn btn-lg btn-pill bg-current/12"
+                    onClick={() => onPlay(hero, heroQueue)}
+                    className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
                   >
-                    <Plus size={18} /> В каталог
+                    {heroLoading ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : heroNow ? (
+                      <Pause size={18} fill="currentColor" strokeWidth={0} />
+                    ) : (
+                      <Play size={18} fill="currentColor" strokeWidth={0} />
+                    )}
+                    {heroLoading ? "Подключение…" : heroNow ? "Пауза" : hero.kind === "vod" ? "Продолжить" : "Слушать"}
                   </button>
-                )}
-                <button type="button" onClick={() => onMore(hero)} className="btn btn-lg btn-pill btn-icon bg-current/10" aria-label="Действия">
-                  <Ellipsis size={20} />
-                </button>
+                  {!heroInCatalog && !hero.id.startsWith("pli:") && props.onAddToCatalog && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJustAddedUrl(heroUrlKey);
+                        props.onAddToCatalog!(hero);
+                      }}
+                      className="btn btn-lg btn-pill bg-current/12"
+                    >
+                      <Plus size={18} /> В каталог
+                    </button>
+                  )}
+                  {canToggleJustAdded && heroCatalogStation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJustAddedUrl(null);
+                        props.onRemoveFromCatalog!(heroCatalogStation);
+                      }}
+                      title="Нажмите, чтобы убрать из каталога"
+                      className="btn btn-lg btn-pill bg-current/12"
+                    >
+                      <Check size={18} /> В каталоге
+                    </button>
+                  )}
+                  <button type="button" onClick={() => onMore(heroCatalogStation ?? hero)} className="btn btn-lg btn-pill btn-icon bg-current/10" aria-label="Действия">
+                    <Ellipsis size={20} />
+                  </button>
+                </div>
               </div>
+            </div>
+            {/* Мобильный ряд кнопок во всю ширину карточки */}
+            <div className="mt-4 flex flex-wrap items-center gap-2 md:hidden">
+              <button
+                type="button"
+                onClick={() => onPlay(hero, heroQueue)}
+                className="btn btn-pill flex-1 bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+              >
+                {heroLoading ? (
+                  <Loader2 size={17} className="animate-spin" />
+                ) : heroNow ? (
+                  <Pause size={17} fill="currentColor" strokeWidth={0} />
+                ) : (
+                  <Play size={17} fill="currentColor" strokeWidth={0} />
+                )}
+                {heroLoading ? "Подключение…" : heroNow ? "Пауза" : hero.kind === "vod" ? "Продолжить" : "Слушать"}
+              </button>
+              {!heroInCatalog && !hero.id.startsWith("pli:") && props.onAddToCatalog && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJustAddedUrl(heroUrlKey);
+                    props.onAddToCatalog!(hero);
+                  }}
+                  className="btn btn-pill bg-current/12 px-4"
+                >
+                  <Plus size={17} /> В каталог
+                </button>
+              )}
+              {canToggleJustAdded && heroCatalogStation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJustAddedUrl(null);
+                    props.onRemoveFromCatalog!(heroCatalogStation);
+                  }}
+                  title="Нажмите, чтобы убрать из каталога"
+                  className="btn btn-pill bg-current/12 px-4"
+                >
+                  <Check size={17} /> В каталоге
+                </button>
+              )}
             </div>
           </div>
           {otherRecent.length > 0 && (

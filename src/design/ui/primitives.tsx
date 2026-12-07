@@ -53,7 +53,7 @@ export function StockAvatarTile({
       aria-hidden="true"
       style={size ? { width: size, height: size } : undefined}
       className={cn(
-        "relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden bg-white ring-1 ring-black/10 dark:bg-[#141511] dark:ring-white/14",
+        "relative flex shrink-0 select-none items-center justify-center overflow-hidden bg-white ring-1 ring-black/10 dark:bg-[#141511] dark:ring-white/14",
         className
       )}
     >
@@ -230,15 +230,52 @@ export function SettingGroup({ title, hint, children, className }: { title?: str
     </section>
   );
 }
-export function SettingRow({ title, desc, children, icon: Icon, stack, id }: { title: string; desc?: ReactNode; children?: ReactNode; icon?: LucideIcon; stack?: boolean; id?: string }) {
+export function SettingRow({
+  title,
+  desc,
+  children,
+  icon: Icon,
+  stack,
+  stackMobile,
+  id,
+}: {
+  title: string;
+  desc?: ReactNode;
+  children?: ReactNode;
+  icon?: LucideIcon;
+  stack?: boolean;
+  stackMobile?: boolean;
+  id?: string;
+}) {
   return (
-    <div data-setting={title} id={id} className={cn("flex gap-4 px-4 py-3.5 transition-colors", stack ? "flex-col" : "items-center")}>
-      {Icon && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted"><Icon size={19} /></span>}
-      <div className="min-w-0 flex-1">
-        <div className="text-[0.94rem] font-semibold">{title}</div>
-        {desc && <div className="mt-0.5 text-[0.8rem] leading-relaxed text-muted">{desc}</div>}
+    <div
+      data-setting={title}
+      id={id}
+      className={cn(
+        "flex min-w-0 px-4 py-3.5 transition-colors",
+        stack
+          ? "flex-col items-stretch gap-3"
+          : stackMobile
+            ? "flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+            : "items-center justify-between gap-3.5 sm:gap-4"
+      )}
+    >
+      <div className={cn("flex min-w-0 flex-1 gap-3.5", desc ? "items-start" : "items-center")}>
+        {Icon && (
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+            <Icon size={19} />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="break-words text-[0.94rem] font-semibold leading-snug">{title}</div>
+          {desc && <div className="mt-0.5 break-words text-[0.8rem] leading-relaxed text-muted">{desc}</div>}
+        </div>
       </div>
-      {children && <div className={cn(stack ? "w-full" : "shrink-0")}>{children}</div>}
+      {children && (
+        <div className={cn("max-w-full", stack ? "w-full" : stackMobile ? "w-full sm:w-auto sm:shrink-0" : "shrink-0")}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

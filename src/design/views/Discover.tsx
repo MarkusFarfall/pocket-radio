@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, ThumbsUp, WifiOff,
+  ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, ThumbsUp, WifiOff,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
-import type { Draft, PlaylistItem, Station } from "../types";
+import type { Draft, PlayStatus, PlaylistItem, Station } from "../types";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import {
   ARCHIVE_GENRES,
@@ -40,7 +40,7 @@ import {
 import { fetchPlaylist, gardenSearch, loadPlaylistIndex, searchPodcasts, somaChannels, type PlaylistInfo, type Show } from "../../lib/sources";
 import { Cover } from "../ui/Cover";
 import { Modal, toast } from "../ui/Modal";
-import { Chip, Disclosure, EmptyState, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
+import { Chip, Disclosure, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { fmtClock, hueOf, plural } from "../util";
 
 type Sub = "packs" | "search" | "podcasts" | "collections" | "playlists";
@@ -56,7 +56,11 @@ export interface DiscoverProps extends ViewProps {
   /** есть ли станция в каталоге пользователя (сравнение по url) */
   isAdded: (d: Draft) => boolean;
   onAddDrafts: (d: Draft[]) => void;
+  onToggleDraft: (d: Draft) => void;
   onPreview: (d: Draft, list?: Draft[], sourceTitle?: string) => void;
+  activeStation?: Station | null;
+  playStatus?: PlayStatus;
+  nowMetaTitle?: string | null;
 }
 
 export function Discover(p: DiscoverProps) {
@@ -156,6 +160,8 @@ const draftStation = (d: Draft): Station => ({
   logo: d.logo,
 });
 
+const normDraftUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+
 function DraftRow({
   d,
   p,
@@ -172,28 +178,84 @@ function DraftRow({
   i?: number;
 }) {
   const added = p.isAdded(d);
+  const dUrl = normDraftUrl(d.url);
+  const isCurrent =
+    !!p.activeStation &&
+    !p.activeStation.id.startsWith("ambient:") &&
+    ((!!d.id && p.activeStation.id === d.id) || (!!dUrl && normDraftUrl(p.activeStation.url) === dUrl));
+  const status: PlayStatus = isCurrent ? (p.playStatus ?? "idle") : "idle";
+  const isLoading = status === "loading";
+  const isPlaying = status === "playing";
+  const isPaused = status === "paused";
+  const isError = status === "error";
+  const metaLine = [d.genre, d.city, d.bitrate ? `${d.bitrate} кбит/с` : ""].filter(Boolean).join(" · ");
+
+  const triggerPlay = () => {
+    if (d.id?.startsWith("rb-") && !isCurrent) registerClick(d.id);
+    p.onPreview(d, list, sourceTitle);
+  };
+
   return (
-    <div className="row-hover group flex items-center gap-3 rounded-2xl px-2.5 py-2 rise" style={{ ["--i" as string]: Math.min(i, 10) }}>
+    <div
+      className={cn(
+        "row-hover group flex items-center gap-2 rounded-2xl px-2.5 py-2 transition-colors sm:gap-3 rise",
+        isCurrent && (isError ? "bg-bad/8 ring-1 ring-bad/30" : "bg-tint-soft ring-1 ring-accent/25")
+      )}
+      style={{ ["--i" as string]: Math.min(i, 10) }}
+    >
       <button
-        className="relative shrink-0"
-        onClick={() => {
-          if (d.id?.startsWith("rb-")) registerClick(d.id);
-          p.onPreview(d, list, sourceTitle);
-        }}
-        aria-label={`Послушать ${d.name}`}
+        type="button"
+        onClick={triggerPlay}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left sm:gap-3"
+        aria-label={isPlaying ? `Пауза ${d.name}` : `Слушать ${d.name}`}
       >
-        <Cover s={draftStation(d)} size={48} radius={26} />
-        <span className="absolute inset-0 grid place-items-center rounded-[26%] bg-black/45 text-white opacity-0 transition group-hover:opacity-100">
-          <Play size={16} fill="currentColor" strokeWidth={0} />
+        <span className="relative shrink-0">
+          <Cover s={draftStation(d)} size={44} radius={26} playing={isPlaying} />
+          {isPlaying && (
+            <span className="absolute inset-0 grid place-items-center rounded-[26%] bg-black/45 text-white">
+              <Eq active className="!h-3.5 text-white" />
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.9rem] font-semibold sm:text-[0.93rem]">{d.name}</span>
+          {isLoading ? (
+            <span className="mt-0.5 block truncate text-xs font-medium text-accent">Подключаемся…</span>
+          ) : isPlaying ? (
+            <span className="mt-0.5 block truncate text-xs font-medium text-ok">
+              В эфире{p.nowMetaTitle ? ` · ${p.nowMetaTitle}` : metaLine ? ` · ${metaLine}` : ""}
+            </span>
+          ) : isPaused ? (
+            <span className="mt-0.5 block truncate text-xs font-medium text-muted">На паузе</span>
+          ) : isError ? (
+            <span className="mt-0.5 block truncate text-xs font-medium text-bad">Поток не ответил · повторить</span>
+          ) : (
+            <span className="mt-0.5 block truncate text-xs text-muted">{metaLine || "Прямой эфир"}</span>
+          )}
         </span>
       </button>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[0.93rem] font-semibold">{d.name}</div>
-        <div className="truncate text-xs text-muted">
-          {[d.genre, d.city, d.bitrate ? `${d.bitrate} кбит/с` : ""].filter(Boolean).join(" · ")}
-        </div>
-      </div>
       {extra}
+      <button
+        type="button"
+        onClick={triggerPlay}
+        aria-label={isPlaying ? `Поставить на паузу ${d.name}` : `Включить ${d.name}`}
+        className={cn(
+          "grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-90",
+          isCurrent
+            ? isError
+              ? "bg-bad/15 text-bad"
+              : "bg-tint text-tint-ink shadow-sm"
+            : "bg-surface-2 text-ink hover:bg-tint hover:text-tint-ink"
+        )}
+      >
+        {isLoading ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : isPlaying ? (
+          <Pause size={15} fill="currentColor" strokeWidth={0} />
+        ) : (
+          <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+        )}
+      </button>
       <button
         type="button"
         className="btn btn-ghost btn-icon btn-sm hidden sm:inline-flex"
@@ -204,17 +266,19 @@ function DraftRow({
         <ListPlus size={15} />
       </button>
       <button
-        disabled={added}
-        onClick={() => p.onAddDrafts([d])}
-        className={cn("btn btn-sm shrink-0", added ? "btn-soft" : "btn-ghost")}
+        type="button"
+        onClick={() => p.onToggleDraft(d)}
+        title={added ? "Нажмите, чтобы убрать станцию из каталога" : "Добавить станцию в каталог"}
+        aria-pressed={added}
+        className={cn("btn btn-sm shrink-0 !px-2.5 sm:!px-3.5", added ? "btn-soft !border-ok/35" : "btn-ghost")}
       >
         {added ? (
           <>
-            <Check size={15} className="text-ok" /> В каталоге
+            <Check size={14} className="text-ok" /> <span className="text-xs sm:text-[0.82rem]">В каталоге</span>
           </>
         ) : (
           <>
-            <Plus size={15} /> Добавить
+            <Plus size={14} /> <span className="text-xs sm:text-[0.82rem]">В каталог</span>
           </>
         )}
       </button>
@@ -1229,6 +1293,7 @@ function Collections(p: DiscoverProps) {
 function M3U(p: DiscoverProps) {
   const [type, setType] = useState<"all" | "top" | "country" | "genre">("all");
   const [q, setQ] = useState("");
+  const [innerQ, setInnerQ] = useState("");
   const [url, setUrl] = useState("");
   const [catalogs, setCatalogs] = useState<PlaylistInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1263,6 +1328,7 @@ function M3U(p: DiscoverProps) {
     setBusyId(c.id);
     try {
       const items = await fetchPlaylist(c.url);
+      setInnerQ("");
       setOpened({ info: c, items });
     } catch (e) {
       toast((e as Error).message || "Не удалось загрузить M3U-список", "error");
@@ -1354,30 +1420,99 @@ function M3U(p: DiscoverProps) {
         title={opened?.info.name}
         footer={
           opened && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted">{opened.items.length} потоков</span>
-              <button
-                className="btn btn-ink"
-                onClick={() => {
-                  const fresh = opened.items.filter((x) => !p.isAdded(x));
-                  if (fresh.length) p.onAddDrafts(fresh);
-                  else toast("Все станции уже в каталоге", "info");
-                  setOpened(null);
-                }}
-              >
-                <ListPlus size={16} /> Добавить все в каталог
-              </button>
+            <div className="space-y-2.5">
+              {/* Компактная живая панель плеера прямо внутри окна M3U, чтобы на телефоне сразу видеть статус эфира */}
+              {p.activeStation && !p.activeStation.id.startsWith("ambient:") && (
+                <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface-2/85 p-2">
+                  <Cover s={p.activeStation} size={38} radius={24} playing={p.playStatus === "playing"} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-bold">{p.activeStation.name}</span>
+                      {p.playStatus === "playing" && <Eq active className="!h-2.5 shrink-0 text-accent" />}
+                    </div>
+                    <div className={cn("truncate text-[0.7rem]", p.playStatus === "error" ? "text-bad" : p.playStatus === "loading" ? "text-accent" : p.playStatus === "playing" ? "text-ok" : "text-muted")}>
+                      {p.playStatus === "loading"
+                        ? "Подключаемся…"
+                        : p.playStatus === "playing"
+                          ? p.nowMetaTitle
+                            ? `В эфире · ${p.nowMetaTitle}`
+                            : "В эфире"
+                          : p.playStatus === "error"
+                            ? "Поток не ответил"
+                            : "На паузе"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      p.playStatus === "error" && p.activeStation
+                        ? void player.play(p.activeStation, [p.activeStation.id])
+                        : player.toggle()
+                    }
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition active:scale-90"
+                    aria-label={p.playStatus === "playing" ? "Пауза" : "Слушать"}
+                  >
+                    {p.playStatus === "loading" ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : p.playStatus === "playing" ? (
+                      <Pause size={15} fill="currentColor" strokeWidth={0} />
+                    ) : (
+                      <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => p.onToggleDraft(p.activeStation!)}
+                    className={cn("btn btn-sm shrink-0 !h-9 !px-2.5", p.isAdded(p.activeStation) ? "btn-soft !border-ok/30" : "btn-ghost")}
+                    title={p.isAdded(p.activeStation) ? "Убрать из каталога" : "Добавить в каталог"}
+                  >
+                    {p.isAdded(p.activeStation) ? <Check size={14} className="text-ok" /> : <Plus size={14} />}
+                    <span className="text-xs">{p.isAdded(p.activeStation) ? "В каталоге" : "В каталог"}</span>
+                  </button>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted">{opened.items.length} потоков · нажмите на станцию для прослушивания</span>
+                <button
+                  className="btn btn-ink btn-sm shrink-0"
+                  onClick={() => {
+                    const fresh = opened.items.filter((x) => !p.isAdded(x));
+                    if (fresh.length) p.onAddDrafts(fresh);
+                    else toast("Все станции уже в каталоге", "info");
+                  }}
+                >
+                  <ListPlus size={15} /> Добавить все
+                </button>
+              </div>
             </div>
           )
         }
       >
-        {opened && (
-          <div className="divide-y divide-line/60 px-3 pb-4">
-            {opened.items.slice(0, 120).map((d, idx) => (
-              <DraftRow key={(d.url || "") + idx} d={d} p={p} list={opened.items.slice(0, 60)} sourceTitle={opened.info.name} i={idx} />
-            ))}
-          </div>
-        )}
+        {opened && (() => {
+          const needle = innerQ.trim().toLowerCase();
+          const filteredItems = needle
+            ? opened.items.filter((x) => `${x.name ?? ""} ${x.genre ?? ""} ${x.city ?? ""}`.toLowerCase().includes(needle))
+            : opened.items;
+          const shown = filteredItems.slice(0, 200);
+          return (
+            <div className="px-3 pb-4">
+              {opened.items.length > 8 && (
+                <div className="sticky top-0 z-10 bg-surface pb-2.5 pt-1">
+                  <SearchInput value={innerQ} onChange={setInnerQ} placeholder="Найти станцию в этом списке…" />
+                </div>
+              )}
+              {shown.length === 0 ? (
+                <div className="py-10 text-center text-sm text-muted">В этом списке ничего не нашлось.</div>
+              ) : (
+                <div className="divide-y divide-line/60">
+                  {shown.map((d, idx) => (
+                    <DraftRow key={(d.url || "") + idx} d={d} p={p} list={shown.slice(0, 80)} sourceTitle={opened.info.name} i={idx} />
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

@@ -68,7 +68,9 @@ export function useSavedTracks(): SavedTrack[] {
     }));
   }, []) ?? [];
 }
-/** Станция из каталога по id: undefined — ещё грузится, null — в каталоге её нет (предпросмотр). */
+const normUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+
+/** Станция из каталога по id или URL: undefined — ещё грузится, null — в каталоге её нет (предпросмотр). */
 export function useSavedStation(st: { id: string; url: string } | null | undefined): Station | null | undefined {
   const id = st?.id;
   const url = st?.url;
@@ -76,8 +78,32 @@ export function useSavedStation(st: { id: string; url: string } | null | undefin
     if (!id) return null;
     // встроенный эмбиент — не станция каталога и не «предпросмотр»
     if (id.startsWith("ambient:") || id.startsWith("pli:")) return undefined;
-    return (await db.stations.get(id)) ?? (await db.stations.filter((s) => s.url === url).first()) ?? null;
+    const nu = normUrl(url);
+    return (await db.stations.get(id)) ?? (nu ? await db.stations.filter((s) => normUrl(s.url) === nu).first() : undefined) ?? null;
   }, [id, url]);
+}
+
+/** Последняя реально включавшаяся станция (даже если она не была добавлена в каталог). */
+export function useLastPlayedStation(): { station: Station; ts: number } | null {
+  return (
+    useLiveQuery(async () => {
+      const row = await db.settings.get("lastPlayedStation");
+      const val = row?.value as { station?: Station; ts?: number } | undefined;
+      if (!val?.station || typeof val.station.id !== "string" || typeof val.station.url !== "string") return null;
+      return {
+        station: {
+          ...val.station,
+          name: fixText(val.station.name),
+          genre: fixText(val.station.genre),
+          mood: fixText(val.station.mood),
+          city: fixText(val.station.city),
+          note: fixText(val.station.note),
+          tags: Array.isArray(val.station.tags) ? val.station.tags.map(fixText) : [],
+        },
+        ts: typeof val.ts === "number" ? val.ts : val.station.lastPlayedAt ?? 0,
+      };
+    }, []) ?? null
+  );
 }
 
 /** Есть ли интернет: учитывает не только событие браузера, но и реальную проверку связи. */
