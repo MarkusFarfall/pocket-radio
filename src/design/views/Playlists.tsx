@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, Disc3, Download, Ellipsis, FolderPlus, Headphones, ImagePlus, ListMusic, ListX, Loader2, Mic2, Music2, Pause, Pencil, Play, Plus, RefreshCw, Shuffle, Trash2, Upload, X,
+  ArrowDown, ArrowLeft, ArrowUp, Check, Disc3, Download, Ellipsis, FolderPlus, Grid3x3, Headphones, ImagePlus, LayoutGrid, List, ListMusic, ListX, Loader2, Mic2, Music2, Pause, Pencil, Play, Plus, RefreshCw, Rows3, Shuffle, Trash2, Upload, X,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -23,9 +23,21 @@ import {
 } from "../../lib/playlists";
 import { Cover } from "../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../ui/Modal";
-import { PlCover, PlaylistCard, isPodcast, offlineCount } from "../ui/Playlist";
-import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput } from "../ui/primitives";
+import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, offlineCount } from "../ui/Playlist";
+import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented } from "../ui/primitives";
 import { fmtClock, fmtDuration, plural } from "../util";
+
+type PlaylistsViewMode = "grid" | "compact" | "list";
+type TracksViewMode = "comfortable" | "compact";
+const PLAYLISTS_VIEW_KEY = "pr.playlistsView";
+const TRACKS_VIEW_KEY = "pr.playlistTracksView";
+const readSaved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
+  try {
+    const v = localStorage.getItem(key) as T | null;
+    if (v && allowed.includes(v)) return v;
+  } catch { /* ignore */ }
+  return fallback;
+};
 
 export interface PlaylistsProps extends ViewProps {
   playlists: Playlist[];
@@ -50,9 +62,14 @@ const FILTERS: [Filter, string][] = [
 ];
 
 export function Playlists(p: PlaylistsProps) {
-  const { playlists, go, nowItemId, cachedIds } = p;
+  const { playlists, go, nowItemId, nowPlaying, cachedIds } = p;
   const [openId, setOpenIdState] = useState<string | null>(p.initialOpenId ?? null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [view, setViewState] = useState<PlaylistsViewMode>(() => readSaved(PLAYLISTS_VIEW_KEY, ["grid", "compact", "list"] as const, "grid"));
+  const setView = (next: PlaylistsViewMode) => {
+    setViewState(next);
+    try { localStorage.setItem(PLAYLISTS_VIEW_KEY, next); } catch { /* ignore */ }
+  };
   const [editor, setEditor] = useState<{ id?: string; name: string; desc: string; cover?: string | null } | null>(null);
   const [importingLocal, setImportingLocal] = useState(false);
   const audioInputRef = useRef<HTMLInputElement>(null);
@@ -276,12 +293,27 @@ export function Playlists(p: PlaylistsProps) {
         ))}
       </div>
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar lg:mx-0 lg:px-0">
-        {FILTERS.map(([id, l]) => (
-          <Chip key={id} active={filter === id} onClick={() => setFilter(id)}>
-            {l}
-          </Chip>
-        ))}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 pr-1 no-scrollbar lg:ml-0 lg:pl-0">
+          {FILTERS.map(([id, l]) => (
+            <Chip key={id} active={filter === id} onClick={() => setFilter(id)}>
+              {l}
+            </Chip>
+          ))}
+        </div>
+        {playlists.length > 0 && (
+          <Segmented
+            value={view}
+            onChange={setView}
+            ariaLabel="Вид плейлистов"
+            className="shrink-0"
+            options={[
+              { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
+              { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
+              { id: "list", label: "", icon: List, title: "Список" },
+            ]}
+          />
+        )}
       </div>
 
       {playlists.length === 0 ? (
@@ -294,10 +326,20 @@ export function Playlists(p: PlaylistsProps) {
             <FolderPlus size={17} /> Создать плейлист
           </button>
         </EmptyState>
-      ) : (
+      ) : visible.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">В этом фильтре пока пусто.</div>
+      ) : view === "grid" ? (
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4">
           {visible.map((pl, i) => (
-            <PlaylistCard key={pl.id} pl={pl} i={i} onOpen={() => setOpenId(pl.id)} onPlay={() => p.onPlayItem(pl, pl.items[0])} />
+            <PlaylistCard
+              key={pl.id}
+              pl={pl}
+              i={i}
+              cachedIds={cachedIds}
+              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+              onOpen={() => setOpenId(pl.id)}
+              onPlay={() => p.onPlayItem(pl, pl.items[0])}
+            />
           ))}
           <button
             onClick={() => setEditor({ name: "", desc: "" })}
@@ -308,9 +350,52 @@ export function Playlists(p: PlaylistsProps) {
               <Plus size={26} /> Новый плейлист
             </span>
           </button>
-          {visible.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">В этом фильтре пока пусто.</div>
-          )}
+        </div>
+      ) : view === "compact" ? (
+        <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+          {visible.map((pl, i) => (
+            <PlaylistCompactCard
+              key={pl.id}
+              pl={pl}
+              i={i}
+              cachedIds={cachedIds}
+              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+              onOpen={() => setOpenId(pl.id)}
+              onPlay={() => p.onPlayItem(pl, pl.items[0])}
+            />
+          ))}
+          <button
+            onClick={() => setEditor({ name: "", desc: "" })}
+            className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
+            style={{ ["--i" as string]: visible.length }}
+          >
+            <span className="flex flex-col items-center gap-1 text-xs font-semibold">
+              <Plus size={20} /> Новый
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div className="card divide-y divide-line/60 p-1.5">
+          {visible.map((pl, i) => (
+            <PlaylistRow
+              key={pl.id}
+              pl={pl}
+              i={i}
+              cachedIds={cachedIds}
+              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+              onOpen={() => setOpenId(pl.id)}
+              onPlay={() => p.onPlayItem(pl, pl.items[0])}
+            />
+          ))}
+          <button
+            onClick={() => setEditor({ name: "", desc: "" })}
+            className="row-hover flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:text-ink"
+          >
+            <span className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line">
+              <Plus size={20} />
+            </span>
+            Создать новый плейлист
+          </button>
         </div>
       )}
       <p className="text-sm text-muted">Больше музыки и подкастов — в «Обзоре»: подкасты по сериям, коллекции песен для скачивания.</p>
@@ -341,6 +426,11 @@ function PlaylistDetail({
   importingLocal: boolean;
 }) {
   const [q, setQ] = useState("");
+  const [tracksView, setTracksViewState] = useState<TracksViewMode>(() => readSaved(TRACKS_VIEW_KEY, ["comfortable", "compact"] as const, "comfortable"));
+  const setTracksView = (next: TracksViewMode) => {
+    setTracksViewState(next);
+    try { localStorage.setItem(TRACKS_VIEW_KEY, next); } catch { /* ignore */ }
+  };
   const [actions, setActions] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [reorder, setReorder] = useState(false);
@@ -484,30 +574,55 @@ function PlaylistDetail({
         </EmptyState>
       ) : (
         <>
-          <SearchInput value={q} onChange={setQ} placeholder="Найти в плейлисте" className="max-w-md" />
+          <div className="flex items-center justify-between gap-2.5">
+            <SearchInput value={q} onChange={setQ} placeholder="Найти в плейлисте" className="min-w-0 flex-1 max-w-md" />
+            <Segmented
+              value={tracksView}
+              onChange={setTracksView}
+              ariaLabel="Вид треков"
+              className="shrink-0"
+              options={[
+                { id: "comfortable", label: "", icon: Rows3, title: "С обложками" },
+                { id: "compact", label: "", icon: List, title: "Компактный список" },
+              ]}
+            />
+          </div>
           <ul className="card divide-y divide-line/60 p-1.5">
             {items.map((it, n) => {
               const current = it.id === nowItemId;
               const playing = current && !!nowPlaying;
               const itemOffline = playableOffline(it, cachedIds);
               const itemVod = !it.local && it.kind === "vod";
+              const fallbackIcon = it.local ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
               return (
-                <li key={it.id} className={cn("row-hover group flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", current && "bg-tint-soft")} style={{ ["--i" as string]: Math.min(n, 12) }}>
-                  <span className="hidden w-5 shrink-0 text-center text-sm font-semibold text-muted tnum sm:block">
+                <li
+                  key={it.id}
+                  className={cn(
+                    "row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
+                    tracksView === "compact" ? "py-1.5" : "py-2",
+                    current && "bg-tint-soft"
+                  )}
+                  style={{ ["--i" as string]: Math.min(n, 12) }}
+                >
+                  <span className={cn("w-5 shrink-0 text-center text-xs font-semibold text-muted tnum", tracksView === "comfortable" && "hidden sm:block sm:text-sm")}>
                     {current ? <Eq active={playing} className="text-accent" /> : n + 1}
                   </span>
                   <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onPlayItem(pl, it)}>
-                    <Cover s={{ name: it.title, logo: it.logo, icon: it.local ? "g:headphones" : undefined }} size={48} radius={24} playing={playing} />
+                    {tracksView === "comfortable" && (
+                      <Cover s={{ name: it.title, logo: it.logo, icon: fallbackIcon }} size={48} radius={24} playing={playing} />
+                    )}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[0.95rem] font-semibold">{it.title}</span>
+                      <span className={cn("block truncate font-semibold", tracksView === "compact" ? "text-[0.88rem]" : "text-[0.95rem]")}>{it.title}</span>
                       <span className="block truncate text-xs text-muted">
                         {[it.subtitle, it.date ? new Date(it.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ") || "—"}
                       </span>
                     </span>
                   </button>
-                  {itemOffline && <Download size={15} className="shrink-0 text-ok" aria-label={it.local ? "Файл на устройстве" : "Скачано"} />}
-                  <span className="hidden w-14 shrink-0 text-right text-xs text-muted tnum sm:block">{it.duration ? fmtClock(it.duration) : ""}</span>
-                  <div className="flex items-center gap-1">
+                  {itemOffline && <Download size={14} className="shrink-0 text-ok" aria-label={it.local ? "Файл на устройстве" : "Скачано"} />}
+                  <span className={cn("shrink-0 text-right text-xs text-muted tnum", tracksView === "compact" ? "w-11" : "hidden w-14 sm:block")}>
+                    {it.duration ? fmtClock(it.duration) : ""}
+                  </span>
+                  <div className="flex items-center gap-0.5 sm:gap-1">
                     {reorder ? (
                       <>
                         <button className="btn btn-ghost btn-icon btn-sm" disabled={n === 0} onClick={() => onMoveItem(pl.id, it.id, -1)} aria-label="Выше">
@@ -521,19 +636,19 @@ function PlaylistDetail({
                       <>
                         {itemVod && !itemOffline && online && (
                           <button
-                            className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
+                            className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
                             aria-label="Скачать"
                             onClick={() => void downloadItems(pl.id, [it], it.title)}
                           >
-                            <Download size={16} />
+                            <Download size={15} />
                           </button>
                         )}
                         <button
-                          className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad"
+                          className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
                           aria-label={`Убрать «${it.title}»`}
                           onClick={() => onRemoveItem(pl.id, it.id)}
                         >
-                          <X size={16} />
+                          <X size={15} />
                         </button>
                       </>
                     )}

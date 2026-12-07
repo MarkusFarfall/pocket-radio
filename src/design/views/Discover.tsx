@@ -1073,7 +1073,7 @@ function Collections(p: DiscoverProps) {
               {albums.map((c, i) => (
                 <button key={c.id} onClick={() => setOpenAlbum(c)} className="group rise text-left" style={{ ["--i" as string]: Math.min(i, 12) }}>
                   <Cover
-                    s={{ name: c.title, logo: c.cover || `https://archive.org/services/img/${encodeURIComponent(c.id)}`, icon: "g:disc" }}
+                    s={{ name: c.title, logo: c.cover, icon: "g:disc" }}
                     size="fill"
                     className="transition-transform duration-500 group-hover:scale-[1.03]"
                   />
@@ -1099,7 +1099,7 @@ function Collections(p: DiscoverProps) {
           <div className="space-y-5 px-5 pb-6 md:px-6">
             <div className="flex items-center gap-4">
               <Cover
-                s={{ name: albumData?.title || openAlbum.title, logo: albumData?.cover || openAlbum.cover || `https://archive.org/services/img/${encodeURIComponent(openAlbum.id)}` }}
+                s={{ name: albumData?.title || openAlbum.title, logo: albumData?.cover || openAlbum.cover, icon: "g:disc" }}
                 size={112}
                 radius={22}
                 className="shadow-lg"

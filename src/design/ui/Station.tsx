@@ -23,45 +23,160 @@ export interface StationCardProps {
 }
 
 const Health = ({ s }: { s: Station }) => (
-  <span title={s.health ? (s.health.ok ? `Отвечает · ${s.health.ms ?? "?"} мс` : s.health.msg ?? "Не отвечает") : "Не проверялась"}
-    className={cn("inline-block h-2 w-2 shrink-0 rounded-full", !s.health ? "bg-line" : s.health.ok ? "bg-ok" : "bg-bad")} />
+  <span
+    title={s.health ? (s.health.ok ? `Отвечает · ${s.health.ms ?? "?"} мс` : s.health.msg ?? "Не отвечает") : "Не проверялась"}
+    className={cn("inline-block h-2 w-2 shrink-0 rounded-full", !s.health ? "bg-line" : s.health.ok ? "bg-ok" : "bg-bad")}
+  />
 );
 
 /** Плитка станции (сетка, ряды на главной). */
 export const StationTile = memo(function StationTile({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
   return (
-    <div className={cn("group relative rise", className)} style={{ ["--i" as string]: Math.min(i, 14) }}>
-      <button onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
-        <div className={cn("relative rounded-[calc(24%*var(--rs))] transition-all duration-500", current && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg", select?.picked && "scale-[0.94]")} style={{ transitionTimingFunction: "var(--spring)" }}>
+    <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 14) }}>
+      <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
+        <div
+          className={cn(
+            "relative rounded-[calc(24%*var(--rs))] transition-all duration-500",
+            current && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg",
+            select?.picked && "scale-[0.94]"
+          )}
+          style={{ transitionTimingFunction: "var(--spring)" }}
+        >
           <Cover s={s} size="fill" playing={playing} className="transition-transform duration-500 group-hover:scale-[1.025]" />
-          {/* состояние */}
-          {current && <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/65 px-2 text-tint backdrop-blur-md"><Eq active={!!playing} className="!h-3" /></span>}
+          {current && (
+            <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/65 px-2 text-tint backdrop-blur-md">
+              <Eq active={!!playing} className="!h-3" />
+            </span>
+          )}
           {!select?.on && (
-            <span className="absolute bottom-2 right-2 grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100" style={{ transitionTimingFunction: "var(--spring)" }}>
+            <span
+              className="absolute bottom-2 right-2 grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100"
+              style={{ transitionTimingFunction: "var(--spring)" }}
+            >
               <Play size={17} fill="currentColor" strokeWidth={0} className="ml-0.5" />
             </span>
           )}
-          {cached && <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur" title="Доступно офлайн"><Download size={12} /></span>}
+          {cached && (
+            <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur" title="Доступно офлайн">
+              <Download size={12} />
+            </span>
+          )}
           {select?.on && (
-            <span className={cn("absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full border-2 transition-all duration-300", select.picked ? "border-tint bg-tint text-tint-ink" : "border-white/80 bg-black/20 text-transparent")} style={{ transitionTimingFunction: "var(--spring)" }}>
+            <span
+              className={cn(
+                "absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full border-2 transition-all duration-300",
+                select.picked ? "border-tint bg-tint text-tint-ink" : "border-white/80 bg-black/20 text-transparent"
+              )}
+              style={{ transitionTimingFunction: "var(--spring)" }}
+            >
               <Check size={15} strokeWidth={3} />
             </span>
           )}
         </div>
         <div className="mt-2.5 min-w-0 px-0.5 pr-8">
-          <div className="flex items-center gap-1.5"><span className="truncate text-[0.95rem] font-semibold leading-tight">{s.name}</span></div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted"><Health s={s} /><span className="truncate">{s.genre} · {s.city}</span></div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[0.95rem] font-semibold leading-tight">{s.name}</span>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+            <Health s={s} />
+            <span className="truncate">{[s.genre, s.city].filter(Boolean).join(" · ")}</span>
+          </div>
         </div>
       </button>
       {!select?.on && onFav && (
-        <button onClick={onFav} aria-label={s.favorite ? "Убрать из избранного" : "В избранное"} aria-pressed={s.favorite}
-          className={cn("absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full backdrop-blur transition-all duration-300 active:scale-75", s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/35 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100")}>
+        <button
+          type="button"
+          onClick={onFav}
+          aria-label={s.favorite ? "Убрать из избранного" : "В избранное"}
+          aria-pressed={s.favorite}
+          className={cn(
+            "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full backdrop-blur transition-all duration-300 active:scale-75",
+            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/35 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100"
+          )}
+        >
           <Heart size={15} fill={s.favorite ? "currentColor" : "none"} />
         </button>
       )}
       {!select?.on && onMore && (
-        <button onClick={onMore} aria-label="Действия" className="absolute -right-1 bottom-0 grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink">
+        <button type="button" onClick={onMore} aria-label="Действия" className="absolute -right-1 bottom-0 grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink">
           <Ellipsis size={18} />
+        </button>
+      )}
+    </div>
+  );
+});
+
+/** Компактная мини-плитка станции (плотная сетка 3–6 колонок на телефоне и ПК). */
+export const StationCompactCard = memo(function StationCompactCard({
+  s,
+  current,
+  playing,
+  cached,
+  onPlay,
+  onMore,
+  onFav,
+  select,
+  i = 0,
+  className,
+}: StationCardProps) {
+  return (
+    <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 18) }}>
+      <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
+        <div
+          className={cn(
+            "relative rounded-[calc(24%*var(--rs))] transition-all duration-300",
+            current && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg",
+            select?.picked && "scale-[0.94]"
+          )}
+        >
+          <Cover s={s} size="fill" playing={playing} className="transition-transform duration-300 group-hover:scale-[1.03]" />
+          {current && (
+            <span className="absolute left-1.5 top-1.5 inline-flex h-5 items-center rounded-full bg-black/65 px-1.5 text-tint backdrop-blur-md">
+              <Eq active={!!playing} className="!h-2.5" />
+            </span>
+          )}
+          {cached && (
+            <span className="absolute bottom-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/55 text-white backdrop-blur" title="Доступно офлайн">
+              <Download size={10} />
+            </span>
+          )}
+          {select?.on && (
+            <span
+              className={cn(
+                "absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full border-2 transition",
+                select.picked ? "border-tint bg-tint text-tint-ink" : "border-white/80 bg-black/25 text-transparent"
+              )}
+            >
+              <Check size={13} strokeWidth={3} />
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 min-w-0 px-0.5">
+          <div className="truncate text-[0.8rem] font-semibold leading-tight">{s.name}</div>
+          <div className="mt-0.5 flex items-center gap-1 text-[0.68rem] text-muted">
+            <Health s={s} />
+            <span className="truncate">{s.genre || s.city || KIND_LABEL[s.kind]}</span>
+          </div>
+        </div>
+      </button>
+      {!select?.on && onFav && s.favorite && (
+        <button
+          type="button"
+          onClick={onFav}
+          aria-label="Убрать из избранного"
+          className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-tint text-tint-ink shadow-sm transition active:scale-75"
+        >
+          <Heart size={12} fill="currentColor" />
+        </button>
+      )}
+      {!select?.on && onMore && (
+        <button
+          type="button"
+          onClick={onMore}
+          aria-label="Действия"
+          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover:opacity-100"
+        >
+          <Ellipsis size={14} />
         </button>
       )}
     </div>
@@ -72,29 +187,58 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
 export const StationRow = memo(function StationRow({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
   return (
     <div className={cn("row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", current && "bg-tint-soft", className)} style={{ ["--i" as string]: Math.min(i, 14) }}>
-      <button onClick={select?.on ? select.toggle : onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Слушать ${s.name}`}>
+      <button type="button" onClick={select?.on ? select.toggle : onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Слушать ${s.name}`}>
         {select?.on && (
-          <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-all duration-300", select.picked ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent")}><Check size={13} strokeWidth={3} /></span>
+          <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-all duration-300", select.picked ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent")}>
+            <Check size={13} strokeWidth={3} />
+          </span>
         )}
-        <div className="relative">
-          <Cover s={s} size={52} radius={26} playing={playing} />
-          {!select?.on && <span className="absolute inset-0 grid place-items-center rounded-[26%] bg-black/45 text-white opacity-0 transition group-hover:opacity-100"><Play size={18} fill="currentColor" strokeWidth={0} /></span>}
+        <div className="relative shrink-0">
+          <Cover s={s} size={48} radius={26} playing={playing} />
+          {!select?.on && (
+            <span className="absolute inset-0 grid place-items-center rounded-[26%] bg-black/45 text-white opacity-0 transition group-hover:opacity-100">
+              <Play size={17} fill="currentColor" strokeWidth={0} />
+            </span>
+          )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2"><span className="truncate text-[0.95rem] font-semibold">{s.name}</span>{current && <Eq active={!!playing} className="shrink-0 text-accent" />}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted"><Health s={s} /><span className="truncate">{s.genre} · {s.mood} · {s.city}</span></div>
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[0.93rem] font-semibold">{s.name}</span>
+            {current && <Eq active={!!playing} className="shrink-0 text-accent" />}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+            <Health s={s} />
+            <span className="truncate">{[s.genre, s.mood, s.city].filter(Boolean).join(" · ")}</span>
+          </div>
         </div>
         <div className="hidden shrink-0 items-center gap-1.5 md:flex">
-          {cached && <span className="tag tag-ok"><Download size={11} /> офлайн</span>}
-          <span className="tag">{KIND_LABEL[s.kind]}{s.bitrate ? ` · ${s.bitrate}` : ""}</span>
+          {cached && (
+            <span className="tag tag-ok">
+              <Download size={11} /> офлайн
+            </span>
+          )}
+          <span className="tag">
+            {KIND_LABEL[s.kind]}
+            {s.bitrate ? ` · ${s.bitrate}` : ""}
+          </span>
         </div>
       </button>
       {!select?.on && onFav && (
-        <button onClick={onFav} aria-label={s.favorite ? "Убрать из избранного" : "В избранное"} aria-pressed={s.favorite} className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-75", s.favorite ? "text-accent" : "text-muted hover:text-ink")}>
+        <button
+          type="button"
+          onClick={onFav}
+          aria-label={s.favorite ? "Убрать из избранного" : "В избранное"}
+          aria-pressed={s.favorite}
+          className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-75", s.favorite ? "text-accent" : "text-muted hover:text-ink")}
+        >
           <Heart size={18} fill={s.favorite ? "currentColor" : "none"} />
         </button>
       )}
-      {!select?.on && onMore && <button onClick={onMore} aria-label="Действия" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"><Ellipsis size={19} /></button>}
+      {!select?.on && onMore && (
+        <button type="button" onClick={onMore} aria-label="Действия" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink">
+          <Ellipsis size={19} />
+        </button>
+      )}
     </div>
   );
 });

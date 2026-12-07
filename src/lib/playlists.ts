@@ -303,7 +303,7 @@ export async function playPlaylist(pl: Playlist, o: { startId?: string; shuffle?
   if (items.length < pl.items.length) toast(`Без сети доступно ${items.length} из ${pl.items.length} треков`, "info");
   if (o.shuffle) items = shuffled(items);
   const prog = await loadProgress(items.map((i) => i.id));
-  const stations = items.map((i) => itemToStation({ ...i, logo: i.logo || pl.cover || pl.follow?.art }, prog.get(i.id)));
+  const stations = items.map((i) => itemToStation({ ...i, logo: artworkUrl(i.logo) || artworkUrl(pl.cover) || artworkUrl(pl.follow?.art) }, prog.get(i.id)));
   const startSid = o.startId ? itemStationId(o.startId) : null;
   const start = (startSid && stations.find((s) => s.id === startSid)) || stations[0];
   player.pin(stations);

@@ -99,6 +99,24 @@
   textarea.input { height: auto; padding: 0.7rem 0.95rem; min-height: 5rem; resize: vertical; line-height: 1.45; }
   select.input { appearance: none; padding-right: 2.4rem; cursor: pointer; }
   .input.has-icon { padding-left: 2.6rem; }
+  /* Отдельные правила для каждого браузерного псевдоэлемента, чтобы селектор не отбрасывался целиком */
+  input[type="password"]::-ms-reveal {
+    display: none !important;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  input[type="password"]::-ms-clear {
+    display: none !important;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  input::-webkit-credentials-auto-fill-button {
+    visibility: hidden;
+    display: none !important;
+    pointer-events: none;
+  }
 
   /* ------------------------------ чипы ------------------------------ */
   .chip {

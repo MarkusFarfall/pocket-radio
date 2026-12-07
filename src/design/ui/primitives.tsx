@@ -109,7 +109,7 @@ export function Segmented<T extends string>({
   value, options, onChange, className, ariaLabel,
 }: {
   value: T;
-  options: { id: T; label: ReactNode; icon?: LucideIcon }[];
+  options: { id: T; label: ReactNode; icon?: LucideIcon; title?: string }[];
   onChange: (v: T) => void;
   className?: string;
   ariaLabel?: string;
@@ -119,7 +119,15 @@ export function Segmented<T extends string>({
     <div className={cn("seg", className)} role="group" aria-label={ariaLabel} style={{ ["--n" as string]: options.length, ["--i" as string]: i }}>
       <span className="seg-thumb" aria-hidden />
       {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)} className="seg-btn">
+        <button
+          key={o.id}
+          type="button"
+          aria-pressed={o.id === value}
+          aria-label={o.title}
+          title={o.title}
+          onClick={() => onChange(o.id)}
+          className="seg-btn"
+        >
           {o.icon && <o.icon size={15} />}
           {o.label}
         </button>

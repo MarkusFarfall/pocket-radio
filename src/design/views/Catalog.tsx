@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, CheckSquare, Download, Filter, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Trash2, Wand2 } from "lucide-react";
+import { Activity, CheckSquare, Download, Filter, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Station } from "../types";
@@ -7,8 +7,18 @@ import { checkStations } from "../../lib/health";
 import { download, exportM3U } from "../../lib/m3u";
 import { ConfirmDialog, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
-import { StationRow, StationTile } from "../ui/Station";
+import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
+
+type CatalogViewMode = "grid" | "compact" | "list";
+const CATALOG_VIEW_KEY = "pr.catalogView";
+const readCatalogView = (): CatalogViewMode => {
+  try {
+    const v = localStorage.getItem(CATALOG_VIEW_KEY);
+    if (v === "compact" || v === "list") return v;
+  } catch { /* ignore */ }
+  return "grid";
+};
 
 type Facet = "genre" | "mood" | "kind" | "city" | "tag";
 type Sort = "added" | "name" | "listened" | "recent";
@@ -31,7 +41,11 @@ export function Catalog(p: CatalogProps) {
   const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, nowId, nowPlaying, onFav } = p;
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("added");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  const [view, setViewState] = useState<CatalogViewMode>(readCatalogView);
+  const setView = (next: CatalogViewMode) => {
+    setViewState(next);
+    try { localStorage.setItem(CATALOG_VIEW_KEY, next); } catch { /* ignore */ }
+  };
   const [open, setOpen] = useState(false);
   const [facet, setFacet] = useState<Facet>("genre");
   const [val, setVal] = useState<string | null>(null);
@@ -149,13 +163,13 @@ export function Catalog(p: CatalogProps) {
       ) : (
         <>
           <div className="sticky top-0 z-20 -mx-4 space-y-3 bg-bg/90 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10">
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
-              <button className={cn("btn btn-ghost flex-1 sm:flex-none", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>
-                <Filter size={16} /> <span>Фильтры</span>
+              <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>
+                <Filter size={16} /> <span className="hidden sm:inline">Фильтры</span>
                 {val && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">1</span>}
               </button>
-              <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="flex-1 sm:w-[9.5rem] sm:flex-none">
+              <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="min-w-0 flex-1 sm:w-[9.5rem] sm:flex-none">
                 <option value="added">Новые</option>
                 <option value="name">А–Я</option>
                 <option value="listened">По времени</option>
@@ -164,11 +178,12 @@ export function Catalog(p: CatalogProps) {
               <Segmented
                 value={view}
                 onChange={setView}
-                ariaLabel="Вид"
-                className="hidden sm:inline-grid"
+                ariaLabel="Вид каталога"
+                className="shrink-0"
                 options={[
-                  { id: "grid", label: "", icon: LayoutGrid },
-                  { id: "list", label: "", icon: List },
+                  { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
+                  { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
+                  { id: "list", label: "", icon: List, title: "Список" },
                 ]}
               />
             </div>
@@ -201,6 +216,10 @@ export function Catalog(p: CatalogProps) {
           ) : view === "grid" ? (
             <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
               {list.map((s, i) => <StationTile key={s.id} {...card(s, i)} />)}
+            </div>
+          ) : view === "compact" ? (
+            <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+              {list.map((s, i) => <StationCompactCard key={s.id} {...card(s, i)} />)}
             </div>
           ) : (
             <div className="card divide-y divide-line/60 p-1.5">

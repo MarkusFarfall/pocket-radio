@@ -30,14 +30,23 @@ const Rail = ({ children }: { children: React.ReactNode }) => (
   <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pb-2 no-scrollbar lg:-mx-10 lg:px-10 [&>*]:snap-start">{children}</div>
 );
 
-function Stat({ label, value, unit, i }: { label: string; value: number; unit?: string; i: number }) {
+function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel?: string; value: number; unit?: string; i: number }) {
   const v = useCountUp(value);
   return (
-    <div className="card rise p-4" style={{ ["--i" as string]: i }}>
-      <div className="eyebrow">{label}</div>
-      <div className="mt-2 font-display text-[1.7rem] font-bold leading-none tracking-tight tnum">
-        {Math.round(v)}
-        <span className="ml-1 text-sm font-semibold text-muted">{unit}</span>
+    <div className="card rise min-w-0 overflow-hidden p-3 sm:p-4" style={{ ["--i" as string]: i }}>
+      <div className="eyebrow truncate !text-[0.6rem] !tracking-[0.06em] sm:!text-[0.68rem] sm:!tracking-[0.12em]">
+        {shortLabel ? (
+          <>
+            <span className="sm:hidden">{shortLabel}</span>
+            <span className="hidden sm:inline">{label}</span>
+          </>
+        ) : (
+          label
+        )}
+      </div>
+      <div className="mt-1.5 flex items-baseline gap-1 truncate font-display text-[1.2rem] font-bold leading-none tracking-tight tnum sm:mt-2 sm:text-[1.7rem]">
+        <span className="truncate">{Math.round(v)}</span>
+        {unit && <span className="shrink-0 font-sans text-[0.72rem] font-semibold text-muted sm:text-sm">{unit}</span>}
       </div>
     </div>
   );
@@ -170,10 +179,15 @@ export function Home(props: HomeProps) {
       </section>
 
       {/* ---------- сегодня ---------- */}
-      <section className="grid grid-cols-3 gap-3">
-        <Stat label="Сегодня" value={Math.round(today / 60)} unit="мин" i={2} />
+      <section className="grid grid-cols-3 gap-2 sm:gap-3">
+        <Stat
+          label="Сегодня"
+          value={today >= 7200 ? Math.round((today / 3600) * 10) / 10 : Math.round(today / 60)}
+          unit={today >= 7200 ? "ч" : "мин"}
+          i={2}
+        />
         <Stat label="Серия" value={streak} unit="дн." i={3} />
-        <Stat label="В избранном" value={favs.length} unit="ст." i={4} />
+        <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." i={4} />
       </section>
 
       {favs.length > 0 && (

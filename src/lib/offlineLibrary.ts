@@ -1,4 +1,5 @@
 import type { OfflineItem, Playlist, Station } from "./types";
+import { artworkUrl } from "./artwork";
 import { itemStationId, itemToStation } from "./playlistModel";
 import { fixText } from "./text";
 
@@ -29,7 +30,7 @@ export function offlineLibrary(stations: Station[], playlists: Playlist[], downl
       continue;
     }
     rows.set(item.url, {
-      station: itemToStation({ ...item, logo: item.logo || pl.cover || pl.follow?.art }),
+      station: itemToStation({ ...item, logo: artworkUrl(item.logo) || artworkUrl(pl.cover) || artworkUrl(pl.follow?.art) }),
       local: !!item.local, album: item.album || pl.name, playlists: [{ id: pl.id, name: pl.name }],
       size: saved.size, downloadedAt: saved.ts, duration: item.duration,
     });
