@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Plus, Shuffle } from "lucide-react";
 import type { ViewProps } from "../views/shared";
 import { Home, SavedTracks, greeting } from "../views/Home";
@@ -11,6 +11,7 @@ import {
 import { player } from "../lib/player";
 import { usePlaylists } from "../lib/playlists";
 import { useSessions } from "../lib/hooks";
+import { surpriseFromCatalog } from "../lib/surprise";
 import { toast } from "../lib/toast";
 
 /** Главная для компьютера («Студия»): 3D-приёмник с хронографом, канальный пульт, медиатека, подборки и активность. */
@@ -18,6 +19,7 @@ export function HomeStudio(props: ViewProps) {
   const { stations, online, cachedIds, onPlay, onAdd, go } = props;
   const sessions = useSessions();
   const playlists = usePlaylists() ?? [];
+  const [surprising, setSurprising] = useState(false);
 
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
@@ -30,11 +32,26 @@ export function HomeStudio(props: ViewProps) {
   const heroEyebrow = last ? "CH 01 · ПРОДОЛЖИТЬ" : favs.length ? "CH 01 · ИЗБРАННОЕ" : "CH 01 · ГОТОВ";
 
   const surprise = () => {
+    if (surprising) return;
     const cur = player.getState().station?.id;
-    const pool = stations.filter((s) => s.id !== cur && (online || s.kind === "lan" || cachedIds.has(s.id)));
-    if (!pool.length) return toast("Нет станций, доступных прямо сейчас", "info");
-    const queue = player.shuffleQueue(pool);
-    onPlay(pool.find((s) => s.id === queue[0])!, queue);
+    const localPool = stations.filter((s) => s.id !== cur && (online || s.kind === "lan" || cachedIds.has(s.id)));
+    if (!online && !localPool.length) return toast("Нет станций, доступных прямо сейчас", "info");
+    setSurprising(true);
+    void (async () => {
+      try {
+        // случайно со всего каталога Radio Browser; мёртвые станции плеер перешагивает сам
+        const { pick, queue } = await surpriseFromCatalog(cur);
+        toast(`Случайная: «${pick.name}»`, "ok");
+        onPlay(pick, queue);
+      } catch {
+        // каталог недоступен или офлайн — случайная из своей библиотеки
+        if (!localPool.length) return toast("Каталог недоступен, в библиотеке пусто", "error");
+        const queue = player.shuffleQueue(localPool);
+        onPlay(localPool.find((s) => s.id === queue[0])!, queue);
+      } finally {
+        setSurprising(false);
+      }
+    })();
   };
 
   return (
@@ -49,8 +66,8 @@ export function HomeStudio(props: ViewProps) {
             <Plus size={15} />
             <span>Добавить поток</span>
           </button>
-          <button type="button" onClick={surprise} className="home-play-cta">
-            <Shuffle size={16} /> Случайная станция
+          <button type="button" onClick={surprise} disabled={surprising} className="home-play-cta">
+            <Shuffle size={16} className={surprising ? "animate-spin" : undefined} /> {surprising ? "Ищем…" : "Случайная станция"}
           </button>
         </div>
       </div>

@@ -24,6 +24,7 @@ import { player } from "../lib/player";
 import { removeTrack, trackLabel } from "../lib/db";
 import { useSavedTracks, useSessions } from "../lib/hooks";
 import { streakDays, todaySeconds } from "../lib/stats";
+import { surpriseFromCatalog } from "../lib/surprise";
 import { toast } from "../lib/toast";
 
 function greeting() {
@@ -108,6 +109,7 @@ function SavedTracks() {
 export function Home({ stations, online, cachedIds, onPlay, onAdd, onScan, onDemo, go }: ViewProps) {
   const sessions = useSessions();
   const playlists = usePlaylists() ?? [];
+  const [surprising, setSurprising] = useState(false);
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite).sort((a, b) => a.name.localeCompare(b.name, "ru")), [stations]);
 
@@ -123,11 +125,26 @@ export function Home({ stations, online, cachedIds, onPlay, onAdd, onScan, onDem
   const streak = streakDays(sessions);
 
   const surprise = () => {
+    if (surprising) return;
     const cur = player.getState().station?.id;
-    const pool = stations.filter((s) => s.id !== cur && (online || s.kind === "lan" || cachedIds.has(s.id)));
-    if (!pool.length) return toast("Нет станций, доступных прямо сейчас", "info");
-    const queue = player.shuffleQueue(pool);
-    onPlay(pool.find((s) => s.id === queue[0])!, queue);
+    const localPool = stations.filter((s) => s.id !== cur && (online || s.kind === "lan" || cachedIds.has(s.id)));
+    if (!online && !localPool.length) return toast("Нет станций, доступных прямо сейчас", "info");
+    setSurprising(true);
+    void (async () => {
+      try {
+        // случайно со всего каталога Radio Browser; мёртвые станции плеер перешагивает сам
+        const { pick, queue } = await surpriseFromCatalog(cur);
+        toast(`Случайная: «${pick.name}»`, "ok");
+        onPlay(pick, queue);
+      } catch {
+        // каталог недоступен или офлайн — случайная из своей библиотеки
+        if (!localPool.length) return toast("Каталог недоступен, в библиотеке пусто", "error");
+        const queue = player.shuffleQueue(localPool);
+        onPlay(localPool.find((s) => s.id === queue[0])!, queue);
+      } finally {
+        setSurprising(false);
+      }
+    })();
   };
 
   return (
@@ -155,8 +172,8 @@ export function Home({ stations, online, cachedIds, onPlay, onAdd, onScan, onDem
             <Plus size={15} />
             <span>Поток</span>
           </button>
-          <button type="button" onClick={surprise} className="home-play-cta !min-h-9 !px-4 !py-1.5">
-            <Shuffle size={15} /> Случайная станция
+          <button type="button" onClick={surprise} disabled={surprising} className="home-play-cta !min-h-9 !px-4 !py-1.5">
+            <Shuffle size={15} className={surprising ? "animate-spin" : undefined} /> {surprising ? "Ищем…" : "Случайная станция"}
           </button>
         </div>
       </div>
