@@ -484,9 +484,29 @@ function WebSearch(p: DiscoverProps) {
         />
         <div className="flex min-w-[14rem] flex-1 gap-2">
           <SearchInput className="min-w-0 flex-1" value={q} onChange={setQ} placeholder="Название, жанр, город…" />
+          {res.length > 1 && (
+            <button
+              type="button"
+              className="btn btn-ghost shrink-0 !px-3"
+              title="Случайная станция из списка"
+              aria-label="Случайная станция из списка"
+              onClick={() => {
+                const shuffled = [...res];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                  const j = Math.floor(Math.random() * (i + 1));
+                  [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                const curUrl = normDraftUrl(p.activeStation?.url);
+                const pick = shuffled.find((x) => normDraftUrl(x.url) !== curUrl) ?? shuffled[0];
+                p.onPreview(pick, shuffled, "Случайные станции");
+              }}
+            >
+              <Shuffle size={16} />
+            </button>
+          )}
           {src === "rb" && (
             <button type="button" className={cn("btn btn-ghost shrink-0 !px-3.5", filters && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
-              <SlidersHorizontal size={16} /> Фильтры
+              <SlidersHorizontal size={16} /> <span className="hidden sm:inline">Фильтры</span>
             </button>
           )}
         </div>
@@ -569,7 +589,15 @@ function WebSearch(p: DiscoverProps) {
               d={r}
               p={p}
               list={res}
-              sourceTitle={src === "soma" ? "SomaFM" : src === "rg" ? "Radio Garden" : "Radio Browser"}
+              sourceTitle={
+                src === "soma"
+                  ? "SomaFM"
+                  : src === "rg"
+                    ? "Radio Garden"
+                    : order === "random"
+                      ? "Случайные станции"
+                      : "Radio Browser"
+              }
               i={i}
               extra={
                 <span className="hidden shrink-0 items-center gap-2 text-xs text-muted md:flex">
@@ -1472,17 +1500,40 @@ function M3U(p: DiscoverProps) {
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted">{opened.items.length} потоков · нажмите на станцию для прослушивания</span>
-                <button
-                  className="btn btn-ink btn-sm shrink-0"
-                  onClick={() => {
-                    const fresh = opened.items.filter((x) => !p.isAdded(x));
-                    if (fresh.length) p.onAddDrafts(fresh);
-                    else toast("Все станции уже в каталоге", "info");
-                  }}
-                >
-                  <ListPlus size={15} /> Добавить все
-                </button>
+                <span className="min-w-0 truncate text-xs text-muted">{opened.items.length} потоков · нажмите на станцию</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {opened.items.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm shrink-0 !px-2.5"
+                      title="Случайная станция из этого списка"
+                      aria-label="Случайная станция"
+                      onClick={() => {
+                        const shuffled = [...opened.items];
+                        for (let i = shuffled.length - 1; i > 0; i--) {
+                          const j = Math.floor(Math.random() * (i + 1));
+                          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                        }
+                        const batch = shuffled.slice(0, 80);
+                        const curUrl = normDraftUrl(p.activeStation?.url);
+                        const pick = batch.find((x) => normDraftUrl(x.url) !== curUrl) ?? batch[0];
+                        p.onPreview(pick, batch, "Случайные станции");
+                      }}
+                    >
+                      <Shuffle size={15} /> <span className="hidden sm:inline">Случайно</span>
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-ink btn-sm shrink-0"
+                    onClick={() => {
+                      const fresh = opened.items.filter((x) => !p.isAdded(x));
+                      if (fresh.length) p.onAddDrafts(fresh);
+                      else toast("Все станции уже в каталоге", "info");
+                    }}
+                  >
+                    <ListPlus size={15} /> Добавить все
+                  </button>
+                </div>
               </div>
             </div>
           )

@@ -123,6 +123,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   useEffect(() => {
     initBackNav(() => toast("Нажмите «назад» ещё раз, чтобы закрыть приложение", "info"));
+    player.setSurpriseRefill(surpriseFromCatalog);
   }, []);
 
   const prevTab = useRef(tab);
@@ -254,9 +255,14 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [surpriseBusy, setSurpriseBusy] = useState(false);
 
   const onSurprise = useCallback(() => {
-    const pickLocalDifferent = (excludeId?: string) => {
-      const pool = excludeId && stations.length > 1 ? stations.filter((x) => x.id !== excludeId) : stations;
-      return pool[Math.floor(Math.random() * pool.length)];
+    const playShuffledLocal = (excludeId?: string) => {
+      const shuffledIds = player.shuffleQueue(stations);
+      const ordered = excludeId && shuffledIds.length > 1
+        ? [...shuffledIds.filter((id) => id !== excludeId), ...shuffledIds.filter((id) => id === excludeId)]
+        : shuffledIds;
+      const pick = stations.find((s) => s.id === ordered[0]) ?? stations[0];
+      void player.play(pick, ordered, { sourceContext: { kind: "surprise", title: "Случайная из каталога" } });
+      toast(`Подключаем «${pick.name}»…`, "info", undefined, "player-skip");
     };
     const curHero =
       p.station ??
@@ -266,26 +272,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
     if (online) {
       setSurpriseBusy(true);
-      toast("Ищем случайную станцию…", "info");
+      toast("Ищем случайную станцию…", "info", undefined, "player-skip");
       void surpriseFromCatalog(curHero?.id, curHero?.url)
         .then(({ pick, queue }) => {
-          void player.play(pick, queue);
-          toast(`В эфире: ${pick.name}`, "ok");
+          void player.play(pick, queue, { sourceContext: { kind: "surprise", title: "Случайный эфир" } });
+          toast(`Подключаем «${pick.name}»…`, "info", undefined, "player-skip");
         })
         .catch(() => {
           if (stations.length) {
-            const pick = pickLocalDifferent(curHero?.id);
-            void player.play(pick, stations.map((x) => x.id));
-            toast(`В эфире: ${pick.name}`, "ok");
+            playShuffledLocal(curHero?.id);
           } else {
-            toast("Не удалось получить случайную станцию", "error");
+            toast("Не удалось получить случайную станцию", "error", undefined, "player-skip");
           }
         })
         .finally(() => setSurpriseBusy(false));
     } else if (stations.length) {
-      const pick = pickLocalDifferent(curHero?.id);
-      void player.play(pick, stations.map((x) => x.id));
-      toast(`В эфире: ${pick.name}`, "ok");
+      playShuffledLocal(curHero?.id);
     } else {
       toast("Нет интернета — добавьте станции или включите эмбиент", "info");
     }
@@ -505,7 +507,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       if (!pool.some((x) => x.id === st.id)) pool.unshift(st);
       player.setEphemeral(pool);
       const queue = pool.map((x) => x.id);
-      onPlay(st, queue, sourceTitle ? { kind: "collection", title: sourceTitle } : undefined);
+      const ctxKind = sourceTitle === "Случайные станции" ? "surprise" : "collection";
+      onPlay(st, queue, sourceTitle ? { kind: ctxKind, title: sourceTitle } : undefined);
     },
     [stations, onPlay]
   );

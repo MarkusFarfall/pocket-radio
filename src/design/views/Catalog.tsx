@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { Activity, CheckSquare, Download, Filter, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Trash2, Wand2 } from "lucide-react";
+import { Activity, CheckSquare, Download, Filter, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Station } from "../types";
 import { checkStations } from "../../lib/health";
 import { download, exportM3U } from "../../lib/m3u";
+import { player } from "../../lib/player";
 import { ConfirmDialog, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
@@ -136,6 +137,24 @@ export function Catalog(p: CatalogProps) {
         subtitle={`${stations.length} ${plural(stations.length, "станция", "станции", "станций")} · ${stations.filter((s) => s.favorite).length} в избранном`}
         actions={
           <>
+            {list.length > 1 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Случайная станция из каталога"
+                title="Включить случайную станцию из списка"
+                onClick={() => {
+                  const shuffled = player.shuffleQueue(list);
+                  const ordered = nowId && shuffled.length > 1
+                    ? [...shuffled.filter((id) => id !== nowId), ...shuffled.filter((id) => id === nowId)]
+                    : shuffled;
+                  const pick = list.find((s) => s.id === ordered[0]) ?? list[0];
+                  void player.play(pick, ordered, { sourceContext: { kind: "surprise", title: "Случайная из каталога" } });
+                }}
+              >
+                <Shuffle size={16} /> <span className="hidden sm:inline">Случайно</span>
+              </button>
+            )}
             {stations.length > 0 && (
               <button className={cn("btn btn-sm", selecting ? "btn-ink" : "btn-ghost")} onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
                 <CheckSquare size={16} /> <span className="hidden sm:inline">{selecting ? "Готово" : "Выбрать"}</span>

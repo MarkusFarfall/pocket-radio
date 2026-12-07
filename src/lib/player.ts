@@ -41,7 +41,7 @@ export interface Meta {
 
 /** Volatile source-list context; unlike saved playlist ids, it is not persisted. */
 export interface PlayerSourceContext {
-  kind: "playlist" | "album" | "collection";
+  kind: "playlist" | "album" | "collection" | "surprise";
   title: string;
 }
 
@@ -132,8 +132,18 @@ class Engine {
   private liveBackoff = [1500, 3000, 5000, 8000, 10000];
   /** Отложенное переподключение уже запланировано — чтобы error-ивент и reject play() не удваивали попытки. */
   private liveRetryTimer: number | null = null;
-  /** Сколько недоступных треков подряд мы перепрыгнули: больше двух за серию — перестаём листать очередь. */
+  /** Таймер ожидания первичного коннекта живого потока (чтобы «мёртвые» станции не висели вечно). */
+  private connectTimer: number | null = null;
+  /** Отложенный автопереход к следующей станции при недоступности текущей. */
+  private autoSkipTimer: number | null = null;
+  /** Сколько недоступных треков/станций подряд мы перепрыгнули в текущей серии. */
   private skipStreak = 0;
+  /** Станции, которые уже не ответили в рамках текущей серии автоперебора (защита от зацикливания). */
+  private failedIds = new Set<string>();
+  /** Показать тост «В эфире: …» при фактическом старте звука (для «Удиви меня» и автоперескока). */
+  private announceOnPlay = false;
+  /** Подгрузчик новой порции случайных станций, когда очередь «Удиви меня» исчерпана. */
+  private surpriseRefill: ((excludeId?: string, excludeUrl?: string) => Promise<{ pick: Station; queue: string[] }>) | null = null;
   private playlistRetries = 0;
   private playlistRetryTimer: number | null = null;
   private playlistRetryToken: number | null = null;
@@ -559,13 +569,86 @@ class Engine {
     }
   }
 
+  /** Регистрирует генератор новой случайной подборки для бесшовного добора при битых потоках. */
+  setSurpriseRefill(fn: (excludeId?: string, excludeUrl?: string) => Promise<{ pick: Station; queue: string[] }>) {
+    this.surpriseRefill = fn;
+  }
+
+  private clearConnectTimer() {
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
+  private clearAutoSkip() {
+    if (this.autoSkipTimer !== null) {
+      window.clearTimeout(this.autoSkipTimer);
+      this.autoSkipTimer = null;
+    }
+  }
+
+  /** Следующая ещё не опробованная станция в текущей очереди (без возврата на уже упавшие). */
+  private nextUntriedInQueue(fromId: string): Station | undefined {
+    const ids = this.state.queue.filter((id) => this.lookup(id));
+    if (ids.length <= 1) return undefined;
+    const startIdx = ids.indexOf(fromId);
+    const base = startIdx >= 0 ? startIdx : 0;
+    for (let offset = 1; offset < ids.length; offset++) {
+      const candidateId = ids[(base + offset) % ids.length];
+      if (candidateId !== fromId && !this.failedIds.has(candidateId)) {
+        const found = this.lookup(candidateId);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  }
+
+  /** Жёсткий дедлайн первичного подключения: если за 10–12 с поток так и не заиграл, обрываем ожидание. */
+  private armConnectWatchdog(station: Station, my: number) {
+    this.clearConnectTimer();
+    if (station.kind === "vod" || station.id.startsWith("ambient:")) return;
+    const timeoutMs = this.state.sourceContext?.kind === "surprise" ? 10_000 : 12_000;
+    const schedule = (ms: number, lastBuffered = 0) => {
+      this.connectTimer = window.setTimeout(() => {
+        this.connectTimer = null;
+        if (my !== this.token || this.state.station?.id !== station.id || this.wasPlaying || this.state.fallback) return;
+        if (this.state.status !== "loading" && this.state.status !== "buffering") return;
+        // Если пользователь включил задержку эфира и буфер реально наполняется данными — ждём набора буфера.
+        const ahead = this.state.delay?.ahead ?? 0;
+        if (this.delayPriming && ahead > lastBuffered + 0.25) {
+          schedule(10_000, ahead);
+          return;
+        }
+        this.clearLiveRetry();
+        this.loadAbort?.abort();
+        this.audio.pause();
+        this.teardownSource();
+        this.fail("Станция не ответила за 10 секунд", my);
+      }, ms);
+    };
+    schedule(timeoutMs);
+  }
+
   /* ------------------------------ управление ------------------------------ */
-  async play(station: Station, queue?: string[], opts?: { fallback?: FallbackInfo; sourcePlaylistId?: string | null; sourceContext?: PlayerSourceContext | null }) {
+  async play(
+    station: Station,
+    queue?: string[],
+    opts?: { fallback?: FallbackInfo; sourcePlaylistId?: string | null; sourceContext?: PlayerSourceContext | null; autoSkipped?: boolean }
+  ) {
     const sourcePlaylistId = opts?.sourcePlaylistId ?? null;
     const sourceContext: PlayerSourceContext | null = opts?.sourceContext ?? (sourcePlaylistId ? { kind: "playlist", title: "Плейлист" } : null);
+    this.clearConnectTimer();
+    this.clearAutoSkip();
     this.clearPlaylistRetry();
     this.playlistRetries = 0;
     this.wantsPlayback = true;
+    this.wasPlaying = false;
+    if (!opts?.autoSkipped) {
+      this.skipStreak = 0;
+      this.failedIds.clear();
+      this.announceOnPlay = sourceContext?.kind === "surprise";
+    }
     // «разбудить» звук прямо в обработчике нажатия — на iOS иначе эмбиент потом не запустится
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
@@ -581,9 +664,6 @@ class Engine {
     this.teardownSource();
     this.useAudioElement(eqReady ? this.eqAudio : this.nativeAudio);
     this.retries = 0;
-    // NB: skipStreak здесь НЕ сбрасываем — перебор очереди сам зовёт play(),
-    // и лимит «не больше двух прыжков за серию» должен переживать эти play().
-    // Сбрасывается только по факту успешного воспроизведения (onPlaying).
     this.clearLiveRetry();
     this.eqProxyRetries = 0;
     this.bufferSince = null;
@@ -609,13 +689,14 @@ class Engine {
     void setSetting("lastQueue", this.state.queue);
     void setSetting("lastSourcePlaylistId", this.state.sourcePlaylistId);
     void setSetting("lastSourceContext", this.state.sourceContext);
-    if (!station.id.startsWith("ambient:")) {
+    if (!station.id.startsWith("ambient:") && !opts?.autoSkipped) {
       const now = Date.now();
       const snap = { ...station, lastPlayedAt: now };
       void setSetting("lastStationSnapshot", snap);
       void setSetting("lastPlayedStation", { station: snap, ts: now });
     }
     this.updateMediaSession();
+    if (!opts?.fallback) this.armConnectWatchdog(station, my);
     try {
       await this.attach(station, my);
       if (my !== this.token) return;
@@ -742,7 +823,10 @@ class Engine {
   pause() {
     this.wantsPlayback = false;
     if (this.audio === this.eqAudio) void this.eqContext?.suspend().catch(() => undefined);
+    this.clearConnectTimer();
+    this.clearAutoSkip();
     this.clearPlaylistRetry();
+    this.clearLiveRetry();
     this.hiddenWhilePlaying = false;
     if (!this.state.station) return;
     const fb = this.state.fallback;
@@ -791,7 +875,10 @@ class Engine {
 
   /** Заменяет эфир фоновым звуком: источник отпускаем, но станция в плеере остаётся (или подменяется). */
   enterFallback(info: FallbackInfo, station?: Station, status: Status = "playing") {
+    this.clearConnectTimer();
+    this.clearAutoSkip();
     this.clearPlaylistRetry();
+    this.clearLiveRetry();
     this.token++;
     this.switching = false;
     void this.closeTrack();
@@ -825,8 +912,11 @@ class Engine {
   stop() {
     this.wantsPlayback = false;
     void this.eqContext?.suspend().catch(() => undefined);
+    this.clearConnectTimer();
+    this.clearAutoSkip();
     this.clearPlaylistRetry();
     this.clearLiveRetry();
+    this.announceOnPlay = false;
     this.hiddenWhilePlaying = false;
     if (this.state.fallback) this.fallbackStop?.(false);
     this.token++;
@@ -1255,7 +1345,12 @@ class Engine {
           void this.fallbackEqToNative(this.state.station, my, position);
           return;
         }
-        if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < this.liveBackoff.length) {
+        const hlsMaxRetries = this.wasPlaying
+          ? this.liveBackoff.length
+          : this.state.sourceContext?.kind === "surprise"
+            ? 0
+            : 1;
+        if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < hlsMaxRetries) {
           this.retries++;
           this.logEvent("error", `HLS сеть: ${d.details}`);
           setTimeout(() => my === this.token && hls.startLoad(), this.liveBackoff[this.retries - 1]);
@@ -1294,6 +1389,8 @@ class Engine {
   private onPlaying = () => {
     const st = this.state.station;
     if (!st) return;
+    this.clearConnectTimer();
+    this.clearAutoSkip();
     if (this.bufferSince) {
       const ms = Date.now() - this.bufferSince;
       if (ms > 400) this.logEvent("buffer", undefined, ms);
@@ -1302,7 +1399,18 @@ class Engine {
     this.wasPlaying = true;
     this.retries = 0;
     this.skipStreak = 0;
+    this.failedIds.clear();
     this.eqProxyRetries = 0;
+    if (!st.id.startsWith("ambient:")) {
+      const now = Date.now();
+      const snap = { ...st, lastPlayedAt: now };
+      void setSetting("lastStationSnapshot", snap);
+      void setSetting("lastPlayedStation", { station: snap, ts: now });
+    }
+    if (this.announceOnPlay) {
+      this.announceOnPlay = false;
+      toast(`В эфире: ${st.name}`, "ok", undefined, "player-skip");
+    }
     this.set({
       status: "playing",
       error: null,
@@ -1433,19 +1541,33 @@ class Engine {
     }
   }
 
-  /** Живой поток упал — терпеливо переподключаемся по лестнице бэкоффа, не меняя станцию. */
+  /**
+   * Живой поток упал:
+   * — если станция УЖЕ играла (краткий обрыв связи/буфера) — терпеливо переподключаемся по лестнице бэкоффа;
+   * — если это первичный запуск (!wasPlaying), не заставляем пользователя ждать 30 с мёртвого сервера:
+   *   для случайного эфира сразу перешагиваем дальше, для очереди с другими станциями делаем не более 1 быстрой попытки.
+   */
   private retryLive(st: Station, my: number): boolean {
-    if (!this.state.isLive || this.state.fallback || this.state.station?.id !== st.id) return false;
-    if (this.retries >= this.liveBackoff.length) return false;
+    if (!this.state.isLive || this.state.fallback || this.state.station?.id !== st.id || !this.wantsPlayback) return false;
+    const isSurprise = this.state.sourceContext?.kind === "surprise";
+    const hasAltInQueue = !!this.nextUntriedInQueue(st.id);
+    const maxRetries = this.wasPlaying
+      ? this.liveBackoff.length
+      : isSurprise
+        ? 0
+        : hasAltInQueue
+          ? 1
+          : 2;
+    if (this.retries >= maxRetries) return false;
     if (this.liveRetryTimer !== null) return true; // попытка уже запланирована
     this.retries++;
     this.set({ status: "loading" });
     // Один тост на эпизод: объясняем, почему наступила тишина, не спамя на каждом ретрае.
-    if (this.retries === 2) toast(`Переподключаемся к «${st.name}»…`, "info");
-    const wait = this.liveBackoff[this.retries - 1];
+    if (this.wasPlaying && this.retries === 2) toast(`Переподключаемся к «${st.name}»…`, "info", undefined, "player-skip");
+    const wait = this.wasPlaying ? this.liveBackoff[this.retries - 1] : 1200 * this.retries;
     this.liveRetryTimer = window.setTimeout(() => {
       this.liveRetryTimer = null;
-      if (my !== this.token || this.state.fallback || this.state.station?.id !== st.id) return;
+      if (my !== this.token || this.state.fallback || this.state.station?.id !== st.id || !this.wantsPlayback) return;
       void (async () => {
         try {
           this.teardownSource();
@@ -1566,39 +1688,84 @@ class Engine {
 
   private fail(msg: string, my: number, log = true) {
     if (my !== this.token) return;
+    this.clearConnectTimer();
+    this.clearLiveRetry();
+    this.clearAutoSkip();
     if (log) this.logEvent("error", msg);
     this.pauseTrack();
     this.set({ status: "error", error: msg });
     this.updateMediaSession();
     this.flush(false);
-    // Одна битая песня или серия не должна останавливать весь плейлист.
-    // Но перебор запрещён, когда пропал сам интернет: иначе обрыв листал очередь до
-    // случайной позиции (при возврате связи играла «не та» станция) и блокировал
-    // эмбиент resilience. При дрожащей сети (короткие моргания) одиночная проба тоже
-    // может успеть пройти, поэтому требуем ДВЕ успешные пробы подряд — и даже после
-    // этого листаем не больше двух треков за серию: очередь не должна «улетать».
-    const failedId = this.state.station?.id;
-    if (failedId?.startsWith("pli:") && this.hasNext() && this.skipStreak < 2) {
+
+    const failedSt = this.state.station;
+    if (!failedSt || !this.wantsPlayback || this.state.fallback) return;
+    const failedId = failedSt.id;
+    this.failedIds.add(failedId);
+
+    const isPlaylistTrack = failedId.startsWith("pli:");
+    const isSurprise = this.state.sourceContext?.kind === "surprise";
+    // Для живых станций листаем очередь только при неудачном первичном подключении (!wasPlaying)
+    // или в режиме случайного радио, чтобы не менять уже игравшую любимую станцию без спроса.
+    if (!isPlaylistTrack && !isSurprise && this.wasPlaying) return;
+
+    const maxSkips = isSurprise ? 10 : isPlaylistTrack ? 3 : 5;
+    const nextCandidate = isPlaylistTrack ? (this.hasNext() ? this.nextUntriedInQueue(failedId) : undefined) : this.nextUntriedInQueue(failedId);
+    const canRefillSurprise = !nextCandidate && isSurprise && !!this.surpriseRefill;
+
+    if ((nextCandidate || canRefillSurprise) && this.skipStreak < maxSkips) {
       const alive = () =>
-        this.state.status === "error" && !this.state.fallback && this.state.station?.id === failedId;
-      window.setTimeout(() => {
+        this.state.status === "error" && !this.state.fallback && this.state.station?.id === failedId && this.wantsPlayback;
+      const delay = isSurprise ? 150 : isPlaylistTrack ? 600 : 300;
+      this.autoSkipTimer = window.setTimeout(() => {
+        this.autoSkipTimer = null;
         if (!alive()) return;
-        void connectivity.probe().then((ok1) => {
-          if (!ok1 || !alive()) return;
-          window.setTimeout(() => {
-            if (!alive()) return;
-            void connectivity.probe().then((ok2) => {
-              if (!ok2 || !alive()) return;
-              toast("Трек недоступен — включаем следующий", "info");
-              this.skipStreak++;
-              this.step(1);
+        void connectivity.probe().then(async (online) => {
+          if (!online || !alive()) return;
+          const next = isPlaylistTrack
+            ? (this.hasNext() ? this.nextUntriedInQueue(failedId) : undefined)
+            : this.nextUntriedInQueue(failedId);
+          if (next) {
+            this.skipStreak++;
+            this.announceOnPlay = true;
+            toast(
+              isPlaylistTrack
+                ? "Трек недоступен — включаем следующий"
+                : `«${failedSt.name}» не отвечает — включаем следующую…`,
+              "info",
+              undefined,
+              "player-skip"
+            );
+            void this.play(next, this.state.queue, {
+              sourcePlaylistId: this.state.sourcePlaylistId,
+              sourceContext: this.state.sourceContext,
+              autoSkipped: true,
             });
-          }, 600);
+          } else if (canRefillSurprise && this.surpriseRefill) {
+            try {
+              const { pick, queue } = await this.surpriseRefill(failedId, failedSt.url);
+              if (!alive()) return;
+              this.skipStreak++;
+              this.announceOnPlay = true;
+              toast(`«${failedSt.name}» не отвечает — ищем другую станцию…`, "info", undefined, "player-skip");
+              void this.play(pick, queue, {
+                sourceContext: this.state.sourceContext,
+                autoSkipped: true,
+              });
+            } catch {
+              /* если каталог не дал новых кандидатов — оставляем честный статус ошибки */
+            }
+          }
         });
-      }, 1200);
-    } else if (failedId?.startsWith("pli:") && this.hasNext() && this.skipStreak >= 2) {
-      // Уже перепрыгнули два трека подряд — дальше листать не рискуем: пусть решает пользователь.
-      toast("Следующие треки в очереди тоже не отвечают — очередь остановлена", "info");
+      }, delay);
+    } else if ((nextCandidate || isPlaylistTrack || (isSurprise && this.skipStreak > 0)) && this.skipStreak >= maxSkips) {
+      toast(
+        isPlaylistTrack
+          ? "Следующие треки в очереди тоже не отвечают — очередь остановлена"
+          : "Несколько станций подряд не ответили — перебор остановлен",
+        "info",
+        undefined,
+        "player-skip"
+      );
     }
   }
 
