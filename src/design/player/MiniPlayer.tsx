@@ -134,14 +134,14 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
         </div>
       </button>
 
-      <button type="button" className="island-btn hidden lg:grid" aria-label="Предыдущая" onClick={a.prev}><SkipBack size={19} fill="currentColor" strokeWidth={0} /></button>
-      {!p.isLive && <button type="button" className="island-btn hidden lg:grid" aria-label="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
+      <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
+      {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
       <button type="button" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform duration-300 hover:scale-105 active:scale-90 lg:h-12 lg:w-12" style={{ transitionTimingFunction: "var(--spring)" }}>
         {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-tint" />}
         <PlayPause playing={playing || loading} size={20} />
       </button>
-      {!p.isLive && <button type="button" className="island-btn hidden lg:grid" aria-label="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
-      <button type="button" className="island-btn" aria-label="Следующая" onClick={a.next}><SkipForward size={19} fill="currentColor" strokeWidth={0} /></button>
+      {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
+      <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>
 
       <div className="mx-1 hidden items-center gap-1.5 xl:flex">
         <button type="button" className="island-btn !h-9 !w-9" aria-label="Звук" onClick={a.toggleMute}>{p.muted || p.volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>

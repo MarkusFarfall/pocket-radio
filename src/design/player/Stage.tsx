@@ -284,14 +284,14 @@ export function Stage(props: StageProps) {
 
             {/* транспорт */}
             <div className="flex items-center justify-between gap-1 lg:justify-start lg:gap-3" style={{ ["--i" as string]: 3 }}>
-              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={26} fill="currentColor" strokeWidth={0} /></button>
+              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={25} fill="currentColor" strokeWidth={2.2} /></button>
               {!p.isLive && <button type="button" className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={22} /><span className="-mt-[22px] text-[0.55rem]">15</span></button>}
               <button type="button" className="stage-play relative h-[4.9rem] w-[4.9rem] lg:h-24 lg:w-24" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"}>
                 {loading && <span className="absolute -inset-1.5 animate-spin rounded-full border-[3px] border-transparent border-t-current opacity-70" />}
                 <PlayPause playing={playing || loading} size={36} />
               </button>
               {!p.isLive && <button type="button" className="stage-btn !h-14 !w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={22} /><span className="absolute text-[0.55rem] font-extrabold">30</span></button>}
-              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.next} aria-label="Следующая"><SkipForward size={26} fill="currentColor" strokeWidth={0} /></button>
+              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.next} aria-label="Следующая"><SkipForward size={25} fill="currentColor" strokeWidth={2.2} /></button>
             </div>
 
             {/* вторичные действия */}
