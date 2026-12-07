@@ -13,10 +13,14 @@ import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
 
 export interface HomeProps extends ViewProps {
+  activeStation?: Station | null;
+  activeQueue?: string[];
+  surpriseBusy?: boolean;
   sessions: Session[];
   playlists: Playlist[];
   savedTracks: SavedTrack[];
   onSurprise: () => void;
+  onAddToCatalog?: (s: Station) => void;
   onOpenPlaylist: (id: string) => void;
   onPlayPlaylist?: (pl: Playlist) => void;
   onRemoveTrack: (id: number) => void;
@@ -47,7 +51,7 @@ function copyText(text: string, okMsg: string) {
 }
 
 export function Home(props: HomeProps) {
-  const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
+  const { stations, activeStation, activeQueue, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
   const [spin, setSpin] = useState(false);
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
   const favs = useMemo(() => stations.filter((s) => s.favorite), [stations]);
@@ -56,11 +60,16 @@ export function Home(props: HomeProps) {
   const week = useMemo(() => daySeries(sessions, 7), [sessions]);
   const [allTracks, setAllTracks] = useState(false);
 
-  if (!stations.length) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} />;
+  const liveCandidate = activeStation && !activeStation.id.startsWith("ambient:") ? activeStation : null;
+  const hero = liveCandidate ?? recent[0] ?? favs[0] ?? stations[0];
+  if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onSurprise={props.onSurprise} />;
 
-  const hero = recent[0] ?? favs[0] ?? stations[0];
-  const heroQueue = (recent.length ? recent : favs.length ? favs : stations).map((s) => s.id);
+  const heroInCatalog = stations.some((s) => s.id === hero.id);
+  const defaultQueue = (recent.length ? recent : favs.length ? favs : stations).map((s) => s.id);
+  const heroQueue = liveCandidate && hero.id === liveCandidate.id && activeQueue?.length ? activeQueue : defaultQueue.length ? defaultQueue : [hero.id];
+  const otherRecent = recent.filter((s) => s.id !== hero.id).slice(0, 3);
   const heroNow = nowId === hero.id && nowPlaying;
+  const isSpinning = spin || !!surpriseBusy;
   const today = todaySeconds(sessions);
   const streak = streakDays(sessions);
   const weekTotal = week.reduce((a, d) => a + d.seconds, 0);
@@ -68,10 +77,8 @@ export function Home(props: HomeProps) {
   const tracks = allTracks ? savedTracks : savedTracks.slice(0, 4);
   const surprise = () => {
     setSpin(true);
-    setTimeout(() => {
-      setSpin(false);
-      props.onSurprise();
-    }, 350);
+    props.onSurprise();
+    setTimeout(() => setSpin(false), 450);
   };
   const T = (s: Station, q = stations.map((x) => x.id)) => ({
     s,
@@ -90,14 +97,14 @@ export function Home(props: HomeProps) {
         title={greeting()}
         subtitle={online ? "Продолжим с того места, где остановились?" : "Нет сети: доступны скачанные плейлисты и станции из локальной сети."}
         actions={
-          <button onClick={surprise} className="btn btn-ghost" disabled={spin}>
-            <Shuffle size={17} className={cn(spin && "animate-spin")} /> Удиви меня
+          <button type="button" onClick={surprise} className="btn btn-ghost" disabled={isSpinning}>
+            <Shuffle size={17} className={cn(isSpinning && "animate-spin")} /> {surpriseBusy ? "Ищем…" : "Удиви меня"}
           </button>
         }
       />
 
       {/* ---------- «Продолжить» ---------- */}
-      <section className="hero rise relative overflow-hidden rounded-[32px] p-5 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
+      <section className="hero rise relative overflow-hidden rounded-[32px] p-5 transition-colors duration-700 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
         <div className="rings-bg pointer-events-none absolute inset-0" />
         <span className="pointer-events-none absolute -bottom-8 right-2 select-none font-display text-[10rem] font-extrabold uppercase leading-none tracking-tighter opacity-[0.05] md:hidden" aria-hidden>
           {initials(hero.name)}
@@ -111,6 +118,8 @@ export function Home(props: HomeProps) {
                   <>
                     <Eq active className="!h-3" /> Играет сейчас
                   </>
+                ) : liveCandidate ? (
+                  "Продолжить"
                 ) : recent[0] ? (
                   "Продолжить"
                 ) : (
@@ -121,23 +130,33 @@ export function Home(props: HomeProps) {
               <p className="mt-2 text-sm opacity-75 md:text-base">{[hero.genre, hero.city].filter(Boolean).join(" · ")}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
+                  type="button"
                   onClick={() => onPlay(hero, heroQueue)}
                   className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
                 >
                   {heroNow ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
                   {heroNow ? "Пауза" : hero.kind === "vod" ? "Продолжить" : "Слушать"}
                 </button>
-                <button onClick={() => onMore(hero)} className="btn btn-lg btn-pill btn-icon bg-current/10" aria-label="Действия">
+                {!heroInCatalog && !hero.id.startsWith("pli:") && props.onAddToCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => props.onAddToCatalog!(hero)}
+                    className="btn btn-lg btn-pill bg-current/12"
+                  >
+                    <Plus size={18} /> В каталог
+                  </button>
+                )}
+                <button type="button" onClick={() => onMore(hero)} className="btn btn-lg btn-pill btn-icon bg-current/10" aria-label="Действия">
                   <Ellipsis size={20} />
                 </button>
               </div>
             </div>
           </div>
-          {recent.length > 1 && (
+          {otherRecent.length > 0 && (
             <div className="relative hidden w-[17rem] shrink-0 rounded-3xl bg-current/[0.08] p-2 md:block">
               <div className="eyebrow !text-current px-2.5 pb-1 pt-2 opacity-60">Недавно</div>
-              {recent.slice(1, 4).map((s) => (
-                <button key={s.id} onClick={() => onPlay(s, heroQueue)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-current/10">
+              {otherRecent.map((s) => (
+                <button key={s.id} type="button" onClick={() => onPlay(s, defaultQueue.length ? defaultQueue : [s.id])} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-current/10">
                   <Cover s={s} size={40} radius={26} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{s.name}</span>
@@ -336,9 +355,10 @@ export function Home(props: HomeProps) {
 }
 
 /** Пустая главная: каталог ещё не собран. */
-export function HomeEmpty({ onAdd, onScan, onDemo }: { onAdd: () => void; onScan: () => void; onDemo: () => void }) {
+export function HomeEmpty({ onAdd, onScan, onDemo, onSurprise }: { onAdd: () => void; onScan: () => void; onDemo: () => void; onSurprise?: () => void }) {
   const cards = [
-    { icon: Wand2, title: "Быстрый старт", text: "12 проверенных станций на любой вкус — одним нажатием.", run: onDemo, primary: true },
+    { icon: Wand2, title: "Быстрый старт", text: "Проверенные станции на любой вкус — одним нажатием.", run: onDemo, primary: true },
+    ...(onSurprise ? [{ icon: Shuffle, title: "Случайная станция", text: "Включить случайный эфир из мирового каталога.", run: onSurprise }] : []),
     { icon: Plus, title: "Свой адрес потока", text: "Вставьте ссылку на Icecast, Shoutcast, HLS или mp3.", run: onAdd },
     { icon: QrCode, title: "Сканировать QR", text: "Получите станцию с другого устройства за секунду.", run: onScan },
   ];
@@ -358,7 +378,7 @@ export function HomeEmpty({ onAdd, onScan, onDemo }: { onAdd: () => void; onScan
           <p className="mt-4 text-[0.95rem] opacity-75">Станции, подкасты и музыка работают в одном плеере — и продолжают играть, когда пропадает интернет.</p>
         </div>
       </section>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className={cn("grid gap-3", cards.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
         {cards.map((c, i) => (
           <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "island !border-transparent")} style={{ ["--i" as string]: i + 2 }}>
             <span className={cn("grid h-12 w-12 place-items-center rounded-2xl", c.primary ? "bg-tint text-tint-ink" : "bg-surface-2")}>

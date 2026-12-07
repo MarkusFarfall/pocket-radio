@@ -250,25 +250,39 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     }
   }, []);
 
+  const [surpriseBusy, setSurpriseBusy] = useState(false);
+
   const onSurprise = useCallback(() => {
+    const pickLocalDifferent = (excludeId?: string) => {
+      const pool = excludeId && stations.length > 1 ? stations.filter((x) => x.id !== excludeId) : stations;
+      return pool[Math.floor(Math.random() * pool.length)];
+    };
+    const curHero =
+      p.station ??
+      stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!)[0] ??
+      stations.find((s) => s.favorite) ??
+      stations[0];
+
     if (online) {
+      setSurpriseBusy(true);
       toast("Ищем случайную станцию…", "info");
-      void surpriseFromCatalog(p.station?.id)
+      void surpriseFromCatalog(curHero?.id, curHero?.url)
         .then(({ pick, queue }) => {
           void player.play(pick, queue);
           toast(`В эфире: ${pick.name}`, "ok");
         })
         .catch(() => {
           if (stations.length) {
-            const pick = stations[Math.floor(Math.random() * stations.length)];
+            const pick = pickLocalDifferent(curHero?.id);
             void player.play(pick, stations.map((x) => x.id));
             toast(`В эфире: ${pick.name}`, "ok");
           } else {
             toast("Не удалось получить случайную станцию", "error");
           }
-        });
+        })
+        .finally(() => setSurpriseBusy(false));
     } else if (stations.length) {
-      const pick = stations[Math.floor(Math.random() * stations.length)];
+      const pick = pickLocalDifferent(curHero?.id);
       void player.play(pick, stations.map((x) => x.id));
       toast(`В эфире: ${pick.name}`, "ok");
     } else {
@@ -602,15 +616,21 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         ) : (
           <div key={tab} className="page-enter">
             {tab === "home" &&
-              (stations.length === 0 ? (
-                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={() => setScanOpen(true)} />
+              (stations.length === 0 && (!activeStation || activeStation.id.startsWith("ambient:")) ? (
+                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={() => setScanOpen(true)} onSurprise={onSurprise} />
               ) : (
                 <Home
                   {...viewProps}
+                  activeStation={activeStation}
+                  activeQueue={p.queue}
+                  surpriseBusy={surpriseBusy}
                   sessions={sessions}
                   playlists={playlists}
                   savedTracks={savedTracks}
                   onSurprise={onSurprise}
+                  onAddToCatalog={(s) => {
+                    void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
+                  }}
                   onOpenPlaylist={(id) => {
                     setOpenPlaylistId(id);
                     setTab("playlists");

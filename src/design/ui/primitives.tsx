@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Search, UserRound, X, type LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
-import { hueOf } from "../util";
-import { glyphIcon } from "./glyphs";
-import { normalizeAvatarId } from "../../lib/avatars";
+import { getStockAvatar, type StockAvatar } from "../../lib/avatars";
 import type { AuthUser } from "../types";
 
 /* Константы-классы с теми же именами, что и в старом проекте: код со старыми btnPrimary/btnGhost/inputCls
@@ -29,24 +27,50 @@ export const useIsDesktop = () => useMedia("(min-width: 1024px)");
 /* --------------------------------- Бренд --------------------------------- */
 export function Logo({ size = 36, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" className={cn("shrink-0", className)} role="img" aria-label="Pocket Radio">
-      <rect x="0.5" y="0.5" width="39" height="39" rx="11.5" fill="var(--logo-bg)" stroke="var(--logo-border)" />
-      <path d="M10.5 12.5v15l12.5-7.5z" fill="var(--tint)" stroke="var(--tint)" strokeWidth="3" strokeLinejoin="round" />
-      <path d="M27.5 14.8a7.6 7.6 0 0 1 0 10.4" fill="none" stroke="var(--tint)" strokeWidth="3" strokeLinecap="round" />
-      <path d="M32 10.8a13.6 13.6 0 0 1 0 18.4" fill="none" stroke="var(--tint)" strokeWidth="3" strokeLinecap="round" opacity=".55" />
-    </svg>
+    <img
+      src="/icon-512.jpg"
+      alt="Pocket Radio"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{ width: size, height: size }}
+      className={cn("shrink-0 rounded-[22%] object-cover shadow-sm", className)}
+    />
   );
 }
 
-export function Avatar({ user, size = 40 }: { user: AuthUser | null; size?: number }) {
-  const Icon = glyphIcon(normalizeAvatarId(user?.avatar) ?? user?.avatar);
+export function StockAvatarTile({
+  avatar,
+  size,
+  className,
+}: {
+  avatar: StockAvatar;
+  size?: number;
+  className?: string;
+}) {
   return (
-    <span className="art grid place-items-center" style={{ width: size, height: size, ["--h" as string]: user ? hueOf(user.avatar ?? user.login) : 90, ["--rr" as string]: "50%" }}>
-      {user ? (
-        Icon ? <Icon style={{ width: "52%", height: "52%" }} strokeWidth={1.8} /> : <span className="font-display font-bold" style={{ fontSize: "42cqw" }}>{user.displayName.slice(0, 1).toUpperCase()}</span>
-      ) : (
-        <UserRound style={{ width: "52%", height: "52%" }} strokeWidth={1.8} />
+    <span
+      aria-hidden="true"
+      style={size ? { width: size, height: size } : undefined}
+      className={cn(
+        "relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden bg-white ring-1 ring-black/10 dark:bg-[#141511] dark:ring-white/14",
+        className
       )}
+    >
+      <img src={avatar.lightSrc} alt="" className="h-full w-full object-contain p-[8%] dark:hidden" draggable={false} />
+      <img src={avatar.darkSrc} alt="" className="hidden h-full w-full object-contain p-[8%] dark:block" draggable={false} />
+    </span>
+  );
+}
+
+export function Avatar({ user, size = 40, className }: { user: AuthUser | null; size?: number; className?: string }) {
+  if (user) {
+    const stock = getStockAvatar(user.avatar, user.login);
+    return <StockAvatarTile avatar={stock} size={size} className={cn("rounded-full", className)} />;
+  }
+  return (
+    <span className={cn("art grid shrink-0 place-items-center", className)} style={{ width: size, height: size, ["--h" as string]: 90, ["--rr" as string]: "50%" }}>
+      <UserRound style={{ width: "52%", height: "52%" }} strokeWidth={1.8} />
     </span>
   );
 }

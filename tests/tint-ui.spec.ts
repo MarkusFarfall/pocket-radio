@@ -117,3 +117,61 @@ test("Tint mobile: sheet close button and Stage top-left collapse button respond
 
   await context.close();
 });
+
+test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random station Hero update", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.route("**/api/radio-browser/search**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          stationuuid: "surprise-test-uuid-01",
+          name: "Nordic Aurora Synthwave",
+          url: "https://example.com/aurora-synthwave.mp3",
+          url_resolved: "https://example.com/aurora-synthwave.mp3",
+          favicon: "",
+          tags: "synthwave,electronic",
+          country: "Finland",
+          countrycode: "FI",
+          state: "Uusimaa",
+          language: "english",
+          votes: 300,
+          codec: "MP3",
+          bitrate: 192,
+          hls: 0,
+          clickcount: 100,
+        },
+      ]),
+    });
+  });
+
+  await page.goto("/");
+
+  // Verify original /icon-512.jpg logo
+  const logoImg = page.locator('img[src="/icon-512.jpg"]').first();
+  await expect(logoImg).toBeVisible();
+  const logoNatural = await logoImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
+  expect(logoNatural).toBeGreaterThan(0);
+
+  // Verify all 15 custom avatars in AuthModal sign-up
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.locator('[role="option"]')).toHaveCount(15);
+  await page.getByRole("option", { name: "Аватар: Кот-диджей" }).click();
+
+  await page.locator('[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
+
+  const quickStart = page.getByRole("button", { name: /Быстрый старт/i });
+  if (await quickStart.count()) {
+    await quickStart.click();
+  }
+
+  const heroHeading = page.locator("section.hero h2").first();
+  await expect(heroHeading).toBeVisible();
+  const initialHero = await heroHeading.textContent();
+
+  await page.getByRole("button", { name: /Удиви меня/i }).click();
+  await expect(heroHeading).toHaveText("Nordic Aurora Synthwave");
+  expect(initialHero).not.toBe("Nordic Aurora Synthwave");
+});
+

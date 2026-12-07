@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, Eye, EyeOff, KeyRound, Loader2, Shuffle, Trash2, Upload } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { AuthUser, KnownAccount } from "../types";
-import { GLYPHS } from "../ui/glyphs";
 import { Modal, toast } from "../ui/Modal";
-import { Avatar, Field, Logo, Segmented, Toggle } from "../ui/primitives";
+import { Avatar, Field, Logo, Segmented, StockAvatarTile, Toggle } from "../ui/primitives";
 import { useAuth } from "../../lib/auth/AuthContext";
 import { exportJSON, guestSummary } from "../../lib/db";
 import { importFile } from "../../lib/importer";
 import { download } from "../../lib/m3u";
-import { normalizeAvatarId } from "../../lib/avatars";
-
-const AVATARS = ["headphones", "music", "disc", "piano", "guitar", "coffee", "waves", "radio", "mic", "moon", "sun", "sparkles"];
+import {
+  AVATAR_CATEGORIES,
+  STOCK_AVATARS,
+  getStockAvatar,
+  randomAvatarId,
+  type AvatarCategoryId,
+} from "../../lib/avatars";
 
 function Pass({ label, value, onChange, placeholder, hint }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; hint?: string }) {
   const [show, setShow] = useState(false);
@@ -28,6 +31,94 @@ function Pass({ label, value, onChange, placeholder, hint }: { label: string; va
 }
 
 const strength = (p: string) => Math.min(4, (p.length >= 8 ? 1 : 0) + (/[A-ZА-Я]/.test(p) ? 1 : 0) + (/\d/.test(p) ? 1 : 0) + (/[^\w]/.test(p) || p.length >= 14 ? 1 : 0));
+
+function AvatarGridPicker({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  compact?: boolean;
+}) {
+  const [filter, setFilter] = useState<"all" | AvatarCategoryId>("all");
+  const current = getStockAvatar(value);
+  const items = filter === "all" ? STOCK_AVATARS : STOCK_AVATARS.filter((a) => a.category === filter);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["all", `Все (${STOCK_AVATARS.length})`],
+              ...AVATAR_CATEGORIES.map((c) => [c.id, c.label] as const),
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              aria-pressed={filter === id}
+              className={cn("chip !h-8 !px-3 !text-xs", filter === id && "is-on")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-label="Случайный аватар"
+          title="Случайный аватар"
+          onClick={() => onChange(randomAvatarId(current.id))}
+        >
+          <Shuffle size={14} /> Случайный
+        </button>
+      </div>
+
+      <div
+        className={cn("grid gap-2", compact ? "grid-cols-5" : "grid-cols-3 sm:grid-cols-5")}
+        role="listbox"
+        aria-label="Набор пользовательских аватаров"
+      >
+        {items.map((av) => {
+          const selected = av.id === current.id;
+          return (
+            <button
+              key={av.id}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              aria-label={`Аватар: ${av.label}`}
+              title={av.label}
+              onClick={() => onChange(av.id)}
+              className={cn(
+                "group relative flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition active:scale-95",
+                selected
+                  ? "border-accent bg-tint-soft ring-1 ring-accent/40"
+                  : "border-line bg-surface hover:bg-surface-2"
+              )}
+            >
+              <StockAvatarTile
+                avatar={av}
+                className={cn("rounded-xl transition group-hover:scale-105", compact ? "h-10 w-10" : "h-12 w-12")}
+              />
+              <span className="w-full truncate text-center text-[11px] font-semibold leading-tight text-ink/90">
+                {av.label}
+              </span>
+              {selected && (
+                <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-tint text-tint-ink shadow">
+                  <Check size={10} strokeWidth={3} />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /* ------------------------------ Профиль ------------------------------ */
 export function AccountModal({
@@ -65,7 +156,7 @@ export function AccountModal({
   if (!user) return null;
   const card = "card p-4 md:p-5";
   const caps = auth.provider.capabilities;
-  const currentAvatar = normalizeAvatarId(user.avatar) ?? "g:headphones";
+  const currentAvatar = getStockAvatar(user.avatar, user.login).id;
 
   const saveName = async () => {
     if (!name.trim() || name.trim() === user.displayName) return;
@@ -81,9 +172,9 @@ export function AccountModal({
     }
   };
 
-  const pickAvatar = async (glyphKey: string) => {
+  const pickAvatar = async (avatarId: string) => {
     try {
-      const updated = await auth.provider.updateProfile(user.id, { avatar: "g:" + glyphKey });
+      const updated = await auth.provider.updateProfile(user.id, { avatar: avatarId });
       onChange(updated);
     } catch (e) {
       toast((e as Error).message || "Не удалось обновить аватар", "error");
@@ -158,6 +249,7 @@ export function AccountModal({
             </div>
           </div>
           <button
+            type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => {
               onSignOut();
@@ -172,42 +264,15 @@ export function AccountModal({
           <h3 className="mb-3 font-display text-base font-bold">Имя</h3>
           <div className="flex gap-2">
             <input className="input" aria-label="Имя" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void saveName()} />
-            <button className="btn btn-ink shrink-0" disabled={busy || !name.trim() || name.trim() === user.displayName} onClick={() => void saveName()}>
+            <button type="button" className="btn btn-ink shrink-0" disabled={busy || !name.trim() || name.trim() === user.displayName} onClick={() => void saveName()}>
               Сохранить
             </button>
           </div>
         </section>
 
         <section className={card}>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">Аватар</h3>
-            <button
-              className="btn btn-ghost btn-sm"
-              aria-label="Случайный аватар"
-              title="Случайный аватар"
-              onClick={() => void pickAvatar(AVATARS[Math.floor(Math.random() * AVATARS.length)])}
-            >
-              <Shuffle size={15} /> Случайный
-            </button>
-          </div>
-          <div className="grid grid-cols-6 gap-2 sm:grid-cols-12" aria-label="Набор минималистичных аватаров">
-            {AVATARS.map((a) => {
-              const G = GLYPHS[a]?.icon;
-              if (!G) return null;
-              const on = currentAvatar === "g:" + a;
-              return (
-                <button
-                  key={a}
-                  aria-label={GLYPHS[a].label}
-                  aria-pressed={on}
-                  onClick={() => void pickAvatar(a)}
-                  className={cn("grid aspect-square place-items-center rounded-2xl border transition active:scale-90", on ? "border-ink bg-tint text-tint-ink" : "border-line hover:bg-surface-2")}
-                >
-                  <G size={19} />
-                </button>
-              );
-            })}
-          </div>
+          <h3 className="mb-3 font-display text-base font-bold">Аватар</h3>
+          <AvatarGridPicker value={currentAvatar} onChange={(id) => void pickAvatar(id)} />
         </section>
 
         {caps.changePassword && (
@@ -216,7 +281,7 @@ export function AccountModal({
             <Pass label="Текущий пароль" value={p1} onChange={setP1} placeholder="Текущий пароль" />
             <Pass label="Новый пароль" value={p2} onChange={setP2} placeholder="Мин. 8 символов" />
             <Pass label="Повторите" value={p3} onChange={setP3} placeholder="Повторите новый пароль" />
-            <button className="btn btn-ink" disabled={busy || !p1 || p2.length < 8 || p2 !== p3} onClick={() => void changePw()}>
+            <button type="button" className="btn btn-ink" disabled={busy || !p1 || p2.length < 8 || p2 !== p3} onClick={() => void changePw()}>
               Изменить пароль
             </button>
           </section>
@@ -230,15 +295,16 @@ export function AccountModal({
             <p className="text-sm text-muted">Единственный способ вернуть доступ, если забыли пароль. Подтвердите паролем, чтобы выпустить новый код.</p>
             <div className="flex gap-2">
               <input className="input" type="password" placeholder="Пароль для подтверждения" value={rkPw} onChange={(e) => setRkPw(e.target.value)} />
-              <button className="btn btn-ghost shrink-0" disabled={busy || !rkPw} onClick={() => void issueRecovery()}>
+              <button type="button" className="btn btn-ghost shrink-0" disabled={busy || !rkPw} onClick={() => void issueRecovery()}>
                 Выпустить
               </button>
             </div>
             {revealedCode && (
-              <div className="flex items-center gap-2 rounded-2xl bg-ink p-4 font-mono text-lg font-bold tracking-[0.18em] text-bg" style={{ animation: "pop-in .4s var(--spring) both" }}>
-                <span className="flex-1 break-all">{revealedCode}</span>
+              <div className="island flex items-center gap-2 !rounded-2xl p-4 font-mono text-lg font-bold tracking-[0.18em]" style={{ animation: "pop-in .4s var(--spring) both" }}>
+                <span className="flex-1 break-all text-tint">{revealedCode}</span>
                 <button
-                  className="grid h-9 w-9 place-items-center rounded-lg bg-bg/15"
+                  type="button"
+                  className="grid h-9 w-9 place-items-center rounded-lg bg-white/15 hover:bg-white/25"
                   aria-label="Копировать"
                   onClick={() => navigator.clipboard.writeText(revealedCode).then(() => toast("Код скопирован", "ok")).catch(() => toast("Не удалось скопировать", "error"))}
                 >
@@ -263,10 +329,10 @@ export function AccountModal({
             }}
           />
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={() => void exportBackup()}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void exportBackup()}>
               <Download size={15} /> Скачать
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()}>
               <Upload size={15} /> Восстановить
             </button>
           </div>
@@ -280,7 +346,7 @@ export function AccountModal({
             <p className="text-sm text-muted">Профиль, каталог и статистика на этом устройстве будут удалены без возможности восстановления.</p>
             <div className="flex gap-2">
               <input className="input" type="password" placeholder="Пароль" value={del} onChange={(e) => setDel(e.target.value)} />
-              <button className="btn btn-danger-solid shrink-0" disabled={busy || !del} onClick={() => void removeAccount()}>
+              <button type="button" className="btn btn-danger-solid shrink-0" disabled={busy || !del} onClick={() => void removeAccount()}>
                 Удалить
               </button>
             </div>
@@ -301,6 +367,7 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [code, setCode] = useState("");
+  const [selectedAvatar, setSelectedAvatar] = useState<string>(() => randomAvatarId());
   const [remember, setRemember] = useState(true);
   const [importGuest, setImportGuest] = useState(true);
   const [guestInfo, setGuestInfo] = useState<{ stations: number; tracks: number }>({ stations: 0, tracks: 0 });
@@ -364,7 +431,7 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
           login: login.trim(),
           password: pw,
           displayName: name.trim() || login.trim(),
-          avatar: "g:headphones",
+          avatar: selectedAvatar,
           remember: true,
           importGuest: importGuest && (guestInfo.stations > 0 || guestInfo.tracks > 0),
         });
@@ -380,7 +447,6 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
         }
       } else {
         await auth.resetPassword({ login: login.trim(), recoveryCode: code.trim(), password: pw });
-        // После сброса пароля auth.pendingRecovery содержит новый код
         setStep("key");
       }
     } catch (ex) {
@@ -396,7 +462,7 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
     : [{ id: "in" as const, label: "Войти" }, { id: "up" as const, label: "Создать" }];
 
   return (
-    <Modal open={open} onClose={closeAsGuest} size="md" mobile="page" title={step === "key" ? "Сохраните код" : "Личный профиль"} eyebrow="Без почты и лишнего шума">
+    <Modal open={open} onClose={step === "key" ? () => undefined : closeAsGuest} size="md" mobile="page" title={step === "key" ? "Сохраните код" : "Личный профиль"} eyebrow="Без почты и лишнего шума">
       <form onSubmit={(e) => void submit(e)} className="space-y-5 px-5 pb-8 md:px-6">
         {step === "form" && (
           <>
@@ -413,24 +479,35 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
 
             {mode === "in" && known.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {known.map((k) => (
-                  <button
-                    key={k.login}
-                    type="button"
-                    onClick={() => setLogin(k.login)}
-                    className={cn("chip", login === k.login && "is-on")}
-                  >
-                    @{k.login}
-                  </button>
-                ))}
+                {known.map((k) => {
+                  const stock = getStockAvatar(k.avatar, k.login);
+                  return (
+                    <button
+                      key={k.login}
+                      type="button"
+                      onClick={() => setLogin(k.login)}
+                      className={cn("chip !pl-1.5", login === k.login && "is-on")}
+                    >
+                      <StockAvatarTile avatar={stock} size={22} className="rounded-full" />
+                      <span className="truncate">{k.displayName || `@${k.login}`}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             <div key={mode} className="page-enter space-y-4">
               {mode === "up" && (
-                <Field label="Как вас называть">
-                  <input className="input" placeholder="Псевдоним" value={name} onChange={(e) => setName(e.target.value)} />
-                </Field>
+                <>
+                  <Field label="Как вас называть">
+                    <input className="input" placeholder="Псевдоним" value={name} onChange={(e) => setName(e.target.value)} />
+                  </Field>
+                  <Field label="Аватар профиля">
+                    <div className="rounded-2xl border border-line bg-surface p-3">
+                      <AvatarGridPicker value={selectedAvatar} onChange={setSelectedAvatar} compact />
+                    </div>
+                  </Field>
+                </>
               )}
               <Field label="Логин" hint={mode === "up" ? "от 3 символов (латиница, цифры, _.-)" : undefined}>
                 <input className="input" placeholder="ваш логин" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} />
@@ -481,15 +558,15 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
         {step === "key" && (
           <div className="space-y-5" style={{ animation: "rise .6s var(--ease) both" }}>
             <p className="text-sm leading-relaxed text-muted">Если забудете пароль, это единственный способ вернуть профиль. Запишите код или сохраните в менеджере паролей.</p>
-            <div className="relative overflow-hidden rounded-3xl bg-ink p-6 text-bg">
-              <div className="rings-bg pointer-events-none absolute inset-0 text-bg opacity-40" />
-              <div className="eyebrow relative !text-bg/60">Код восстановления</div>
+            <div className="island relative overflow-hidden !rounded-3xl p-6">
+              <div className="rings-bg pointer-events-none absolute inset-0 opacity-40" />
+              <div className="eyebrow relative opacity-65">Код восстановления</div>
               <div className="relative mt-3 break-all font-mono text-[1.5rem] font-bold leading-tight tracking-[0.14em] text-tint md:text-2xl">
                 {shownKey}
               </div>
               <button
                 type="button"
-                className="btn btn-sm relative mt-4 bg-bg/15 text-bg hover:bg-bg/25"
+                className="btn btn-sm relative mt-4 bg-white/15 text-white hover:bg-white/25"
                 onClick={() =>
                   navigator.clipboard
                     .writeText(shownKey)
