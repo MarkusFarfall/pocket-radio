@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 import { connectivity } from "./connectivity";
-import { setThemePrefs, useThemePrefs, type ThemeMode } from "./themes";
+import { setAppearance, useAppearance, useResolvedTheme, type ThemeMode } from "../design/theme";
 import type { OfflineItem, PlayEvent, SavedTrack, Session, Station } from "./types";
 import { fixText } from "./text";
 import { toast } from "./toast";
@@ -88,10 +88,11 @@ export function useOnline(): boolean {
 export type Theme = ThemeMode;
 
 /** Режим темы (светлая / тёмная / системная). Палитры и акцент — в themes.ts. */
-export function useTheme(): [Theme, (t: Theme) => void] {
-  const p = useThemePrefs();
-  const set = useCallback((m: Theme) => setThemePrefs({ mode: m }), []);
-  return [p.mode, set];
+export function useTheme(): [Theme, (t: Theme) => void, "light" | "dark"] {
+  const p = useAppearance();
+  const resolved = useResolvedTheme();
+  const set = useCallback((m: Theme) => setAppearance({ mode: m }), []);
+  return [p.mode, set, resolved];
 }
 
 interface BIPEvent extends Event {

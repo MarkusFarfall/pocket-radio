@@ -128,7 +128,7 @@ async function run(
       }
       sb.addEventListener("updateend", () => resolve(), { once: true });
       try {
-        sb.appendBuffer(data);
+        sb.appendBuffer(data as BufferSource);
       } catch (e) {
         reject(e);
       }

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { player } from "./player";
-import type { Tab } from "../views/shared";
+import type { Tab } from "../design/nav";
 import { markSyncKey } from "./syncBus";
 import { prefDocKey } from "./syncKeys";
 
@@ -16,6 +16,7 @@ export interface AppPrefs {
 
 const KEY = "pr.app";
 const DEFAULT: AppPrefs = { startTab: "home", autoplay: false, wake: false };
+export const DEFAULT_APP_PREFS: AppPrefs = DEFAULT;
 const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "settings"];
 
 function read(): AppPrefs {

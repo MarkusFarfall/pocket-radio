@@ -489,6 +489,6 @@ if (typeof window !== "undefined" && localStorage.getItem("pr.debug") === "1") {
     recoverTimer: resilience["recoverTimer"] !== null,
     armed: resilience["timer"] !== null,
     declinedSince: resilience["declinedSince"],
-    offer: resilience["offer"] !== undefined,
+    offer: offer !== null,
   });
 }

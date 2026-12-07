@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Tab } from "../views/shared";
+import type { Tab } from "../design/nav";
 
 /**
  * Мост между историей браузера и навигацией приложения.

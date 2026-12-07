@@ -131,12 +131,12 @@ export default defineConfig({
   plugins: [streamProxyPlugin(), react(), tailwindcss()],
   server: {
     host: "0.0.0.0",
-    allowedHosts: [".e2b.app"],
+    allowedHosts: true,
     proxy,
   },
   preview: {
     host: "0.0.0.0",
-    allowedHosts: [".e2b.app"],
+    allowedHosts: true,
     proxy,
   },
 });

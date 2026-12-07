@@ -1,0 +1,374 @@
+import { useMemo, useState } from "react";
+import { BookmarkCheck, Clock, Copy, Ellipsis, Flame, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { cn } from "../../utils/cn";
+import type { ViewProps } from "../contracts";
+import type { Playlist, SavedTrack, Session, Station } from "../types";
+import { trackLabel } from "../../lib/db";
+import { daySeries, startOfDay, streakDays, todaySeconds } from "../statsMath";
+import { Cover } from "../ui/Cover";
+import { toast } from "../ui/Modal";
+import { PlaylistCard } from "../ui/Playlist";
+import { Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives";
+import { StationTile } from "../ui/Station";
+import { fmtDuration, greeting, hueOf, initials } from "../util";
+
+export interface HomeProps extends ViewProps {
+  sessions: Session[];
+  playlists: Playlist[];
+  savedTracks: SavedTrack[];
+  onSurprise: () => void;
+  onOpenPlaylist: (id: string) => void;
+  onPlayPlaylist?: (pl: Playlist) => void;
+  onRemoveTrack: (id: number) => void;
+}
+
+const Rail = ({ children }: { children: React.ReactNode }) => (
+  <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pb-2 no-scrollbar lg:-mx-10 lg:px-10 [&>*]:snap-start">{children}</div>
+);
+
+function Stat({ label, value, unit, i }: { label: string; value: number; unit?: string; i: number }) {
+  const v = useCountUp(value);
+  return (
+    <div className="card rise p-4" style={{ ["--i" as string]: i }}>
+      <div className="eyebrow">{label}</div>
+      <div className="mt-2 font-display text-[1.7rem] font-bold leading-none tracking-tight tnum">
+        {Math.round(v)}
+        <span className="ml-1 text-sm font-semibold text-muted">{unit}</span>
+      </div>
+    </div>
+  );
+}
+
+function copyText(text: string, okMsg: string) {
+  navigator.clipboard
+    .writeText(text)
+    .then(() => toast(okMsg, "ok"))
+    .catch(() => toast("Не удалось скопировать", "error"));
+}
+
+export function Home(props: HomeProps) {
+  const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
+  const [spin, setSpin] = useState(false);
+  const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
+  const favs = useMemo(() => stations.filter((s) => s.favorite), [stations]);
+  const picks = useMemo(() => stations.filter((s) => !s.favorite && s.kind !== "vod").sort((a, b) => b.plays - a.plays).slice(0, 4), [stations]);
+  const episodes = useMemo(() => stations.filter((s) => s.kind === "vod"), [stations]);
+  const week = useMemo(() => daySeries(sessions, 7), [sessions]);
+  const [allTracks, setAllTracks] = useState(false);
+
+  if (!stations.length) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} />;
+
+  const hero = recent[0] ?? favs[0] ?? stations[0];
+  const heroQueue = (recent.length ? recent : favs.length ? favs : stations).map((s) => s.id);
+  const heroNow = nowId === hero.id && nowPlaying;
+  const today = todaySeconds(sessions);
+  const streak = streakDays(sessions);
+  const weekTotal = week.reduce((a, d) => a + d.seconds, 0);
+  const weekMax = Math.max(...week.map((d) => d.seconds), 1);
+  const tracks = allTracks ? savedTracks : savedTracks.slice(0, 4);
+  const surprise = () => {
+    setSpin(true);
+    setTimeout(() => {
+      setSpin(false);
+      props.onSurprise();
+    }, 350);
+  };
+  const T = (s: Station, q = stations.map((x) => x.id)) => ({
+    s,
+    current: nowId === s.id,
+    playing: nowId === s.id && nowPlaying,
+    cached: cachedIds.has(s.id),
+    onPlay: () => onPlay(s, q),
+    onMore: () => onMore(s),
+    onFav: onFav ? () => onFav(s) : undefined,
+  });
+
+  return (
+    <div className="space-y-10 lg:space-y-12">
+      <PageHeader
+        eyebrow={new Date().toLocaleDateString("ru", { weekday: "long", day: "numeric", month: "long" })}
+        title={greeting()}
+        subtitle={online ? "Продолжим с того места, где остановились?" : "Нет сети: доступны скачанные плейлисты и станции из локальной сети."}
+        actions={
+          <button onClick={surprise} className="btn btn-ghost" disabled={spin}>
+            <Shuffle size={17} className={cn(spin && "animate-spin")} /> Удиви меня
+          </button>
+        }
+      />
+
+      {/* ---------- «Продолжить» ---------- */}
+      <section className="hero rise relative overflow-hidden rounded-[32px] p-5 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
+        <div className="rings-bg pointer-events-none absolute inset-0" />
+        <span className="pointer-events-none absolute -bottom-8 right-2 select-none font-display text-[10rem] font-extrabold uppercase leading-none tracking-tighter opacity-[0.05] md:hidden" aria-hidden>
+          {initials(hero.name)}
+        </span>
+        <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:gap-8">
+          <div className="flex items-center gap-4 md:flex-1 md:gap-7">
+            <Cover s={hero} size={124} radius={26} playing={heroNow} className="!size-[6.5rem] shadow-[0_24px_44px_-18px_rgb(0_0_0/0.45)] md:!size-[9.5rem]" />
+            <div className="min-w-0 flex-1">
+              <div className="eyebrow !text-current mb-2 flex items-center gap-2 opacity-70">
+                {heroNow ? (
+                  <>
+                    <Eq active className="!h-3" /> Играет сейчас
+                  </>
+                ) : recent[0] ? (
+                  "Продолжить"
+                ) : (
+                  "Для начала"
+                )}
+              </div>
+              <h2 className="font-display text-[1.6rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-[2.7rem]">{hero.name}</h2>
+              <p className="mt-2 text-sm opacity-75 md:text-base">{[hero.genre, hero.city].filter(Boolean).join(" · ")}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => onPlay(hero, heroQueue)}
+                  className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+                >
+                  {heroNow ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
+                  {heroNow ? "Пауза" : hero.kind === "vod" ? "Продолжить" : "Слушать"}
+                </button>
+                <button onClick={() => onMore(hero)} className="btn btn-lg btn-pill btn-icon bg-current/10" aria-label="Действия">
+                  <Ellipsis size={20} />
+                </button>
+              </div>
+            </div>
+          </div>
+          {recent.length > 1 && (
+            <div className="relative hidden w-[17rem] shrink-0 rounded-3xl bg-current/[0.08] p-2 md:block">
+              <div className="eyebrow !text-current px-2.5 pb-1 pt-2 opacity-60">Недавно</div>
+              {recent.slice(1, 4).map((s) => (
+                <button key={s.id} onClick={() => onPlay(s, heroQueue)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-current/10">
+                  <Cover s={s} size={40} radius={26} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{s.name}</span>
+                    <span className="block truncate text-xs opacity-65">{s.genre}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ---------- сегодня ---------- */}
+      <section className="grid grid-cols-3 gap-3">
+        <Stat label="Сегодня" value={Math.round(today / 60)} unit="мин" i={2} />
+        <Stat label="Серия" value={streak} unit="дн." i={3} />
+        <Stat label="В избранном" value={favs.length} unit="ст." i={4} />
+      </section>
+
+      {favs.length > 0 && (
+        <section>
+          <SectionTitle eyebrow="Всегда под рукой" action={<button className="text-sm font-semibold text-accent" onClick={() => go("catalog")}>Весь каталог →</button>}>
+            Избранное
+          </SectionTitle>
+          <Rail>
+            {favs.map((s, i) => (
+              <div key={s.id} className="w-[8.6rem] shrink-0 md:w-[9.8rem]">
+                <StationTile {...T(s, favs.map((x) => x.id))} i={i} />
+              </div>
+            ))}
+          </Rail>
+        </section>
+      )}
+
+      <div className="grid gap-10 lg:grid-cols-2 lg:gap-8">
+        {picks.length > 0 && (
+          <section className="min-w-0">
+            <SectionTitle eyebrow="По вашим привычкам">Выбор для вас</SectionTitle>
+            <div className="card divide-y divide-line overflow-hidden">
+              {picks.map((s) => (
+                <button key={s.id} type="button" onClick={() => onPlay(s, picks.map((x) => x.id))} className="row-hover group flex w-full min-w-0 items-center gap-3.5 px-3.5 py-3 text-left">
+                  <Cover s={s} size={52} radius={26} playing={nowId === s.id && nowPlaying} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.95rem] font-semibold">{s.name}</span>
+                    <span className="block truncate text-xs text-muted">{[s.genre, s.mood, s.city].filter(Boolean).join(" · ") || "В вашем каталоге"}</span>
+                  </span>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition group-hover:bg-tint group-hover:text-tint-ink">
+                    <Play size={14} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        <section className={cn("min-w-0", !picks.length && "lg:col-span-2")}>
+          <SectionTitle eyebrow="За последние 7 дней" action={<span className="text-sm font-semibold text-muted tnum">{fmtDuration(weekTotal, true)}</span>}>
+            Активность
+          </SectionTitle>
+          <div className="card flex h-[calc(100%-3rem)] min-h-44 items-end gap-2.5 p-4 pt-6">
+            {week.map((d, i) => {
+              const isToday = d.t === startOfDay(Date.now());
+              return (
+                <div key={d.t} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={fmtDuration(d.seconds)}>
+                  <div className="flex w-full flex-1 items-end">
+                    <i
+                      className={cn("block w-full origin-bottom rounded-lg", isToday ? "bg-tint" : "bg-surface-2")}
+                      style={{ height: `${Math.max(6, (d.seconds / weekMax) * 100)}%`, animation: `grow-y .9s var(--ease) ${i * 70}ms both` }}
+                    />
+                  </div>
+                  <span className={cn("text-[0.7rem] font-semibold uppercase", isToday ? "text-ink" : "text-muted")}>
+                    {new Date(d.t).toLocaleDateString("ru", { weekday: "short" })}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {playlists.length > 0 && (
+        <section>
+          <SectionTitle eyebrow="Онлайн и локально" action={<button className="text-sm font-semibold text-accent" onClick={() => go("playlists")}>Все плейлисты →</button>}>
+            Плейлисты
+          </SectionTitle>
+          <Rail>
+            {playlists
+              .filter((p) => p.items.length)
+              .map((pl, i) => (
+                <div key={pl.id} className="w-[9.4rem] shrink-0 md:w-[11rem]">
+                  <PlaylistCard pl={pl} i={i} onOpen={() => props.onOpenPlaylist(pl.id)} onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined} />
+                </div>
+              ))}
+          </Rail>
+        </section>
+      )}
+
+      {episodes.length > 0 && (
+        <section>
+          <SectionTitle eyebrow="С места, где остановились">Подкасты и выпуски</SectionTitle>
+          <div className="grid gap-3 md:grid-cols-2">
+            {episodes.map((s) => {
+              const pct = Math.min(100, ((s.resumePos ?? 0) / 5400) * 100);
+              return (
+                <button key={s.id} onClick={() => onPlay(s, episodes.map((x) => x.id))} className="card card-hover flex items-center gap-4 p-3 text-left">
+                  <Cover s={s} size={64} radius={22} playing={nowId === s.id && nowPlaying} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{s.name}</span>
+                    <span className="mt-0.5 block text-xs text-muted">
+                      {(s.resumePos ?? 0) > 0 ? `С позиции ${fmtDuration(s.resumePos ?? 0, true)}` : s.city || "Выпуск"}
+                    </span>
+                    <span className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-surface-2">
+                      <i className="block h-full origin-left rounded-full bg-tint-strong" style={{ width: `${pct}%`, animation: "grow-x 1s var(--ease) both" }} />
+                    </span>
+                  </span>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-bg">
+                    <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {savedTracks.length > 0 && (
+        <section>
+          <SectionTitle
+            eyebrow="Услышали и сохранили"
+            action={
+              <button
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent"
+                onClick={() => copyText(savedTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
+              >
+                <Copy size={14} /> Скопировать всё
+              </button>
+            }
+          >
+            <span className="inline-flex items-center gap-2">
+              <BookmarkCheck size={20} className="text-accent" /> Сохранённые треки
+            </span>
+          </SectionTitle>
+          <div className="card divide-y divide-line overflow-hidden">
+            {tracks.map((t) => {
+              const label = trackLabel(t);
+              return (
+                <div key={t.id} className="row-hover flex items-center gap-3 px-3.5 py-2.5">
+                  <Cover s={{ name: t.title, logo: t.logo }} size={46} radius={24} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[0.95rem] font-semibold">{t.title}</div>
+                    <div className="truncate text-xs text-muted">
+                      {t.artist ? `${t.artist} · ` : ""}
+                      {t.station}
+                    </div>
+                  </div>
+                  <a
+                    className="hidden h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
+                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(label)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Найти на YouTube"
+                    title="Найти на YouTube"
+                  >
+                    <Search size={16} />
+                  </a>
+                  <button
+                    className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
+                    aria-label="Копировать"
+                    onClick={() => copyText(label, "Скопировано")}
+                  >
+                    <Copy size={16} />
+                  </button>
+                  <button
+                    className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad"
+                    aria-label="Удалить"
+                    onClick={() => t.id !== undefined && props.onRemoveTrack(t.id)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {savedTracks.length > 4 && (
+            <button className="mt-3 text-sm font-semibold text-accent" onClick={() => setAllTracks(!allTracks)}>
+              {allTracks ? "Свернуть" : `Показать все (${savedTracks.length})`}
+            </button>
+          )}
+        </section>
+      )}
+      <p className="flex items-center gap-2 pt-2 text-xs text-muted">
+        <Clock size={13} />
+        <Flame size={13} /> Больше музыки и подкастов — в «Обзоре»: паки, поиск по миру, подкасты и музыка для офлайна.
+      </p>
+    </div>
+  );
+}
+
+/** Пустая главная: каталог ещё не собран. */
+export function HomeEmpty({ onAdd, onScan, onDemo }: { onAdd: () => void; onScan: () => void; onDemo: () => void }) {
+  const cards = [
+    { icon: Wand2, title: "Быстрый старт", text: "12 проверенных станций на любой вкус — одним нажатием.", run: onDemo, primary: true },
+    { icon: Plus, title: "Свой адрес потока", text: "Вставьте ссылку на Icecast, Shoutcast, HLS или mp3.", run: onAdd },
+    { icon: QrCode, title: "Сканировать QR", text: "Получите станцию с другого устройства за секунду.", run: onScan },
+  ];
+  return (
+    <div className="space-y-8">
+      <PageHeader eyebrow="Каталог пуст" title={greeting()} subtitle="Здесь будет ваше радио. Выберите, с чего начать." />
+      <section className="hero relative overflow-hidden rounded-[32px] p-7 md:p-12" style={{ ["--h" as string]: 118 }}>
+        <div className="rings-bg pointer-events-none absolute inset-0" />
+        <Radio size={200} strokeWidth={1} className="absolute -bottom-10 -right-6 opacity-[0.1]" />
+        <div className="relative max-w-lg">
+          <Sparkles size={26} />
+          <h2 className="mt-4 font-display text-3xl font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">
+            Тишина.
+            <br />
+            Давайте это исправим.
+          </h2>
+          <p className="mt-4 text-[0.95rem] opacity-75">Станции, подкасты и музыка работают в одном плеере — и продолжают играть, когда пропадает интернет.</p>
+        </div>
+      </section>
+      <div className="grid gap-3 md:grid-cols-3">
+        {cards.map((c, i) => (
+          <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "island !border-transparent")} style={{ ["--i" as string]: i + 2 }}>
+            <span className={cn("grid h-12 w-12 place-items-center rounded-2xl", c.primary ? "bg-tint text-tint-ink" : "bg-surface-2")}>
+              <c.icon size={22} />
+            </span>
+            <span className="mt-4 block font-display text-lg font-bold tracking-tight">{c.title}</span>
+            <span className={cn("mt-1 block text-sm leading-relaxed", c.primary ? "opacity-70" : "text-muted")}>{c.text}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -69,46 +69,35 @@ test("buildAllDocs assigns stable ids, keeps user covers and never sends downloa
   expect(result.docs).toBeGreaterThan(5);
 });
 
-test("pref documents round-trip theme, player and layout through the real setters", async ({ page }) => {
+test("pref documents round-trip Tint appearance and app prefs through the real setters", async ({ page }) => {
   await open(page);
   const result = await page.evaluate(async () => {
     const { buildPrefDocs, applyPrefDoc } = await import("/src/lib/syncPrefs.ts");
-    const { getThemePrefs, setThemePrefs } = await import("/src/lib/themes.ts");
-    const { getPlayerAppearance, setPlayerAppearance } = await import("/src/lib/playerAppearance.ts");
-    const { getUiPrefs, setUiPrefs } = await import("/src/lib/uiStyle.ts");
-    setThemePrefs({ mode: "dark", light: "mint", dark: "forest", accent: "#123456" });
-    setPlayerAppearance({ skin: "vinyl", layout: "vinyl", motion: "vinyl", colorWash: false });
-    setUiPrefs({ density: "compact", radius: "sharp" });
+    const { getAppearance, setAppearance } = await import("/src/design/theme.ts");
+    const { getAppPrefs, setAppPrefs } = await import("/src/lib/appPrefs.ts");
+    setAppearance({ mode: "dark", accentHue: 80, radius: 0.5, fontSize: 17, artMotion: "drift", reduceMotion: true, tintByStation: false });
+    setAppPrefs({ autoplay: true, startTab: "catalog" });
     const docs = buildPrefDocs();
-    const theme = docs.find((doc) => doc.name === "theme")!.data as Record<string, unknown>;
+    const appearanceData = docs.find((doc) => doc.name === "appearance")!.data;
+    const appData = docs.find((doc) => doc.name === "app")!.data;
 
-    // Сбрасываем и применяем облачные значения обратно.
-    setThemePrefs({ mode: "light", light: "paper", dark: "charcoal", accent: null });
-    setPlayerAppearance({ skin: "classic", layout: "focus", motion: "calm", colorWash: true });
-    setUiPrefs({ density: "normal", radius: "normal" });
-    const applied = applyPrefDoc("theme", theme);
-    const playerApplied = applyPrefDoc("player", docs.find((doc) => doc.name === "player")!.data);
-    const uiApplied = applyPrefDoc("ui", docs.find((doc) => doc.name === "ui")!.data);
+    setAppearance({ mode: "light", accentHue: null, radius: 1, fontSize: 16, artMotion: "rings", reduceMotion: false, tintByStation: true });
+    setAppPrefs({ autoplay: false, startTab: "home" });
+    const appearanceApplied = applyPrefDoc("appearance", appearanceData);
+    const appApplied = applyPrefDoc("app", appData);
     return {
-      applied,
-      playerApplied,
-      uiApplied,
-      theme: getThemePrefs(),
-      player: getPlayerAppearance(),
-      density: getUiPrefs().density,
-      radius: getUiPrefs().radius,
-      storage: localStorage.getItem("radio.theme"),
+      appearanceApplied,
+      appApplied,
+      appearance: getAppearance(),
+      app: getAppPrefs(),
     };
   });
 
-  expect(result.applied).toBe(true);
-  expect(result.playerApplied).toBe(true);
-  expect(result.uiApplied).toBe(true);
-  expect(result.theme).toEqual({ mode: "dark", light: "mint", dark: "forest", accent: "#123456" });
-  expect(result.player).toMatchObject({ skin: "vinyl", layout: "vinyl", motion: "vinyl", colorWash: false });
-  expect(result.density).toBe("compact");
-  expect(result.radius).toBe("sharp");
-  expect(result.storage).toBe("dark");
+  expect(result.appearanceApplied).toBe(true);
+  expect(result.appApplied).toBe(true);
+  expect(result.appearance).toEqual({ mode: "dark", accentHue: 80, radius: 0.5, fontSize: 17, artMotion: "drift", reduceMotion: true, tintByStation: false });
+  expect(result.app.autoplay).toBe(true);
+  expect(result.app.startTab).toBe("catalog");
 });
 
 test("unknown or broken pref payloads are rejected instead of corrupting local settings", async ({ page }) => {
@@ -116,12 +105,9 @@ test("unknown or broken pref payloads are rejected instead of corrupting local s
   const result = await page.evaluate(async () => {
     const { applyPrefDoc } = await import("/src/lib/syncPrefs.ts");
     return {
-      theme: applyPrefDoc("theme", { mode: "neon", light: "nope", dark: "nope" }),
-      design: applyPrefDoc("design", "unknown-design"),
-      desktop: applyPrefDoc("desktop", { shell: 42 }),
       missing: applyPrefDoc("nope", {}),
+      nonObject: applyPrefDoc("appearance", "bad"),
     };
   });
-  // design нормализуется в classic — это допустимое значение, остальное отвергается.
-  expect(result).toEqual({ theme: false, design: true, desktop: false, missing: false });
+  expect(result).toEqual({ missing: false, nonObject: false });
 });

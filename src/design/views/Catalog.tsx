@@ -1,0 +1,264 @@
+import { useMemo, useState } from "react";
+import { Activity, CheckSquare, Download, Filter, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Trash2, Wand2 } from "lucide-react";
+import { cn } from "../../utils/cn";
+import type { ViewProps } from "../contracts";
+import type { Station } from "../types";
+import { checkStations } from "../../lib/health";
+import { download, exportM3U } from "../../lib/m3u";
+import { ConfirmDialog, toast } from "../ui/Modal";
+import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
+import { StationRow, StationTile } from "../ui/Station";
+import { KIND_LABEL, plural } from "../util";
+
+type Facet = "genre" | "mood" | "kind" | "city" | "tag";
+type Sort = "added" | "name" | "listened" | "recent";
+const FACETS: { id: Facet; label: string }[] = [
+  { id: "genre", label: "Жанр" },
+  { id: "mood", label: "Настроение" },
+  { id: "kind", label: "Тип" },
+  { id: "city", label: "Локация" },
+  { id: "tag", label: "Теги" },
+];
+const valuesOf = (s: Station, f: Facet): string[] =>
+  (f === "genre" ? [s.genre] : f === "mood" ? [s.mood] : f === "kind" ? [KIND_LABEL[s.kind]] : f === "city" ? [s.city] : s.tags).filter(Boolean);
+
+export interface CatalogProps extends ViewProps {
+  onDelete: (ids: string[]) => void;
+  onFavMany: (ids: string[], fav: boolean) => void;
+}
+
+export function Catalog(p: CatalogProps) {
+  const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, nowId, nowPlaying, onFav } = p;
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<Sort>("added");
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const [open, setOpen] = useState(false);
+  const [facet, setFacet] = useState<Facet>("genre");
+  const [val, setVal] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState(false);
+  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
+
+  const options = useMemo(() => {
+    const m = new Map<string, number>();
+    stations.forEach((s) => valuesOf(s, facet).forEach((v) => m.set(v, (m.get(v) ?? 0) + 1)));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [stations, facet]);
+
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    let r = stations.filter(
+      (s) =>
+        (!needle || `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase().includes(needle)) &&
+        (!val || valuesOf(s, facet).includes(val))
+    );
+    r = [...r].sort(
+      sort === "name"
+        ? (a, b) => a.name.localeCompare(b.name, "ru")
+        : sort === "listened"
+          ? (a, b) => b.totalSeconds - a.totalSeconds
+          : sort === "recent"
+            ? (a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)
+            : (a, b) => b.createdAt - a.createdAt
+    );
+    return r;
+  }, [stations, q, val, facet, sort]);
+
+  const queue = list.map((s) => s.id);
+  const card = (s: Station, i: number) => ({
+    s,
+    i,
+    current: nowId === s.id,
+    playing: nowId === s.id && nowPlaying,
+    cached: cachedIds.has(s.id),
+    onPlay: () => onPlay(s, queue),
+    onMore: () => onMore(s),
+    onFav: onFav ? () => onFav(s) : undefined,
+    select: {
+      on: selecting,
+      picked: picked.has(s.id),
+      toggle: () =>
+        setPicked((x) => {
+          const n = new Set(x);
+          n.has(s.id) ? n.delete(s.id) : n.add(s.id);
+          return n;
+        }),
+    },
+  });
+  const ids = [...picked];
+  const exitSelect = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+
+  const runSelectedCheck = async () => {
+    const selected = stations.filter((s) => picked.has(s.id));
+    if (!selected.length || checking) return;
+    setChecking({ done: 0, total: selected.length });
+    try {
+      const { done, bad } = await checkStations(selected, (prog) => setChecking({ done: prog.done, total: prog.total }));
+      const ok = done - bad;
+      toast(`Проверено: ${ok} отвечают${bad ? `, ${bad} недоступно` : ""}`, bad ? "info" : "ok");
+    } catch {
+      toast("Не удалось завершить проверку", "error");
+    } finally {
+      setChecking(null);
+    }
+  };
+
+  const exportSelectedM3U = () => {
+    const selected = stations.filter((s) => picked.has(s.id));
+    if (!selected.length) return;
+    download("pocket-radio-selected.m3u", exportM3U(selected), "audio/x-mpegurl");
+    toast(`M3U сохранён (${selected.length})`, "ok");
+  };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Ваша коллекция"
+        title="Каталог"
+        subtitle={`${stations.length} ${plural(stations.length, "станция", "станции", "станций")} · ${stations.filter((s) => s.favorite).length} в избранном`}
+        actions={
+          <>
+            {stations.length > 0 && (
+              <button className={cn("btn btn-sm", selecting ? "btn-ink" : "btn-ghost")} onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
+                <CheckSquare size={16} /> <span className="hidden sm:inline">{selecting ? "Готово" : "Выбрать"}</span>
+              </button>
+            )}
+            <button className="btn btn-ghost btn-sm" onClick={onScan} aria-label="Сканировать QR">
+              <QrCode size={16} /> <span className="hidden sm:inline">QR</span>
+            </button>
+            <button className="btn btn-tint btn-sm" onClick={onAdd}>
+              <Plus size={17} strokeWidth={2.4} /> Добавить
+            </button>
+          </>
+        }
+      />
+
+      {stations.length === 0 ? (
+        <EmptyState icon={Radio} title="Каталог пуст" text="Начните с быстрого старта, выберите готовые подборки или добавьте свой адрес потока.">
+          <button className="btn btn-ink" onClick={onDemo}>
+            <Wand2 size={17} /> Быстрый старт
+          </button>
+          <button className="btn btn-ghost" onClick={onAdd}>
+            <Plus size={17} /> Добавить вручную
+          </button>
+        </EmptyState>
+      ) : (
+        <>
+          <div className="sticky top-0 z-20 -mx-4 space-y-3 bg-bg/90 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10">
+            <div className="flex flex-wrap gap-2.5">
+              <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
+              <button className={cn("btn btn-ghost flex-1 sm:flex-none", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>
+                <Filter size={16} /> <span>Фильтры</span>
+                {val && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">1</span>}
+              </button>
+              <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="flex-1 sm:w-[9.5rem] sm:flex-none">
+                <option value="added">Новые</option>
+                <option value="name">А–Я</option>
+                <option value="listened">По времени</option>
+                <option value="recent">Недавние</option>
+              </Select>
+              <Segmented
+                value={view}
+                onChange={setView}
+                ariaLabel="Вид"
+                className="hidden sm:inline-grid"
+                options={[
+                  { id: "grid", label: "", icon: LayoutGrid },
+                  { id: "list", label: "", icon: List },
+                ]}
+              />
+            </div>
+            <div
+              className="grid transition-[grid-template-rows,opacity] duration-500"
+              style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0, transitionTimingFunction: "var(--ease)" }}
+            >
+              <div className="overflow-hidden">
+                <div className="card space-y-3 p-3.5">
+                  <div className="-mx-1 overflow-x-auto no-scrollbar">
+                    <Segmented value={facet} onChange={(f) => { setFacet(f); setVal(null); }} options={FACETS.map((f) => ({ id: f.id, label: f.label }))} className="min-w-max" />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Chip active={!val} onClick={() => setVal(null)}>Все</Chip>
+                    {options.map(([v, n]) => (
+                      <Chip key={v} tint active={val === v} onClick={() => setVal(val === v ? null : v)}>
+                        {v} <span className="opacity-55">{n}</span>
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {list.length === 0 ? (
+            <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте другое слово или сбросьте фильтры.">
+              <button className="btn btn-ghost" onClick={() => { setQ(""); setVal(null); }}>Сбросить</button>
+            </EmptyState>
+          ) : view === "grid" ? (
+            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
+              {list.map((s, i) => <StationTile key={s.id} {...card(s, i)} />)}
+            </div>
+          ) : (
+            <div className="card divide-y divide-line/60 p-1.5">
+              {list.map((s, i) => <StationRow key={s.id} {...card(s, i)} />)}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* панель массовых действий */}
+      <div
+        aria-hidden={!selecting}
+        className={cn("pointer-events-none sticky bottom-[var(--dock)] z-30 flex justify-center transition-all duration-500", selecting ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0")}
+        style={{ transitionTimingFunction: "var(--spring)" }}
+      >
+        <div className={cn("island flex max-w-full items-center gap-1 overflow-x-auto p-2 pl-4 no-scrollbar", selecting ? "pointer-events-auto" : "pointer-events-none")}>
+          <span className="mr-2 whitespace-nowrap text-sm font-bold tnum">Выбрано: {picked.size}</span>
+          <button
+            className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
+            disabled={!picked.size}
+            onClick={() => {
+              p.onFavMany(ids, true);
+              toast("Добавлено в избранное", "ok");
+            }}
+          >
+            <Heart size={16} /> <span className="hidden sm:inline">В избранное</span>
+          </button>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={() => p.onFavMany(ids, false)}>
+            <HeartOff size={16} /> <span className="hidden sm:inline">Убрать</span>
+          </button>
+          <button
+            className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
+            disabled={!picked.size || !online || !!checking}
+            onClick={() => void runSelectedCheck()}
+          >
+            {checking ? <Loader2 size={16} className="animate-spin" /> : <Activity size={16} />}
+            <span className="hidden sm:inline">{checking ? `${checking.done}/${checking.total}` : "Проверить"}</span>
+          </button>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U}>
+            <Download size={16} /> <span className="hidden sm:inline">M3U</span>
+          </button>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-[#ff8a7e] disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)}>
+            <Trash2 size={16} />
+          </button>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        title={`Удалить станции (${picked.size})?`}
+        text="Станции исчезнут из каталога, избранного и плейлистов. Статистика прослушивания сохранится."
+        onConfirm={() => {
+          p.onDelete(ids);
+          exitSelect();
+          toast("Станции удалены", "info");
+        }}
+      />
+    </div>
+  );
+}

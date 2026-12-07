@@ -1,233 +1,231 @@
-import { getAppDesign, normalizeAppDesign, resetAppDesign, setAppDesignOnly } from "./appDesign";
-import { getAppPrefs, setAppPrefs, type AppPrefs } from "./appPrefs";
-import { getDesktopPrefs, setDesktopPrefs, type DesktopPrefs } from "./desktop";
-import { defaultEqualizerSettings, loadEqualizerSettings, normalizeEqualizerSettings } from "./equalizer";
-import { DEFAULT_PLAYER_APPEARANCE, getPlayerAppearance, normalizePlayerAppearance, setPlayerAppearance } from "./playerAppearance";
+import { DEFAULT_APPEARANCE, getAppearance, normalizeAppearance, setAppearance, type Appearance } from "../design/theme";
+import { SCENES, type SceneId } from "./ambient";
+import { DEFAULT_APP_PREFS, getAppPrefs, setAppPrefs, type AppPrefs } from "./appPrefs";
+import { defaultEqualizerSettings, normalizeEqualizerSettings, type EqualizerSettings } from "./equalizer";
 import { player } from "./player";
-import { getResilienceSettings, setResilience, type ResilienceSettings } from "./resilience";
+import { getResilienceSettings, setResilience, type RecoveryMode, type ResilienceSettings } from "./resilience";
 import { withoutSyncSignal } from "./syncBus";
-import { getThemePrefs, PALETTES, setThemePrefs, type ThemePrefs } from "./themes";
-import { DEFAULT_UI, getUiPrefs, normalizeUiPrefs, setUiPrefs } from "./uiStyle";
+import type { Tab } from "../design/nav";
 
 /**
- * Оформление и настройки, которые имеют смысл на любом устройстве.
+ * Единая точка чтения и применения настроек оформления и поведения (Tint).
  *
- * Не синхронизируем громкость, скорость воспроизведения и «не гасить экран»:
- * это свойства конкретного устройства и его аудиовыхода.
+ * Синхронизирует между профилями на устройстве и облаком четыре документа:
+ *  - appearance (тема, акцент, радиусы, шрифт, движение)
+ *  - app        (wake, autoplay, startTab, dataSaver, delaySec)
+ *  - resilience (эмбиент-сцена, громкость эмбиента, возврат в эфир)
+ *  - equalizer  (10-полосный эквалайзер и пользовательские пресеты)
  */
 
-export type PrefDoc =
-  | { name: "design"; data: ReturnType<typeof getAppDesign> }
-  | { name: "theme"; data: ThemePrefs }
-  | { name: "ui"; data: ReturnType<typeof getUiPrefs> }
-  | { name: "player"; data: ReturnType<typeof getPlayerAppearance> }
-  | { name: "app"; data: ReturnType<typeof getAppPrefs> & { dataSaver: boolean } }
-  | { name: "desktop"; data: ReturnType<typeof getDesktopPrefs> }
-  | { name: "resilience"; data: ResilienceSettings }
-  | { name: "equalizer"; data: ReturnType<typeof loadEqualizerSettings> };
+export type PrefDocName = "appearance" | "app" | "resilience" | "equalizer";
 
-const dataSaver = () => {
-  try {
-    return localStorage.getItem("radio.dataSaver") === "1";
-  } catch {
-    return false;
-  }
-};
-
-export function buildPrefDocs(): PrefDoc[] {
-  return [
-    { name: "design", data: getAppDesign() },
-    { name: "theme", data: getThemePrefs() },
-    { name: "ui", data: getUiPrefs() },
-    { name: "player", data: getPlayerAppearance() },
-    { name: "app", data: { ...getAppPrefs(), dataSaver: dataSaver() } },
-    { name: "desktop", data: getDesktopPrefs() },
-    { name: "resilience", data: getResilienceSettings() },
-    { name: "equalizer", data: loadEqualizerSettings() },
-  ];
+export interface AppSyncData extends AppPrefs {
+  dataSaver: boolean;
+  delaySec: number;
 }
 
-export function buildPrefDoc(name: string): unknown | undefined {
-  return buildPrefDocs().find((doc) => doc.name === name)?.data;
+export interface ProfilePrefsSnapshot {
+  version: 2;
+  appearance: Appearance;
+  app: AppSyncData;
+  resilience: ResilienceSettings;
+  equalizer: EqualizerSettings;
 }
+
+const PROFILE_KEY_PREFIX = "pr.profilePrefs.v2";
+const ACTIVE_SCOPE_KEY = "pr.profilePrefs.active";
+const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "settings"];
+const RECOVERY_MODES: RecoveryMode[] = ["return", "stay", "ask"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
-const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T);
+const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-function theme(value: unknown): ThemePrefs | null {
-  if (!isRecord(value)) return null;
-  const mode = oneOf(["light", "dark", "system"] as const, value.mode) ? value.mode : null;
-  const light = PALETTES.find((p) => !p.dark && p.id === value.light)?.id;
-  const dark = PALETTES.find((p) => p.dark && p.id === value.dark)?.id;
-  const accent = value.accent === null || (typeof value.accent === "string" && /^#[0-9a-f]{6}$/i.test(value.accent)) ? (value.accent as string | null) : undefined;
-  if (!mode || !light || !dark || accent === undefined) return null;
-  return { mode, light, dark, accent };
-}
-
-const TABS: AppPrefs["startTab"][] = ["home", "catalog", "playlists", "discover", "stats", "settings"];
-
-function appPrefs(value: unknown): (AppPrefs & { dataSaver: boolean }) | null {
-  if (!isRecord(value)) return null;
-  const startTab = TABS.includes(value.startTab as AppPrefs["startTab"]) ? (value.startTab as AppPrefs["startTab"]) : "home";
+function normalizeAppData(value: unknown, fallback: AppSyncData): AppSyncData {
+  if (!isRecord(value)) return fallback;
   return {
-    startTab,
-    autoplay: value.autoplay === true,
-    wake: value.wake === true,
-    dataSaver: value.dataSaver === true,
+    wake: bool(value.wake, fallback.wake),
+    autoplay: bool(value.autoplay, fallback.autoplay),
+    startTab: TABS.includes(value.startTab as Tab) ? (value.startTab as Tab) : fallback.startTab,
+    dataSaver: bool(value.dataSaver, fallback.dataSaver),
+    delaySec: typeof value.delaySec === "number" && Number.isFinite(value.delaySec) ? clamp(Math.round(value.delaySec), 0, 600) : fallback.delaySec,
   };
 }
 
-function desktop(value: unknown): DesktopPrefs | null {
-  if (!isRecord(value)) return null;
-  if (value.shell !== "studio" && value.shell !== "classic") return null;
+function normalizeResilience(value: unknown, fallback: ResilienceSettings): ResilienceSettings {
+  if (!isRecord(value)) return fallback;
+  const sceneIds = new Set(SCENES.map((scene) => scene.id));
   return {
-    shell: value.shell,
-    panel: value.panel !== false,
-    panelTab: value.panelTab === "tracks" || value.panelTab === "queue" ? value.panelTab : "about",
+    scene: value.scene === "auto" || sceneIds.has(value.scene as SceneId) ? (value.scene as ResilienceSettings["scene"]) : fallback.scene,
+    volume: typeof value.volume === "number" && Number.isFinite(value.volume) ? clamp(value.volume, 0, 1) : fallback.volume,
+    recovery: RECOVERY_MODES.includes(value.recovery as RecoveryMode) ? (value.recovery as RecoveryMode) : fallback.recovery,
   };
 }
 
-function resilience(value: unknown): ResilienceSettings | null {
-  if (!isRecord(value) || typeof value.volume !== "number") return null;
-  const scene = oneOf(["auto", "drift", "lofi", "lounge", "pulse", "piano", "rain", "waves"] as const, value.scene) ? value.scene : "auto";
-  return { scene, volume: Math.min(1, Math.max(0, value.volume)) };
+export function defaultProfilePrefs(): ProfilePrefsSnapshot {
+  return {
+    version: 2,
+    appearance: { ...DEFAULT_APPEARANCE },
+    app: { ...DEFAULT_APP_PREFS, dataSaver: false, delaySec: 0 },
+    resilience: { scene: "auto", volume: 0.6, recovery: "return" },
+    equalizer: defaultEqualizerSettings(),
+  };
 }
 
-/**
- * Применяет документ оформления. Возвращает false, если значение не нашего формата
- * (например, записано более старой или более новой версией приложения).
- */
-export function applyPrefDoc(name: string, value: unknown): boolean {
-  return withoutSyncSignal(() => {
-    try {
-      switch (name) {
-        case "design":
-          setAppDesignOnly(normalizeAppDesign(value));
-          return true;
-        case "theme": {
-          const next = theme(value);
-          if (!next) return false;
-          setThemePrefs(next);
-          return true;
-        }
-        case "ui":
-          setUiPrefs(normalizeUiPrefs(value));
-          return true;
-        case "player":
-          setPlayerAppearance(normalizePlayerAppearance(value));
-          return true;
-        case "app": {
-          const prefs = appPrefs(value);
-          if (!prefs) return false;
-          const { dataSaver: saver, ...rest } = prefs;
-          setAppPrefs(rest);
-          player.setDataSaver(saver);
-          return true;
-        }
-        case "desktop": {
-          const prefs = desktop(value);
-          if (!prefs) return false;
-          setDesktopPrefs(prefs);
-          return true;
-        }
-        case "resilience": {
-          const prefs = resilience(value);
-          if (!prefs) return false;
-          setResilience(prefs);
-          return true;
-        }
-        case "equalizer":
-          player.updateEqualizer(normalizeEqualizerSettings(value));
-          return true;
-        default:
-          return false;
-      }
-    } catch {
-      return false;
-    }
-  });
+export function captureProfilePrefs(): ProfilePrefsSnapshot {
+  const playerState = player.getState();
+  return {
+    version: 2,
+    appearance: { ...getAppearance() },
+    app: { ...getAppPrefs(), dataSaver: playerState.dataSaver, delaySec: playerState.delaySec },
+    resilience: getResilienceSettings(),
+    equalizer: normalizeEqualizerSettings(playerState.equalizer),
+  };
 }
 
-const ACTIVE_SCOPE_KEY = "pr.activeScope";
-const PROFILE_PREFS_PREFIX = "pr.profilePrefs:";
-
-function saveProfileSnapshot(scope: string) {
+function parseSnapshot(raw: string | null): ProfilePrefsSnapshot | null {
+  if (!raw) return null;
   try {
-    const map: Record<string, unknown> = {};
-    for (const doc of buildPrefDocs()) map[doc.name] = doc.data;
-    localStorage.setItem(`${PROFILE_PREFS_PREFIX}${scope}`, JSON.stringify(map));
-  } catch {
-    /* ignore */
-  }
-}
-
-function readProfileSnapshot(scope: string): Record<string, unknown> | null {
-  try {
-    const raw = localStorage.getItem(`${PROFILE_PREFS_PREFIX}${scope}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    const base = defaultProfilePrefs();
+    return {
+      version: 2,
+      appearance: normalizeAppearance(parsed.appearance),
+      app: normalizeAppData(parsed.app, base.app),
+      resilience: normalizeResilience(parsed.resilience, base.resilience),
+      equalizer: normalizeEqualizerSettings(parsed.equalizer),
+    };
   } catch {
     return null;
   }
 }
 
-function resetLivePrefsToDefaults() {
-  resetAppDesign();
-  setThemePrefs({ mode: "system", light: "paper", dark: "charcoal", accent: null });
-  setUiPrefs({ ...DEFAULT_UI });
-  setPlayerAppearance({ ...DEFAULT_PLAYER_APPEARANCE });
-  setAppPrefs({ startTab: "home", autoplay: false, wake: false });
-  player.setDataSaver(false);
-  setDesktopPrefs({ shell: "studio", panel: true, panelTab: "about" });
-  setResilience({ scene: "auto", volume: 0.6 });
-  player.updateEqualizer(defaultEqualizerSettings());
+const profileStorageKey = (scope: string) => `${PROFILE_KEY_PREFIX}:${scope}`;
+
+function readActiveScope(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_SCOPE_KEY);
+  } catch {
+    return null;
+  }
 }
 
-/**
- * Изолирует визуальные настройки и эквалайзер между профилями на одном устройстве,
- * сохраняя при этом быстрые ключи в localStorage для мгновенного старта без вспышки темы.
- */
-export function activateProfilePrefs(nextScope: string, opts?: { inheritCurrent?: boolean; removeScope?: string }) {
-  let prevScope: string | null = null;
+function writeActiveScope(scope: string) {
   try {
-    prevScope = localStorage.getItem(ACTIVE_SCOPE_KEY);
-    if (opts?.removeScope) localStorage.removeItem(`${PROFILE_PREFS_PREFIX}${opts.removeScope}`);
+    localStorage.setItem(ACTIVE_SCOPE_KEY, scope);
   } catch {
-    return;
+    /* приватный режим */
   }
+}
 
-  if (!prevScope) {
-    try {
-      localStorage.setItem(ACTIVE_SCOPE_KEY, nextScope);
-    } catch {
-      /* ignore */
-    }
-    saveProfileSnapshot(nextScope);
-    return;
-  }
-
-  if (prevScope === nextScope) return;
-
-  if (opts?.removeScope !== prevScope) {
-    saveProfileSnapshot(prevScope);
-  }
-
-  const saved = readProfileSnapshot(nextScope);
-  withoutSyncSignal(() => {
-    if (saved) {
-      for (const name of ["design", "theme", "ui", "player", "app", "desktop", "resilience", "equalizer"] as const) {
-        if (name in saved) applyPrefDoc(name, saved[name]);
-      }
-    } else if (!opts?.inheritCurrent) {
-      resetLivePrefsToDefaults();
-    }
-  });
-
+export function saveProfilePrefs(scope = readActiveScope() ?? "guest", snapshot = captureProfilePrefs()) {
   try {
-    localStorage.setItem(ACTIVE_SCOPE_KEY, nextScope);
+    localStorage.setItem(profileStorageKey(scope), JSON.stringify(snapshot));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+export function removeProfilePrefs(scope: string) {
+  try {
+    localStorage.removeItem(profileStorageKey(scope));
   } catch {
     /* ignore */
   }
-  saveProfileSnapshot(nextScope);
+}
+
+export function applyProfilePrefs(snapshot: ProfilePrefsSnapshot) {
+  withoutSyncSignal(() => {
+    setAppearance(snapshot.appearance, { sync: false });
+    setAppPrefs({ wake: snapshot.app.wake, autoplay: snapshot.app.autoplay, startTab: snapshot.app.startTab });
+    player.setDataSaver(snapshot.app.dataSaver);
+    player.setDelay(snapshot.app.delaySec);
+    setResilience(snapshot.resilience);
+    player.updateEqualizer(snapshot.equalizer);
+  });
+}
+
+/**
+ * Переключает локальные настройки на профиль пользователя или гостя.
+ */
+export function activateProfilePrefs(scope: string, opts: { inheritCurrent?: boolean; removeScope?: string } = {}) {
+  const prev = readActiveScope();
+  const current = captureProfilePrefs();
+  if (prev && prev !== opts.removeScope) saveProfilePrefs(prev, current);
+  if (opts.removeScope) removeProfilePrefs(opts.removeScope);
+
+  let stored: ProfilePrefsSnapshot | null = null;
+  try {
+    stored = parseSnapshot(localStorage.getItem(profileStorageKey(scope)));
+  } catch {
+    stored = null;
+  }
+  const next = stored ?? (opts.inheritCurrent || prev === null ? current : defaultProfilePrefs());
+  writeActiveScope(scope);
+  applyProfilePrefs(next);
+  saveProfilePrefs(scope, next);
+}
+
+/* --------------------- облачные документы --------------------- */
+
+export function buildPrefDocs(): Array<{ name: PrefDocName; data: unknown }> {
+  const s = captureProfilePrefs();
+  return [
+    { name: "appearance", data: s.appearance },
+    { name: "app", data: s.app },
+    { name: "resilience", data: s.resilience },
+    { name: "equalizer", data: s.equalizer },
+  ];
+}
+
+export function buildPrefDoc(name: string): unknown | undefined {
+  const s = captureProfilePrefs();
+  switch (name as PrefDocName) {
+    case "appearance":
+      return s.appearance;
+    case "app":
+      return s.app;
+    case "resilience":
+      return s.resilience;
+    case "equalizer":
+      return s.equalizer;
+    default:
+      return undefined;
+  }
+}
+
+export function applyPrefDoc(name: string, data: unknown): boolean {
+  if (!isRecord(data)) return false;
+  let applied = false;
+  withoutSyncSignal(() => {
+    switch (name as PrefDocName) {
+      case "appearance": {
+        setAppearance(normalizeAppearance(data), { sync: false });
+        applied = true;
+        break;
+      }
+      case "app": {
+        const cur = captureProfilePrefs().app;
+        const next = normalizeAppData(data, cur);
+        setAppPrefs({ wake: next.wake, autoplay: next.autoplay, startTab: next.startTab });
+        player.setDataSaver(next.dataSaver);
+        player.setDelay(next.delaySec);
+        applied = true;
+        break;
+      }
+      case "resilience":
+        setResilience(normalizeResilience(data, getResilienceSettings()));
+        applied = true;
+        break;
+      case "equalizer":
+        player.updateEqualizer(normalizeEqualizerSettings(data));
+        applied = true;
+        break;
+      default:
+        applied = false;
+    }
+  });
+  if (applied) saveProfilePrefs();
+  return applied;
 }

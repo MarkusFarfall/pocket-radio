@@ -1,0 +1,290 @@
+/* ==========================================================================
+   POCKET RADIO · стили компонентов «Tint» (кнопки, поля, обложки, плеер, анимации)
+   ========================================================================== */
+
+/* ----------------------------- анимации ----------------------------- */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(18px) scale(0.965); } to { opacity: 1; transform: none; } }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ring-out { 0% { transform: scale(0.26); opacity: 0; } 14% { opacity: 0.95; } 100% { transform: scale(1.22); opacity: 0; } }
+@keyframes eq { 0%, 100% { transform: scaleY(0.22); } 50% { transform: scaleY(1); } }
+@keyframes live-ping { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 55%, transparent); } 80%, 100% { box-shadow: 0 0 0 7px transparent; } }
+@keyframes marquee-alt { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--mq, 0px)); } }
+@keyframes marquee-loop { to { transform: translateX(-50%); } }
+@keyframes drift-a { from { transform: translate(-12%, -8%) scale(1); } to { transform: translate(14%, 10%) scale(1.25); } }
+@keyframes drift-b { from { transform: translate(10%, 12%) scale(1.15); } to { transform: translate(-14%, -10%) scale(0.9); } }
+@keyframes scan { 0%, 100% { top: 8%; } 50% { top: 88%; } }
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes cell-in { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
+@keyframes dash-in { from { stroke-dashoffset: var(--len, 300); } to { stroke-dashoffset: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes wipe { from { clip-path: circle(0% at var(--wx, 50%) var(--wy, 50%)); } to { clip-path: circle(150% at var(--wx, 50%) var(--wy, 50%)); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes flash-row { 0%, 100% { background: transparent; } 20%, 70% { background: color-mix(in oklab, var(--tint) 45%, transparent); } }
+.flash { animation: flash-row 1.8s ease; }
+@keyframes bounce-in { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+@keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(14px) scale(0.97); } }
+.modal-panel { animation: modal-in 0.45s var(--ease) both; }
+.modal-panel[data-closing="true"] { animation: modal-out 0.26s ease both; }
+@media (max-width: 767px) {
+  .modal-panel { animation: sheet-in 0.5s var(--ease) both; }
+  .modal-panel[data-closing="true"] { animation: sheet-out 0.28s cubic-bezier(0.5, 0, 0.9, 0.4) both; }
+}
+
+.rise { animation: rise 0.65s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms); }
+.page-enter { animation: page-in 0.5s var(--ease) both; }
+.pop-in { animation: pop-in 0.35s var(--spring) both; }
+.fade-in { animation: fade-in 0.3s ease both; }
+
+/* «Меньше анимаций» — настройка + системный prefers-reduced-motion */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.001ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="on"]) *, :root:not([data-motion="on"]) *::before, :root:not([data-motion="on"]) *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@layer components {
+  /* ------------------------------ кнопки ------------------------------ */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    height: 2.75rem; padding: 0 1.15rem; border-radius: var(--r-ctl);
+    font-weight: 600; font-size: 0.9rem; line-height: 1; white-space: nowrap; user-select: none;
+    border: 1px solid transparent;
+    transition: transform 0.2s var(--spring), background-color 0.2s, color 0.2s, border-color 0.2s, filter 0.2s, opacity 0.2s;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.95); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-ink { background: var(--ink); color: var(--bg); }
+  .btn-ink:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 86%, var(--tint)); }
+  .btn-tint { background: var(--tint); color: var(--tint-ink); }
+  .btn-tint:hover:not(:disabled) { filter: brightness(1.05) saturate(1.12); }
+  .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+  .btn-soft { background: var(--surface-2); color: var(--ink); }
+  .btn-soft:hover:not(:disabled) { background: color-mix(in oklab, var(--surface-2) 80%, var(--ink)); }
+  .btn-danger { background: color-mix(in oklab, var(--bad) 13%, transparent); color: var(--bad); }
+  .btn-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--bad) 22%, transparent); }
+  .btn-danger-solid { background: var(--bad); color: #fff; }
+  .btn-sm { height: 2.25rem; padding: 0 0.85rem; font-size: 0.82rem; border-radius: calc(var(--r-ctl) - 2px); }
+  .btn-lg { height: 3.25rem; padding: 0 1.5rem; font-size: 1rem; }
+  .btn-icon { width: 2.75rem; padding: 0; }
+  .btn-icon.btn-sm { width: 2.25rem; }
+  .btn-pill { border-radius: 999px; }
+
+  /* ------------------------------ поля ------------------------------ */
+  .input {
+    width: 100%; height: 2.75rem; padding: 0 0.95rem; border-radius: var(--r-ctl);
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+    font-size: 0.95rem; outline: none; transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+  }
+  .input::placeholder { color: color-mix(in oklab, var(--muted) 75%, transparent); }
+  .input:hover { border-color: color-mix(in oklab, var(--ink) 25%, var(--line)); }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in oklab, var(--tint) 38%, transparent); }
+  textarea.input { height: auto; padding: 0.7rem 0.95rem; min-height: 5rem; resize: vertical; line-height: 1.45; }
+  select.input { appearance: none; padding-right: 2.4rem; cursor: pointer; }
+  .input.has-icon { padding-left: 2.6rem; }
+
+  /* ------------------------------ чипы ------------------------------ */
+  .chip {
+    display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap;
+    height: 2.2rem; padding: 0 0.95rem; border-radius: 999px; font-size: 0.84rem; font-weight: 550;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+    transition: transform 0.2s var(--spring), background-color 0.2s, color 0.2s, border-color 0.2s;
+  }
+  .chip:hover { background: var(--surface-2); }
+  .chip:active { transform: scale(0.94); }
+  .chip.is-on, .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip-tint.is-on { background: var(--tint); color: var(--tint-ink); border-color: transparent; }
+  .tag {
+    display: inline-flex; align-items: center; gap: 0.3rem; height: 1.45rem; padding: 0 0.5rem; border-radius: 7px;
+    font-size: 0.7rem; font-weight: 650; letter-spacing: 0.02em; background: var(--surface-2); color: var(--muted);
+  }
+  .tag-tint { background: var(--tint-soft); color: var(--accent); }
+  .tag-ok { background: color-mix(in oklab, var(--ok) 14%, transparent); color: var(--ok); }
+  .tag-bad { background: color-mix(in oklab, var(--bad) 14%, transparent); color: var(--bad); }
+
+  /* ----------------------------- переключатель ----------------------------- */
+  .switch {
+    position: relative; flex-shrink: 0; width: 3rem; height: 1.75rem; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--line); transition: background-color 0.3s, border-color 0.3s;
+  }
+  .switch-knob {
+    position: absolute; left: 3px; top: 2px; width: 1.3rem; height: 1.3rem; border-radius: 999px; background: var(--muted);
+    transition: transform 0.4s var(--spring), width 0.2s, background-color 0.3s;
+  }
+  .switch[aria-checked="true"] { background: var(--tint); border-color: transparent; }
+  .switch[aria-checked="true"] .switch-knob { transform: translateX(1.18rem); background: var(--tint-ink); }
+  .switch:active .switch-knob { width: 1.75rem; }
+  .switch[aria-checked="true"]:active .switch-knob { transform: translateX(0.75rem); }
+
+  /* -------------------- сегментный переключатель -------------------- */
+  .seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border-radius: calc(var(--r-ctl) + 2px); background: var(--surface-2); }
+  .seg-thumb {
+    position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n));
+    border-radius: var(--r-ctl); background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 1px var(--line);
+    transform: translateX(calc(var(--i) * 100%)); transition: transform 0.45s var(--spring);
+  }
+  .seg-btn {
+    position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+    height: 2.15rem; padding: 0 0.9rem; border-radius: var(--r-ctl); font-size: 0.85rem; font-weight: 600; color: var(--muted); white-space: nowrap;
+    transition: color 0.25s;
+  }
+  .seg-btn[aria-pressed="true"] { color: var(--ink); }
+
+  /* ------------------------------ карточки ------------------------------ */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+  .card-hover { transition: transform 0.35s var(--spring), border-color 0.2s, background-color 0.2s; }
+  .card-hover:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
+  .eyebrow { font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+  .kbd { display: inline-flex; min-width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface-2); font-size: 0.75rem; font-weight: 700; }
+  .row-hover { transition: background-color 0.2s; }
+  .row-hover:hover { background: color-mix(in oklab, var(--surface-2) 70%, transparent); }
+  .live-dot { width: 7px; height: 7px; border-radius: 99px; background: currentColor; animation: live-ping 1.6s ease-out infinite; }
+  .skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in oklab, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+
+  /* ------------------ эквалайзер-индикатор («играет») ------------------ */
+  .eqbars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .eqbars i { width: 3px; height: 100%; border-radius: 2px; background: currentColor; transform-origin: bottom; animation: eq 0.9s ease-in-out infinite; }
+  .eqbars i:nth-child(2) { animation-delay: -0.35s; animation-duration: 0.7s; }
+  .eqbars i:nth-child(3) { animation-delay: -0.15s; animation-duration: 1.1s; }
+  .eqbars i:nth-child(4) { animation-delay: -0.55s; animation-duration: 0.8s; }
+  .eqbars.is-paused i { animation-play-state: paused; transform: scaleY(0.25); }
+
+  /* ---------------------------- обложка (plate) ---------------------------- */
+  /* Логотипы интернет-радио бывают 48–96 px. Их НЕЛЬЗЯ растягивать на всю плитку.
+     Поэтому: фон из оттенка станции + размытая копия логотипа + маленькая плашка с честным размером. */
+  .art {
+    --h: var(--tint-h);
+    container-type: size;
+    position: relative; overflow: hidden; isolation: isolate; flex-shrink: 0;
+    background: oklch(0.9 0.085 var(--h));
+    color: oklch(0.22 0.06 var(--h));
+    border-radius: calc(var(--rr, 24%) * var(--rs));
+  }
+  :root.dark .art { background: oklch(0.36 0.085 var(--h)); color: oklch(0.96 0.03 var(--h)); }
+  .art::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.8;
+    background: repeating-radial-gradient(circle at 26% 20%, transparent 0 9px, oklch(1 0 0 / 0.2) 9px 10px);
+  }
+  :root.dark .art::before { background: repeating-radial-gradient(circle at 26% 20%, transparent 0 9px, oklch(1 0 0 / 0.07) 9px 10px); }
+  .art-bg { position: absolute; inset: -25%; width: 150%; height: 150%; max-width: none; object-fit: cover; filter: blur(14px) saturate(1.35); opacity: 0.6; z-index: -1; }
+  .art-plate {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: 1; overflow: hidden;
+    border-radius: calc(24% * var(--rs)); background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.07), 0 8px 18px -8px rgb(0 0 0 / 0.45);
+  }
+  .art-plate img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .art-full { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .art-glyph { position: absolute; inset: 0; display: grid; place-items: center; }
+  .art-ring { position: absolute; inset: 0; margin: auto; border-radius: inherit; border: 2px solid color-mix(in oklab, currentColor 55%, transparent); opacity: 0; animation: ring-out 4.8s cubic-bezier(0.2, 0.55, 0.3, 1) infinite; animation-delay: calc(var(--i) * -1.2s); pointer-events: none; }
+  .art[data-playing="false"] .art-ring { animation-play-state: paused; opacity: 0.18; transition: opacity 0.6s; }
+  .art-blob { position: absolute; width: 70%; height: 70%; border-radius: 50%; filter: blur(34px); opacity: 0.75; pointer-events: none; }
+  .art-blob.a { left: -10%; top: -10%; background: oklch(0.82 0.17 calc(var(--h) + 40)); animation: drift-a 11s ease-in-out infinite alternate; }
+  .art-blob.b { right: -12%; bottom: -12%; background: oklch(0.8 0.16 calc(var(--h) - 40)); animation: drift-b 13s ease-in-out infinite alternate; }
+  .art[data-playing="false"] .art-blob { animation-play-state: paused; }
+
+  /* крупная «цветная» карточка (главная, паки, плейлисты) */
+  .hero { --h: var(--tint-h); --hero-bg: oklch(0.9 0.115 var(--h)); background: var(--hero-bg); color: oklch(0.2 0.05 var(--h)); }
+  :root.dark .hero { --hero-bg: oklch(0.3 0.09 var(--h)); color: oklch(0.96 0.03 var(--h)); }
+  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.945 0.05 var(--h)); background: var(--hero-bg); color: oklch(0.25 0.05 var(--h)); }
+  :root.dark .hero-soft { --hero-bg: oklch(0.26 0.05 var(--h)); color: oklch(0.95 0.03 var(--h)); }
+  .rings-bg { background: repeating-radial-gradient(circle at 100% 0%, transparent 0 22px, color-mix(in oklab, currentColor 9%, transparent) 22px 23px); }
+
+  /* ------------------------- плеер: остров и сцена ------------------------- */
+  .island {
+    background: var(--island-bg);
+    color: var(--island-fg);
+    border-radius: calc(26px * var(--rs));
+    backdrop-filter: blur(20px) saturate(1.35);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35);
+    box-shadow: 0 22px 48px -16px rgb(0 0 0 / 0.65), 0 0 0 1px var(--island-border) inset;
+  }
+  .island-btn {
+    display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;
+    color: color-mix(in oklab, var(--island-fg) 84%, transparent);
+    transition: background-color 0.2s, transform 0.25s var(--spring), color 0.2s;
+  }
+  .island-btn:hover { background: color-mix(in oklab, var(--island-fg) 14%, transparent); color: var(--island-fg); }
+  .island-btn:active { transform: scale(0.88); }
+  .stage {
+    --st-bg: oklch(0.9 0.11 var(--tint-h));
+    --st-fg: oklch(0.2 0.045 var(--tint-h));
+    background: var(--st-bg); color: var(--st-fg);
+  }
+  :root.dark .stage { --st-bg: oklch(0.25 0.075 var(--tint-h)); --st-fg: oklch(0.97 0.02 var(--tint-h)); }
+  .stage-btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 0.2s, transform 0.25s var(--spring); }
+  .stage-btn:hover { background: color-mix(in oklab, currentColor 12%, transparent); }
+  .stage-btn:active { transform: scale(0.88); }
+  .stage-btn.is-on { background: var(--st-fg); color: var(--st-bg); }
+  .stage-play { display: grid; place-items: center; border-radius: 999px; background: var(--st-fg); color: var(--st-bg); transition: transform 0.3s var(--spring); }
+  .stage-play:hover { transform: scale(1.05); }
+  .stage-play:active { transform: scale(0.92); }
+  .stage-in > * { animation: rise 0.7s var(--ease) both; animation-delay: calc(0.18s + var(--i, 0) * 60ms); }
+  .stage-glow { background: radial-gradient(60vmax 50vmax at 85% -10%, oklch(0.98 0.1 var(--tint-h) / 0.85), transparent 70%), radial-gradient(50vmax 40vmax at -10% 110%, oklch(0.8 0.15 calc(var(--tint-h) + 30) / 0.35), transparent 70%); }
+  :root.dark .stage-glow { background: radial-gradient(60vmax 50vmax at 85% -10%, oklch(0.42 0.14 var(--tint-h) / 0.55), transparent 70%), radial-gradient(50vmax 40vmax at -10% 110%, oklch(0.4 0.12 calc(var(--tint-h) + 30) / 0.35), transparent 70%); }
+  .stage .seg { background: color-mix(in oklab, currentColor 10%, transparent); }
+  .stage .seg-thumb { background: var(--st-fg); box-shadow: none; }
+  .stage .seg-btn { color: color-mix(in oklab, currentColor 62%, transparent); }
+  .stage .seg-btn[aria-pressed="true"] { color: var(--st-bg); }
+  :root[data-art="drift"] .art-ring, :root[data-art="still"] .art-ring, :root[data-art="still"] .art-blob, :root[data-art="rings"] .art-blob { display: none; }
+
+  /* иконка play ⇄ pause: две иконки с перекрёстным морфингом */
+  .swap { position: relative; display: grid; place-items: center; }
+  .swap > * { grid-area: 1 / 1; transition: transform 0.4s var(--spring), opacity 0.2s; }
+  .swap > .off { opacity: 0; transform: scale(0.4) rotate(-50deg); }
+
+  /* ---------------------------- навигация ---------------------------- */
+  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--ink); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.55s var(--spring); }
+  :root.dark .nav-ind { background: var(--tint); }
+  .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
+  .nav-item:hover { color: var(--ink); }
+  .nav-item[aria-current="page"] { color: var(--bg); }
+  :root.dark .nav-item[aria-current="page"] { color: var(--tint-ink); }
+  .bn-item {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; flex: 1; padding: 7px 0 6px; font-size: 0.68rem; line-height: 1.15; font-weight: 650;
+    color: var(--muted); transition: color 0.25s;
+  }
+  .bn-item .bn-ico {
+    position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
+    height: 2rem; width: 3.75rem; border-radius: 999px;
+  }
+  .bn-pill {
+    position: absolute; inset: 0; border-radius: 999px; background: var(--tint);
+    transform: scaleX(0.38) scaleY(0.78); opacity: 0;
+    transition: transform 0.45s var(--spring), opacity 0.22s;
+  }
+  .bn-item svg { position: relative; z-index: 1; display: block; transition: transform 0.35s var(--spring), color 0.2s; }
+  .bn-item[aria-current="page"] { color: var(--ink); }
+  .bn-item[aria-current="page"] .bn-pill { transform: scale(1); opacity: 1; }
+  .bn-item[aria-current="page"] svg { color: var(--tint-ink); transform: scale(1.04); }
+
+  /* ------------------------------ прочее ------------------------------ */
+  .marquee-inner { display: inline-block; white-space: nowrap; will-change: transform; }
+  .marquee-inner.run { animation: marquee-alt 9s ease-in-out infinite alternate; }
+  .ticker { display: flex; width: max-content; animation: marquee-loop 38s linear infinite; }
+  .scanline { position: absolute; left: 6%; right: 6%; height: 2px; border-radius: 2px; background: var(--tint); box-shadow: 0 0 18px 4px color-mix(in oklab, var(--tint) 70%, transparent); animation: scan 2.6s ease-in-out infinite; }
+  .range { -webkit-appearance: none; appearance: none; width: 100%; height: 1.5rem; background: transparent; cursor: pointer; --p: 50%; }
+  .range::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, var(--rc, var(--ink)) var(--p), color-mix(in oklab, var(--rc, var(--ink)) 20%, transparent) var(--p)); }
+  .range::-moz-range-track { height: 6px; border-radius: 99px; background: color-mix(in oklab, var(--rc, var(--ink)) 20%, transparent); }
+  .range::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--rc, var(--ink)); }
+  .range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 99px; background: var(--rc, var(--ink)); border: 3px solid var(--rb, var(--bg)); box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); transition: transform 0.2s var(--spring); }
+  .range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 99px; background: var(--rc, var(--ink)); border: 3px solid var(--rb, var(--bg)); }
+  .range:active::-webkit-slider-thumb { transform: scale(1.25); }
+}

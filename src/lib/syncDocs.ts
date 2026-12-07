@@ -187,7 +187,7 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
 
   // Оформление применяем в предсказуемом порядке: выбранный интерфейс задаёт шаблон,
   // затем его уточняют тема, стиль и плеер.
-  const prefOrder = ["design", "theme", "ui", "player", "app", "desktop", "resilience", "equalizer"];
+  const prefOrder = ["appearance", "app", "resilience", "equalizer"];
   docs = [...docs].sort((a, b) => {
     const ai = a.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(a.key)) : -1;
     const bi = b.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(b.key)) : -1;

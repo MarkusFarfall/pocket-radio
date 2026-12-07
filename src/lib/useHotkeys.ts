@@ -2,8 +2,7 @@ import { useEffect, useRef } from "react";
 import { player } from "./player";
 import { toggleFavoriteAny } from "./db";
 import { toast } from "./toast";
-import { NAV } from "./nav";
-import type { Tab } from "../views/shared";
+import { NAV, type Tab } from "../design/nav";
 
 export interface HotkeyActions {
   openAdd(): void;

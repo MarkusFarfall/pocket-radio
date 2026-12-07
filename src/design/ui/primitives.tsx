@@ -1,0 +1,273 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { ChevronDown, Search, UserRound, X, type LucideIcon } from "lucide-react";
+import { cn } from "../../utils/cn";
+import { hueOf } from "../util";
+import { glyphIcon } from "./glyphs";
+import { normalizeAvatarId } from "../../lib/avatars";
+import type { AuthUser } from "../types";
+
+/* Константы-классы с теми же именами, что и в старом проекте: код со старыми btnPrimary/btnGhost/inputCls
+   автоматически получает новый вид. */
+export const inputCls = "input";
+export const btnPrimary = "btn btn-ink";
+export const btnGhost = "btn btn-ghost";
+
+export function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      const m = matchMedia(query);
+      m.addEventListener("change", f);
+      return () => m.removeEventListener("change", f);
+    },
+    () => matchMedia(query).matches,
+    () => false
+  );
+}
+/** Десктоп = ширина ≥ 1024 px (breakpoint `lg`). */
+export const useIsDesktop = () => useMedia("(min-width: 1024px)");
+
+/* --------------------------------- Бренд --------------------------------- */
+export function Logo({ size = 36, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" className={cn("shrink-0", className)} role="img" aria-label="Pocket Radio">
+      <rect x="0.5" y="0.5" width="39" height="39" rx="11.5" fill="var(--logo-bg)" stroke="var(--logo-border)" />
+      <path d="M10.5 12.5v15l12.5-7.5z" fill="var(--tint)" stroke="var(--tint)" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M27.5 14.8a7.6 7.6 0 0 1 0 10.4" fill="none" stroke="var(--tint)" strokeWidth="3" strokeLinecap="round" />
+      <path d="M32 10.8a13.6 13.6 0 0 1 0 18.4" fill="none" stroke="var(--tint)" strokeWidth="3" strokeLinecap="round" opacity=".55" />
+    </svg>
+  );
+}
+
+export function Avatar({ user, size = 40 }: { user: AuthUser | null; size?: number }) {
+  const Icon = glyphIcon(normalizeAvatarId(user?.avatar) ?? user?.avatar);
+  return (
+    <span className="art grid place-items-center" style={{ width: size, height: size, ["--h" as string]: user ? hueOf(user.avatar ?? user.login) : 90, ["--rr" as string]: "50%" }}>
+      {user ? (
+        Icon ? <Icon style={{ width: "52%", height: "52%" }} strokeWidth={1.8} /> : <span className="font-display font-bold" style={{ fontSize: "42cqw" }}>{user.displayName.slice(0, 1).toUpperCase()}</span>
+      ) : (
+        <UserRound style={{ width: "52%", height: "52%" }} strokeWidth={1.8} />
+      )}
+    </span>
+  );
+}
+
+/* ------------------------------ Мелкие элементы ------------------------------ */
+export function Eq({ active, className }: { active: boolean; className?: string }) {
+  return (
+    <span className={cn("eqbars", !active && "is-paused", className)} aria-hidden>
+      <i /><i /><i /><i />
+    </span>
+  );
+}
+
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" disabled={disabled} aria-checked={checked} aria-label={label} onClick={() => !disabled && onChange(!checked)} className={cn("switch", disabled && "pointer-events-none opacity-45")}>
+      <span className="switch-knob" />
+    </button>
+  );
+}
+
+export function Chip({ active, onClick, children, className, tint }: { active?: boolean; onClick?: () => void; children: ReactNode; className?: string; tint?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active} className={cn("chip", tint && "chip-tint", active && "is-on", className)}>
+      {children}
+    </button>
+  );
+}
+
+export function Tag({ children, tone, className }: { children: ReactNode; tone?: "tint" | "ok" | "bad"; className?: string }) {
+  return <span className={cn("tag", tone && `tag-${tone}`, className)}>{children}</span>;
+}
+
+/** Сегментный переключатель с «ползущей» подложкой. */
+export function Segmented<T extends string>({
+  value, options, onChange, className, ariaLabel,
+}: {
+  value: T;
+  options: { id: T; label: ReactNode; icon?: LucideIcon }[];
+  onChange: (v: T) => void;
+  className?: string;
+  ariaLabel?: string;
+}) {
+  const i = Math.max(0, options.findIndex((o) => o.id === value));
+  return (
+    <div className={cn("seg", className)} role="group" aria-label={ariaLabel} style={{ ["--n" as string]: options.length, ["--i" as string]: i }}>
+      <span className="seg-thumb" aria-hidden />
+      {options.map((o) => (
+        <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)} className="seg-btn">
+          {o.icon && <o.icon size={15} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn("block", className)}>
+      <span className="eyebrow mb-1.5 block">{label}</span>
+      {children}
+      {hint && <span className="mt-1.5 block text-xs leading-relaxed text-muted">{hint}</span>}
+    </div>
+  );
+}
+
+export function Select({ value, onChange, children, className, label }: { value: string; onChange: (v: string) => void; children: ReactNode; className?: string; label?: string }) {
+  return (
+    <span className={cn("relative block", className)}>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="input">
+        {children}
+      </select>
+      <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-muted" />
+    </span>
+  );
+}
+
+export function SearchInput({ value, onChange, placeholder, className, label, onEnter }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; label?: string; onEnter?: () => void }) {
+  return (
+    <div className={cn("relative", className)}>
+      <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+      <input data-search className="input has-icon pr-10" value={value} placeholder={placeholder} aria-label={label ?? placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onEnter?.()} />
+      {value && (
+        <button type="button" onClick={() => onChange("")} aria-label="Очистить" className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink" style={{ animation: "pop-in .25s var(--spring) both" }}>
+          <X size={15} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, className, stage }: { value: number; min?: number; max?: number; step?: number; onChange: (v: number) => void; label: string; className?: string; stage?: boolean }) {
+  return (
+    <input
+      type="range" className={cn("range", stage && "[--rc:var(--st-fg)] [--rb:var(--st-bg)]", className)} min={min} max={max} step={step} value={value} aria-label={label}
+      style={{ ["--p" as string]: `${((value - min) / (max - min)) * 100}%` }} onChange={(e) => onChange(Number(e.target.value))}
+    />
+  );
+}
+
+/* ------------------------------ Заголовки страниц ------------------------------ */
+export function PageHeader({ eyebrow, title, subtitle, actions }: { eyebrow?: ReactNode; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-1">
+      <div className="min-w-0">
+        {eyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
+        <h1 className="font-display text-[1.7rem] font-bold leading-[1.05] tracking-[-0.03em] md:text-[2.4rem]">{title}</h1>
+        {subtitle && <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted md:text-[0.95rem]">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+export function SectionTitle({ children, action, eyebrow }: { children: ReactNode; action?: ReactNode; eyebrow?: ReactNode }) {
+  return (
+    <div className="mb-3.5 flex items-end justify-between gap-3">
+      <div className="min-w-0">
+        {eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}
+        <h2 className="font-display text-[1.1rem] font-bold tracking-[-0.02em] md:text-[1.25rem]">{children}</h2>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+export function EmptyState({ icon: Icon, title, text, children, className }: { icon: ComponentType<{ size?: number; strokeWidth?: number }>; title: string; text?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex flex-col items-center rounded-[var(--r-card)] border border-dashed border-line px-6 py-12 text-center", className)}>
+      <div className="relative grid h-16 w-16 place-items-center rounded-[22px] bg-tint text-tint-ink">
+        <span className="absolute inset-0 rounded-[22px] border-2 border-tint" style={{ animation: "ring-out 3.2s ease-out infinite" }} />
+        <Icon size={28} strokeWidth={1.7} />
+      </div>
+      <p className="mt-5 font-display text-lg font-bold tracking-tight">{title}</p>
+      {text && <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-muted">{text}</p>}
+      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+/** Группа настроек: подпись + карточка со строками. */
+export function SettingGroup({ title, hint, children, className }: { title?: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={className}>
+      {title && <div className="eyebrow mb-2 px-1">{title}</div>}
+      <div className="card divide-y divide-line overflow-hidden">{children}</div>
+      {hint && <p className="mt-2 px-1 text-xs leading-relaxed text-muted">{hint}</p>}
+    </section>
+  );
+}
+export function SettingRow({ title, desc, children, icon: Icon, stack, id }: { title: string; desc?: ReactNode; children?: ReactNode; icon?: LucideIcon; stack?: boolean; id?: string }) {
+  return (
+    <div data-setting={title} id={id} className={cn("flex gap-4 px-4 py-3.5 transition-colors", stack ? "flex-col" : "items-center")}>
+      {Icon && <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted"><Icon size={19} /></span>}
+      <div className="min-w-0 flex-1">
+        <div className="text-[0.94rem] font-semibold">{title}</div>
+        {desc && <div className="mt-0.5 text-[0.8rem] leading-relaxed text-muted">{desc}</div>}
+      </div>
+      {children && <div className={cn(stack ? "w-full" : "shrink-0")}>{children}</div>}
+    </div>
+  );
+}
+
+/* ------------------------------ Анимации/хуки ------------------------------ */
+export function Marquee({ children, className }: { children: ReactNode; className?: string }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [d, setD] = useState(0);
+  useLayoutEffect(() => {
+    const o = outer.current, i = inner.current;
+    if (!o || !i) return;
+    const measure = () => setD(Math.max(0, i.scrollWidth - o.clientWidth) > 3 ? i.scrollWidth - o.clientWidth + 8 : 0);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(o);
+    return () => ro.disconnect();
+  }, [children]);
+  return (
+    <div ref={outer} className={cn("overflow-hidden", className)}>
+      <span ref={inner} className={cn("marquee-inner", d > 0 && "run")} style={{ ["--mq" as string]: `-${d}px` }}>{children}</span>
+    </div>
+  );
+}
+
+export function useCountUp(target: number, ms = 1100): number {
+  const [v, setV] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
+      const cur = a + (target - a) * e;
+      from.current = cur;
+      setV(cur);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
+export function Disclosure({ title, children }: { title: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="card overflow-hidden">
+      <button className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm font-semibold" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="flex-1">{title}</span>
+        <ChevronDown size={18} className={cn("text-muted transition-transform duration-500", open && "rotate-180")} style={{ transitionTimingFunction: "var(--spring)" }} />
+      </button>
+      <div className="grid transition-[grid-template-rows] duration-500" style={{ gridTemplateRows: open ? "1fr" : "0fr", transitionTimingFunction: "var(--ease)" }}>
+        <div className="overflow-hidden"><div className="px-4 pb-4 text-sm leading-relaxed text-muted">{children}</div></div>
+      </div>
+    </div>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="kbd">{children}</kbd>;
+}
