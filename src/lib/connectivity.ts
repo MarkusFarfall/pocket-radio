@@ -98,7 +98,12 @@ class Connectivity {
   /** Проверка реального доступа к сети; navigator.onLine намеренно не определяет результат. */
   probe(): Promise<boolean> {
     if (this.inflight) return this.inflight;
-    this.inflight = this.run().finally(() => {
+    // Жёсткий потолок: проба обязана завершиться, иначе resilience может навсегда
+    // зависнуть между «офлайн» и «офлайн» (наблюдалось на живых MSE-потоках).
+    this.inflight = Promise.race([
+      this.run(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8000)),
+    ]).finally(() => {
       this.inflight = null;
     });
     return this.inflight;
@@ -175,8 +180,6 @@ class Connectivity {
   }
 
   private async run(): Promise<boolean> {
-    // Сначала используем собственный небольшой endpoint. Если домен блокируется или возвращает страницу-заглушку,
-    // независимые проверки уточнят, работает ли интернет через другие адреса.
     const online = (await this.probeAppOrigin()) || (await this.probeExternalHosts());
     this.set(online);
     return online;

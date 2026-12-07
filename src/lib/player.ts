@@ -199,6 +199,26 @@ class Engine {
     };
     window.setInterval(() => this.flush(false), 10000);
     window.addEventListener("pagehide", this.onPageHide);
+    // Диагностика (только при pr.debug): снапшот состояния для поддержки и e2e.
+    if (localStorage.getItem("pr.debug") === "1") {
+      (window as unknown as { __prState: () => unknown }).__prState = () => {
+        const s = this.state;
+        return {
+          status: s.status,
+          error: s.error,
+          station: s.station?.id ?? null,
+          kind: s.station?.kind ?? null,
+          fb: s.fallback?.kind ?? null,
+          delay: s.delay,
+          delaySec: s.delaySec,
+          muted: s.muted,
+          blob: (this.audio.src || "").startsWith("blob:"),
+        };
+      };
+      import("./connectivity").then(({ connectivity }) => {
+        (window as unknown as { __prNet: () => unknown }).__prNet = () => ({ online: connectivity.isOnline() });
+      });
+    }
     window.addEventListener("pageshow", this.onPageShow);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.setupMediaSession();
@@ -878,6 +898,8 @@ class Engine {
     this.set({ delaySec: v });
     const s = this.state;
     if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
+      const label = v >= 60 ? `${v / 60} мин` : `${v} с`;
+      toast(v ? `Задержка ${label}: перезапускаем поток — ~${label} тишины, пока набирается буфер` : "Задержка выключена — возвращаемся в живой эфир", "info");
       void this.play(s.station, s.queue, { sourcePlaylistId: s.sourcePlaylistId, sourceContext: s.sourceContext });
     }
   }
@@ -917,7 +939,8 @@ class Engine {
       this.delayUnavailableOnce("Задержка эфира не совмещается с эквалайзером — играет без задержки");
       return false;
     }
-    if (st.kind !== "http" && st.kind !== "shoutcast") return false;
+    // Задержка применима к любому обычному аудио-потоку; HLS (сегменты) и VOD — нет.
+    if (st.kind !== "http" && st.kind !== "icecast" && st.kind !== "shoutcast" && st.kind !== "lan") return false;
     const { startDelayed } = await import("./delayBuffer");
     const result = await startDelayed(a, [url], sec, {
       onProgress: (p) => {
@@ -937,7 +960,8 @@ class Engine {
       return true;
     }
     // Прямой fetch не читается (нет CORS) — пробуем наш same-origin прокси.
-    if (result.reason === "cors" && allowProxy && (await this.ensureProxyEndpoint())) {
+    // Для LAN-адресов прокси бесполезен (облачный сервер не видит чужую локальную сеть).
+    if (result.reason === "cors" && allowProxy && !isLanUrl(url) && (await this.ensureProxyEndpoint())) {
       return this.maybeAttachDelayed(a, st, this.proxyUrlFor(url), my, false);
     }
     if (result.reason !== "unsupported") this.delayUnavailableOnce("Задержка эфира недоступна для этого потока — играет в обычном режиме");

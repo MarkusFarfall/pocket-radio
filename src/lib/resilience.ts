@@ -121,6 +121,14 @@ async function needsInternet(st: Station): Promise<boolean> {
   return true;
 }
 
+/* ----------------------- буфер задержки как защита от обрыва ----------------------- */
+
+/** true — отложенный поток играет и в буфере ещё есть запас звука. */
+function delayCovers(): boolean {
+  const s = player.getState();
+  return !s.fallback && s.status === "playing" && !!s.delay && !s.delay.priming && s.delay.ahead > 1;
+}
+
 function pseudoStation(scene: SceneId): Station {
   const info = sceneInfo(scene);
   return draftToStation({
@@ -142,6 +150,40 @@ type Reason = "error" | "stall" | "offline";
 
 class Resilience {
   private timer: number | null = null;
+  /** Наблюдение за буфером задержки во время обрыва: вступаем, только когда он иссяк. */
+  private delayWatch: number | null = null;
+
+  private stopBufferWatch() {
+    if (this.delayWatch !== null) {
+      clearInterval(this.delayWatch);
+      this.delayWatch = null;
+    }
+  }
+
+  /**
+   * Пока буфер задержки играет без сети, не вмешиваемся: вступаем (эмбиент),
+   * только если буфер иссяк, а связь так и не вернулась. Если связь вернулась —
+   * ничего не делаем вовсе: запись в буфер переподключится сама, и не нужно
+   * возвращать «живой» эфир (это сбросило бы набранный буфер) или спрашивать.
+   */
+  private watchBuffer(st: Station) {
+    if (this.delayWatch !== null) return;
+    this.delayWatch = window.setInterval(() => {
+      const s = player.getState();
+      if (s.fallback || s.station?.id !== st.id) {
+        this.stopBufferWatch();
+        return;
+      }
+      if (connectivity.isOnline()) {
+        this.stopBufferWatch();
+        return;
+      }
+      if (!s.delay || s.delay.ahead <= 1 || s.status !== "playing") {
+        this.stopBufferWatch();
+        if (!s.fallback && s.station?.id === st.id) void this.trouble("stall");
+      }
+    }, 2000);
+  }
   private recoverTimer: number | null = null;
   private lastKey = "";
   private busy = false;
@@ -236,7 +278,13 @@ class Resilience {
     if (!(await needsInternet(st))) return;
     this.busy = true;
     try {
-      const online = await connectivity.probe();
+      // Проба обязана завершиться: гоним с таймером, иначе resilience может
+      // зависнуть между «офлайн» и «офлайн» (наблюдалось в окружениях с
+      // Service Worker + перехватом запросов на живых MSE-потоках).
+      const online = await Promise.race([
+        connectivity.probe(),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), 5000)),
+      ]);
       const now = player.getState();
       if (now.station?.id !== st.id || now.fallback) return;
       if (online) {
@@ -245,6 +293,13 @@ class Resilience {
         return;
       }
       if (reason !== "offline" && (now.status === "playing" || now.status === "paused" || now.status === "idle")) return;
+      // Буфер задержки — первая линия защиты: пока в нём есть звук, обрыв сети
+      // вообще не слышен, а запись в буфер восстановится сама при возврате связи.
+      // Амбиент включаем только когда буфер иссяк.
+      if (delayCovers()) {
+        this.watchBuffer(st);
+        return;
+      }
       await this.enter(st);
     } finally {
       this.busy = false;
@@ -253,6 +308,7 @@ class Resilience {
 
   private async enter(orig: Station): Promise<void> {
     this.declinedSince = 0;
+    this.stopBufferWatch();
     setRecovery(null);
     const since = Date.now();
     const choices = await this.offlinePlaylists();
@@ -424,3 +480,15 @@ class Resilience {
 }
 
 export const resilience = new Resilience();
+
+// Диагностика (только при pr.debug): снимок внутренностей для поддержки и e2e.
+if (typeof window !== "undefined" && localStorage.getItem("pr.debug") === "1") {
+  (window as unknown as { __prRes: () => unknown }).__prRes = () => ({
+    busy: resilience["busy"],
+    watching: resilience["delayWatch"] !== null,
+    recoverTimer: resilience["recoverTimer"] !== null,
+    armed: resilience["timer"] !== null,
+    declinedSince: resilience["declinedSince"],
+    offer: resilience["offer"] !== undefined,
+  });
+}
