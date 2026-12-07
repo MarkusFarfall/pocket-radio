@@ -15,7 +15,10 @@ export interface SurpriseResult {
  * Каталог не лежит в библиотеке, поэтому регистрируем его как ephemeral — «Далее/Назад» работает.
  */
 export async function surpriseFromCatalog(excludeId?: string): Promise<SurpriseResult> {
-  const found = await searchStations({ order: "random", limit: 40 });
+  // качество: только потоки 96 кбит/с и выше (станции без указанного битрейта отсекаются каталогом);
+  // если такая случайная страница вдруг пуста — снимаем фильтр
+  let found = await searchStations({ order: "random", limit: 40, bitrateMin: 96 }).catch(() => []);
+  if (!found.length) found = await searchStations({ order: "random", limit: 40 });
   const pool = found.map((f) => draftToStation(f)).filter((s) => s.id !== excludeId);
   if (!pool.length) throw new Error("Каталог не вернул станций");
   const pick = pool[Math.floor(Math.random() * pool.length)];
