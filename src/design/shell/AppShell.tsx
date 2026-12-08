@@ -5,6 +5,7 @@ import type { AuthUser } from "../types";
 import { MOBILE_PRIMARY, NAV, type Tab } from "../nav";
 import { Avatar, Logo } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
+import { DynamicBackground } from "../ui/DynamicBackground";
 import { setAppearance, useAppearance, useResolvedTheme } from "../theme";
 import { useCompactPlayer } from "../player/MiniPlayer";
 
@@ -24,6 +25,8 @@ export interface ShellProps {
   /** слот плеера (MiniPlayer) — парит над контентом */
   player?: ReactNode;
   hasPlayer: boolean;
+  /** открыт ли полноэкранный плеер Stage — тогда фоновый холст оболочки засыпает для экономии GPU */
+  stageOpen?: boolean;
   /** полоса над контентом: баннер установки, режим «без интернета» */
   banner?: ReactNode;
   mainRef?: RefObject<HTMLElement | null>;
@@ -51,6 +54,8 @@ function ThemeButton({ className }: { className?: string }) {
 
 /** Каркас приложения: боковая панель (ПК), верхняя панель, нижняя навигация (телефон), слот плеера. */
 export function AppShell(p: ShellProps) {
+  const ap = useAppearance();
+  const shellDynActive = ap.dynamicBg && ap.dynamicBgScope === "everywhere";
   const idx = Math.max(0, NAV.findIndex((n) => n.id === p.tab));
   const current = NAV[idx];
   const compactPlayer = useCompactPlayer();
@@ -61,9 +66,20 @@ export function AppShell(p: ShellProps) {
     : "pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-16";
 
   return (
-    <div id="app-shell" className="flex h-dvh overflow-hidden bg-bg text-ink">
-      {/* ---------- боковая панель (ПК) ---------- */}
-      <aside className="hidden w-[17.5rem] shrink-0 flex-col border-r border-line p-5 lg:flex">
+    <>
+      {shellDynActive && (
+        <>
+          <DynamicBackground variant="shell" paused={!!p.stageOpen} className="fixed inset-0 z-0" />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-[1] transition-colors duration-700"
+            style={{ background: "var(--bg)", opacity: "var(--dyn-veil, 0.42)" }}
+          />
+        </>
+      )}
+      <div id="app-shell" className={cn("relative z-10 flex h-dvh overflow-hidden text-ink", shellDynActive ? "bg-transparent" : "bg-bg")}>
+        {/* ---------- боковая панель (ПК) ---------- */}
+        <aside className={cn("hidden w-[17.5rem] shrink-0 flex-col border-r border-line p-5 lg:flex", shellDynActive && "bg-surface/65 backdrop-blur-2xl")}>
         <div className="flex items-center gap-3 px-1.5 pt-1">
           <Logo size={40} />
           <div className="font-display text-[1.02rem] font-bold leading-[1.05] tracking-[-0.03em]">Pocket<br />Radio</div>
@@ -93,7 +109,7 @@ export function AppShell(p: ShellProps) {
 
       <div className="relative flex min-w-0 flex-1 flex-col">
         {/* ---------- верхняя панель ---------- */}
-        <header className="z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line/70 bg-bg/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:h-[4.5rem] lg:border-transparent lg:px-10 lg:pt-0 box-content">
+        <header className={cn("z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line/70 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:h-[4.5rem] lg:border-transparent lg:px-10 lg:pt-0 box-content", shellDynActive ? "bg-surface/55 lg:bg-transparent" : "bg-bg/85")}>
           <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:hidden">
             <Logo size={34} />
             <div key={current.id} className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em]" style={{ animation: "rise .45s var(--ease) both" }}>{current.label}</div>
@@ -144,6 +160,7 @@ export function AppShell(p: ShellProps) {
         </nav>
       </div>
     </div>
+    </>
   );
 }
 

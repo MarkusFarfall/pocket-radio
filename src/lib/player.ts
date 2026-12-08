@@ -164,6 +164,7 @@ class Engine {
   private hiddenWhilePlaying = false;
   private handledEndedToken: number | null = null;
   private equalizerFallbackToken: number | null = null;
+  private visualAnalyserWanted = false;
   private delayHandle: import("./delayBuffer").DelayHandle | null = null;
   private delayFailToasted = false;
   /** Движок задержки копит буфер: до набора задержки play() элемента подавляется. */
@@ -335,10 +336,36 @@ class Engine {
 
   /** Одноразовый честный сигнал, когда EQ-элемент реально не смог (CORS/сеть/worklet). */
   private notifyEqualizerUnavailable(url: string) {
+    if (!this.state.equalizer.enabled) return;
     if (!this.eqUnavailableNotified.has(url)) {
       this.eqUnavailableNotified.add(url);
       toast("Эквалайзер не смог обработать этот поток — воспроизведение продолжается без изменений.", "info");
     }
+  }
+
+  /** Включает Web Audio анализатор спектра для динамического фона (с тихим фолбэком на nativeAudio при отсутствии CORS). */
+  setVisualAnalyserWanted(wanted: boolean) {
+    if (this.visualAnalyserWanted === wanted) return;
+    this.visualAnalyserWanted = wanted;
+    if (
+      wanted &&
+      this.state.station &&
+      !this.state.fallback &&
+      this.audio === this.nativeAudio &&
+      this.equalizerFallbackToken !== this.token &&
+      this.state.status === "playing"
+    ) {
+      void this.switchCurrentToEqualizer();
+    }
+  }
+
+  /** Возвращает активный Web Audio AnalyserNode (если поток идёт через CORS/кэш/HLS/эмбиент). */
+  getAudioAnalyser(): { analyser: AnalyserNode; sampleRate: number } | null {
+    if (this.state.fallback?.kind === "ambient") return ambient.getAnalyser();
+    if (this.audio === this.eqAudio && this.eqGraph?.analyser && this.eqContext && this.eqContext.state === "running") {
+      return { analyser: this.eqGraph.analyser, sampleRate: this.eqContext.sampleRate };
+    }
+    return null;
   }
 
   private applyEqualizerGraph() {
@@ -669,8 +696,9 @@ class Engine {
     // «разбудить» звук прямо в обработчике нажатия — на iOS иначе эмбиент потом не запустится
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
+    const useWebAudio = useEq || this.visualAnalyserWanted;
     // Создаём и будим контекст только по запросу пользователя. Нативный элемент не подключаем к Web Audio.
-    const eqReady = useEq && this.ensureEqualizerGraph();
+    const eqReady = useWebAudio && this.ensureEqualizerGraph();
     // обычный запуск станции выключает режим «нет интернета» (эмбиент останавливается)
     if (this.state.fallback && !opts?.fallback) this.fallbackStop?.(false);
     const my = ++this.token;
@@ -795,9 +823,10 @@ class Engine {
 
   private async switchCurrentToEqualizer() {
     const station = this.state.station;
-    if (!station || this.state.fallback || this.audio !== this.nativeAudio || !this.state.equalizer.enabled) return;
+    const wantWebAudio = this.state.equalizer.enabled || this.visualAnalyserWanted;
+    if (!station || this.state.fallback || this.audio !== this.nativeAudio || !wantWebAudio) return;
     if (!this.ensureEqualizerGraph()) {
-      this.set({ equalizerAvailability: "unsupported" });
+      if (this.state.equalizer.enabled) this.set({ equalizerAvailability: "unsupported" });
       return;
     }
 
@@ -809,7 +838,12 @@ class Engine {
     this.nativeAudio.pause();
     this.teardownSource();
     this.useAudioElement(this.eqAudio);
-    this.set({ status: resume ? "loading" : "paused", error: null, equalizerAvailability: "checking", equalizerBypass: false });
+    this.set({
+      status: resume ? "loading" : "paused",
+      error: null,
+      equalizerAvailability: this.state.equalizer.enabled ? "checking" : this.state.equalizerAvailability,
+      equalizerBypass: false,
+    });
     this.setTime({ position: !this.state.isLive && Number.isFinite(position) ? position! : 0, duration: 0 });
     try {
       await this.attach(station, my, position);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Draft, PlayStatus, Playlist, PlaylistItem, Station } from "./design/types";
 import { toPlayStatus } from "./design/types";
 import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contracts";
-import { setStationHue } from "./design/theme";
+import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
 import { MiniPlayer } from "./design/player/MiniPlayer";
 import { Stage } from "./design/player/Stage";
@@ -91,6 +91,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const p = usePlayer();
   const pt = usePlayerTime();
+  const ap = useAppearance();
   const savedStation = useSavedStation(p.station);
   const dragging = useFileDrop();
   const pickerReq = usePicker();
@@ -136,10 +137,14 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     }
   }, [tab]);
 
-  // Динамический оттенок Tint по текущей станции
+  // Динамический оттенок Tint по текущей станции + управление Web Audio спектром для динамического фона
   useEffect(() => {
     setStationHue(p.station ? hueOf(p.station.name) : null);
   }, [p.station?.id, p.station?.name]);
+
+  useEffect(() => {
+    player.setVisualAnalyserWanted(ap.dynamicBg);
+  }, [ap.dynamicBg]);
 
   // Каталог → движок плеера + автозапуск при старте
   useEffect(() => {
@@ -647,6 +652,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onMore={() => setMoreOpen(true)}
         mainRef={mainRef}
         hasPlayer={!!activeStation}
+        stageOpen={stageOpen && !!activeStation}
         banner={banner}
         player={
           activeStation ? (

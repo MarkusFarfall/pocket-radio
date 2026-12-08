@@ -687,6 +687,12 @@ class AmbientEngine {
     this.halt(fade);
   }
 
+  getAnalyser(): { analyser: AnalyserNode; sampleRate: number } | null {
+    if (!this.ac || !this.current || this.ac.state !== "running") return null;
+    if (this.eqGraph?.analyser) return { analyser: this.eqGraph.analyser, sampleRate: this.ac.sampleRate };
+    return null;
+  }
+
   private halt(fade: number) {
     const ac = this.ac;
     if (!ac || !this.current) return;

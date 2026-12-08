@@ -1,0 +1,697 @@
+import type { PulsarShapeMode } from "../../design/theme";
+import { lerpNum, rgbCss, type DynamicSceneEngine } from "./types";
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const smooth = (x: number) => x * x * (3 - 2 * x);
+
+/**
+ * Генератор 3D-координат частицы из оригинального 01-pulsar.html:
+ * 0 — сфера с плотной оболочкой и внутренним гало
+ * 1 — 4-рукавная спиральная галактика
+ * 2 — торический узел (2, 3)
+ */
+function shapePoint(mode: number, out: Float32Array, o: number) {
+  const r = Math.random;
+  if (mode === 0) {
+    const u = r() * 2 - 1;
+    const th = r() * Math.PI * 2;
+    const s = Math.sqrt(1 - u * u);
+    const rad = r() < 0.75 ? 1.5 + (r() - 0.5) * 0.08 : 0.3 + Math.pow(r(), 0.5) * 2.4;
+    out[o] = s * Math.cos(th) * rad;
+    out[o + 1] = u * rad;
+    out[o + 2] = s * Math.sin(th) * rad;
+  } else if (mode === 1) {
+    const arms = 4;
+    const arm = Math.floor(r() * arms);
+    const d = Math.pow(r(), 0.7) * 3.2;
+    const a = (arm / arms) * Math.PI * 2 + d * 1.7 + ((r() - 0.5) * 0.35) / (d + 0.3);
+    const sp = (r() - 0.5) * 0.25 * (1 + d * 0.2);
+    out[o] = Math.cos(a) * d + sp;
+    out[o + 1] = (r() - 0.5) * 0.3 * Math.exp(-d * 0.6);
+    out[o + 2] = Math.sin(a) * d + sp;
+  } else {
+    const t = r() * Math.PI * 2;
+    const R = 1.1 + 0.45 * Math.cos(3 * t);
+    const j = 0.16;
+    out[o] = R * Math.cos(2 * t) + (r() - 0.5) * j;
+    out[o + 1] = 0.63 * Math.sin(3 * t) + (r() - 0.5) * j;
+    out[o + 2] = R * Math.sin(2 * t) + (r() - 0.5) * j;
+  }
+}
+
+function makePerspective(out: Float32Array, fovRad: number, aspect: number, near: number, far: number) {
+  const f = 1 / Math.tan(fovRad / 2);
+  const nf = 1 / (near - far);
+  out.fill(0);
+  out[0] = f / Math.max(0.01, aspect);
+  out[5] = f;
+  out[10] = (far + near) * nf;
+  out[11] = -1;
+  out[14] = 2 * far * near * nf;
+}
+
+function makeLookAtWithRoll(
+  out: Float32Array,
+  ex: number,
+  ey: number,
+  ez: number,
+  rollZ: number
+) {
+  // Камера смотрит в (0,0,0), вектор up = (0,1,0), плюс лёгкий крен частиц вокруг Z
+  let zx = ex,
+    zy = ey,
+    zz = ez;
+  const zl = Math.hypot(zx, zy, zz) || 1;
+  zx /= zl;
+  zy /= zl;
+  zz /= zl;
+
+  let xx = zz,
+    xy = 0,
+    xz = -zx;
+  const xl = Math.hypot(xx, xy, xz) || 1;
+  xx /= xl;
+  xy /= xl;
+  xz /= xl;
+
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+
+  const cz = Math.cos(rollZ);
+  const sz = Math.sin(rollZ);
+
+  // View matrix V * RollZ(rollZ)
+  const v00 = xx,
+    v01 = yx,
+    v02 = zx;
+  const v10 = xy,
+    v11 = yy,
+    v12 = zy;
+  const v20 = xz,
+    v21 = yz,
+    v22 = zz;
+  const tx = -(xx * ex + xy * ey + xz * ez);
+  const ty = -(yx * ex + yy * ey + yz * ez);
+  const tz = -(zx * ex + zy * ey + zz * ez);
+
+  // Column-major V * Rz
+  out[0] = v00 * cz + v10 * sz;
+  out[1] = v01 * cz + v11 * sz;
+  out[2] = v02 * cz + v12 * sz;
+  out[3] = 0;
+
+  out[4] = -v00 * sz + v10 * cz;
+  out[5] = -v01 * sz + v11 * cz;
+  out[6] = -v02 * sz + v12 * cz;
+  out[7] = 0;
+
+  out[8] = v20;
+  out[9] = v21;
+  out[10] = v22;
+  out[11] = 0;
+
+  out[12] = tx;
+  out[13] = ty;
+  out[14] = tz;
+  out[15] = 1;
+}
+
+const PARTICLE_VS = `
+uniform mat4 uProj;
+uniform mat4 uView;
+uniform float uTime, uBass, uMid, uHigh, uSub, uPulse, uMorph, uSize, uPixel, uPresence, uCharge, uAspect;
+uniform vec2 uMouse;
+uniform vec4 uWaves[4];
+attribute vec3 aPos;
+attribute vec3 aStart;
+attribute float aRnd;
+varying float vR;
+varying float vGlow;
+
+void main() {
+  float m = smoothstep(0.0, 1.0, clamp(uMorph * 1.3 - aRnd * 0.3, 0.0, 1.0));
+  vec3 p = mix(aStart, aPos, m);
+  float n = sin(p.x * 2.7 + uTime * 0.9) * sin(p.y * 3.1 - uTime * 0.7) * sin(p.z * 2.3 + uTime * 1.1);
+  p *= 1.0 + uBass * 0.32 * (0.4 + aRnd) + n * (0.06 + uMid * 0.28) + uPulse * 0.1 + uSub * 0.08;
+  p += vec3(
+    sin(aRnd * 91.0 + uTime * 7.0),
+    cos(aRnd * 57.0 + uTime * 6.3),
+    sin(aRnd * 33.0 + uTime * 8.1)
+  ) * uHigh * 0.035;
+
+  vec4 mv = uView * vec4(p, 1.0);
+  vec4 cp = uProj * mv;
+  vec2 ndc = cp.xy / max(0.0001, cp.w);
+
+  // Силовое поле курсора в экранном пространстве: отталкивание, при удержании — притяжение
+  vec2 d = ndc - uMouse;
+  d.x *= uAspect;
+  float dl = length(d) + 1e-4;
+  float f = uPresence * exp(-dl * dl * 14.0) * 0.22 * mix(1.0, -2.2, uCharge);
+  vec2 push = (d / dl) * f;
+  float glow = 0.0;
+
+  for (int i = 0; i < 4; i++) {
+    vec4 w = uWaves[i];
+    vec2 wd = ndc - w.xy;
+    wd.x *= uAspect;
+    float wl = length(wd) + 1e-4;
+    float ring = exp(-pow((wl - w.z * 1.4) * 7.0, 2.0)) * w.w * exp(-w.z * 1.3);
+    push += (wd / wl) * ring * 0.12;
+    glow += ring;
+  }
+
+  push.x /= max(0.01, uAspect);
+  cp.xy += push * cp.w;
+  gl_Position = cp;
+  vR = aRnd;
+  vGlow = glow + abs(f) * 2.0;
+  gl_PointSize = uSize * uPixel * (0.5 + aRnd) * (1.0 + uHigh * 0.7 + glow * 1.5 + uPulse * 0.3) * (6.0 / max(0.65, -mv.z));
+}
+`;
+
+const PARTICLE_FS = `
+precision highp float;
+uniform vec3 uC1, uC2, uC3;
+uniform float uHigh, uPulse, uIsLight;
+varying float vR;
+varying float vGlow;
+
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c);
+  if (d > 0.5) discard;
+  float a = smoothstep(0.5, 0.0, d);
+  a *= a;
+  vec3 col = mix(uC1, uC2, smoothstep(0.22, 0.78, vR));
+  col = mix(col, uC3, clamp(vGlow * 0.85 + uHigh * 0.5 * step(0.84, vR), 0.0, 1.0));
+  // В тёмной теме — аддитивное свечение, в светлой — насыщенные драгоценные искры
+  float energy = mix(0.46 + uPulse * 0.48 + vGlow * 0.75, 0.92 + uPulse * 0.15, uIsLight);
+  float alpha = a * mix(0.68, 0.58, uIsLight);
+  gl_FragColor = vec4(col * energy, alpha);
+}
+`;
+
+const QUAD_VS = `
+attribute vec2 aQuad;
+varying vec2 vUv;
+void main() {
+  vUv = aQuad * 0.5 + 0.5;
+  gl_Position = vec4(aQuad, 0.0, 1.0);
+}
+`;
+
+const BLUR_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+
+void main() {
+  vec4 sum = texture2D(uTex, vUv) * 0.227027;
+  sum += texture2D(uTex, vUv + uDir * 1.384615) * 0.316216;
+  sum += texture2D(uTex, vUv - uDir * 1.384615) * 0.316216;
+  sum += texture2D(uTex, vUv + uDir * 3.230769) * 0.070270;
+  sum += texture2D(uTex, vUv - uDir * 3.230769) * 0.070270;
+  gl_FragColor = sum;
+}
+`;
+
+const COMPOSITE_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform vec3 uBg;
+uniform vec3 uBgAlt;
+uniform vec3 uPrimary;
+uniform float uBloomStrength;
+uniform float uIsLight;
+uniform float uPulse;
+
+void main() {
+  vec2 centered = vUv - 0.5;
+  float vig = clamp(1.0 - dot(centered, centered) * 1.15, 0.0, 1.0);
+  vec3 base = mix(uBg, uBgAlt, smoothstep(-0.35, 0.85, vUv.y * 0.7 + vig * 0.45));
+  base += uPrimary * vig * uPulse * mix(0.09, 0.04, uIsLight);
+
+  vec4 sc = texture2D(uScene, vUv);
+  vec4 bl = texture2D(uBloom, vUv);
+
+  vec3 glow = sc.rgb * 0.76 + bl.rgb * uBloomStrength * 0.88;
+  float peak = max(glow.r, max(glow.g, glow.b));
+  vec3 mappedGlow = glow / (1.0 + peak * 0.48);
+  vec3 darkComp = base + mappedGlow;
+  vec3 lightSpark = mix(base, sc.rgb, clamp(sc.a * 1.25, 0.0, 0.92));
+  vec3 lightComp = mix(lightSpark, bl.rgb, clamp(bl.a * uBloomStrength * 0.42, 0.0, 0.55));
+  vec3 col = mix(darkComp, lightComp, uIsLight);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+interface FboTarget {
+  fbo: WebGLFramebuffer;
+  tex: WebGLTexture;
+  w: number;
+  h: number;
+}
+
+const SHAPE_TO_INDEX: Record<Exclude<PulsarShapeMode, "auto">, number> = {
+  sphere: 0,
+  galaxy: 1,
+  torus: 2,
+};
+
+export const PULSAR_SHAPE_NAMES = ["Сфера", "Галактика", "Тор-узел"] as const;
+
+export function createPulsarEngine(
+  canvas: HTMLCanvasElement,
+  variant: "shell" | "stage" | "preview" = "shell"
+): DynamicSceneEngine {
+  const gl = (canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, powerPreference: "high-performance" }) ||
+    canvas.getContext("webgl", { antialias: false, depth: false, stencil: false, powerPreference: "high-performance" })) as WebGLRenderingContext | null;
+
+  const waves = [
+    [0, 0, 9, 0],
+    [0, 0, 9, 0],
+    [0, 0, 9, 0],
+    [0, 0, 9, 0],
+  ];
+  let waveIdx = 0;
+
+  if (!gl) {
+    // 2D-фолбэк из 01-pulsar.html
+    const ctx = canvas.getContext("2d");
+    let w = 300;
+    let h = 200;
+    let rings: { x: number; y: number; r: number; p: number }[] = [];
+    return {
+      resize(nw, nh, dpr) {
+        w = nw;
+        h = nh;
+        canvas.width = Math.max(1, Math.floor(nw * dpr));
+        canvas.height = Math.max(1, Math.floor(nh * dpr));
+        ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+      },
+      impulse(_nx, _ny, u, v, p) {
+        rings.push({ x: u * w, y: v * h, r: 0, p });
+      },
+      render(dt, elapsed, audio, inp, pal) {
+        if (!ctx) return;
+        ctx.fillStyle = rgbCss(pal.bg, 0.34);
+        ctx.fillRect(0, 0, w, h);
+        const cx = lerpNum(w / 2, inp.u * w, 0.15 * inp.presence);
+        const cy = lerpNum(h / 2, inp.v * h, 0.15 * inp.presence);
+        const n = 72;
+        const R = Math.min(w, h) * (0.16 + audio.bass * 0.06 + audio.pulse * 0.03);
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        const cols = [rgbCss(pal.primary, 0.9), rgbCss(pal.secondary, 0.9), rgbCss(pal.accent, 0.9)];
+        for (let i = 0; i < n; i++) {
+          const bin = audio.bins[Math.min(63, Math.floor((i / n) * 64))] ?? 0.1;
+          const a = (i / n) * Math.PI * 2 + elapsed * 0.22;
+          const r2 = R + 5 + bin * R * 1.15 + Math.sin(elapsed * 2 + i * 0.3) * 3;
+          ctx.strokeStyle = cols[i % 3];
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+          ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+          ctx.stroke();
+        }
+        rings = rings.filter((rg) => {
+          rg.r += dt * 420;
+          ctx.strokeStyle = rgbCss(pal.accent, Math.max(0, 1 - rg.r / 520));
+          ctx.lineWidth = 2 + rg.p * 2.5;
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+          ctx.stroke();
+          return rg.r < 520;
+        });
+      },
+      dispose() {},
+    };
+  }
+
+  const compile = (type: number, src: string) => {
+    const sh = gl.createShader(type)!;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    return sh;
+  };
+  const makeProgram = (vsSrc: string, fsSrc: string) => {
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    const p = gl.createProgram()!;
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return p;
+  };
+
+  const particleCount = variant === "preview" ? 5500 : variant === "stage" ? 64000 : 42000;
+  const posArr = new Float32Array(particleCount * 3);
+  const startArr = new Float32Array(particleCount * 3);
+  const rndArr = new Float32Array(particleCount);
+  for (let i = 0; i < particleCount; i++) {
+    shapePoint(0, posArr, i * 3);
+    rndArr[i] = Math.random();
+  }
+  startArr.set(posArr);
+
+  const particleProg = makeProgram(PARTICLE_VS, PARTICLE_FS);
+  const blurProg = makeProgram(QUAD_VS, BLUR_FS);
+  const compProg = makeProgram(QUAD_VS, COMPOSITE_FS);
+
+  const posBuf = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+
+  const startBuf = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, startBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, startArr, gl.DYNAMIC_DRAW);
+
+  const rndBuf = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, rndBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, rndArr, gl.STATIC_DRAW);
+
+  const quadBuf = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+  const pLoc = {
+    aPos: gl.getAttribLocation(particleProg, "aPos"),
+    aStart: gl.getAttribLocation(particleProg, "aStart"),
+    aRnd: gl.getAttribLocation(particleProg, "aRnd"),
+    uProj: gl.getUniformLocation(particleProg, "uProj"),
+    uView: gl.getUniformLocation(particleProg, "uView"),
+    uTime: gl.getUniformLocation(particleProg, "uTime"),
+    uBass: gl.getUniformLocation(particleProg, "uBass"),
+    uMid: gl.getUniformLocation(particleProg, "uMid"),
+    uHigh: gl.getUniformLocation(particleProg, "uHigh"),
+    uSub: gl.getUniformLocation(particleProg, "uSub"),
+    uPulse: gl.getUniformLocation(particleProg, "uPulse"),
+    uMorph: gl.getUniformLocation(particleProg, "uMorph"),
+    uSize: gl.getUniformLocation(particleProg, "uSize"),
+    uPixel: gl.getUniformLocation(particleProg, "uPixel"),
+    uPresence: gl.getUniformLocation(particleProg, "uPresence"),
+    uCharge: gl.getUniformLocation(particleProg, "uCharge"),
+    uAspect: gl.getUniformLocation(particleProg, "uAspect"),
+    uMouse: gl.getUniformLocation(particleProg, "uMouse"),
+    uWaves: [0, 1, 2, 3].map((i) => gl.getUniformLocation(particleProg, `uWaves[${i}]`)),
+    uC1: gl.getUniformLocation(particleProg, "uC1"),
+    uC2: gl.getUniformLocation(particleProg, "uC2"),
+    uC3: gl.getUniformLocation(particleProg, "uC3"),
+    uIsLight: gl.getUniformLocation(particleProg, "uIsLight"),
+  };
+
+  const bLoc = {
+    aQuad: gl.getAttribLocation(blurProg, "aQuad"),
+    uTex: gl.getUniformLocation(blurProg, "uTex"),
+    uDir: gl.getUniformLocation(blurProg, "uDir"),
+  };
+
+  const cLoc = {
+    aQuad: gl.getAttribLocation(compProg, "aQuad"),
+    uScene: gl.getUniformLocation(compProg, "uScene"),
+    uBloom: gl.getUniformLocation(compProg, "uBloom"),
+    uBg: gl.getUniformLocation(compProg, "uBg"),
+    uBgAlt: gl.getUniformLocation(compProg, "uBgAlt"),
+    uPrimary: gl.getUniformLocation(compProg, "uPrimary"),
+    uBloomStrength: gl.getUniformLocation(compProg, "uBloomStrength"),
+    uIsLight: gl.getUniformLocation(compProg, "uIsLight"),
+    uPulse: gl.getUniformLocation(compProg, "uPulse"),
+  };
+
+  const createFbo = (w: number, h: number): FboTarget => {
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, tex, w, h };
+  };
+
+  const destroyFbo = (t: FboTarget | null) => {
+    if (!t) return;
+    gl.deleteFramebuffer(t.fbo);
+    gl.deleteTexture(t.tex);
+  };
+
+  let sceneFbo: FboTarget | null = null;
+  let bloomA: FboTarget | null = null;
+  let bloomB: FboTarget | null = null;
+
+  let curDpr = 1;
+  let drawCount = particleCount;
+  let mode = 0;
+  let morph = 1;
+  let autoMorphTimer = 0;
+  let lastShapePref: PulsarShapeMode = "auto";
+
+  // Сферическая камера с инерцией
+  let theta = 0.25;
+  let phi = 1.32;
+  let rollZ = 0;
+  let velTheta = 0;
+  let velPhi = 0;
+  const projMat = new Float32Array(16);
+  const viewMat = new Float32Array(16);
+
+  const morphToMode = (nextMode: number) => {
+    const target = ((nextMode % 3) + 3) % 3;
+    if (target === mode && morph >= 0.99) return mode;
+    for (let i = 0; i < particleCount; i++) {
+      const m = smooth(clamp(morph * 1.3 - rndArr[i] * 0.3, 0, 1));
+      const base = i * 3;
+      startArr[base] += (posArr[base] - startArr[base]) * m;
+      startArr[base + 1] += (posArr[base + 1] - startArr[base + 1]) * m;
+      startArr[base + 2] += (posArr[base + 2] - startArr[base + 2]) * m;
+    }
+    mode = target;
+    for (let i = 0; i < particleCount; i++) {
+      shapePoint(mode, posArr, i * 3);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posArr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, startBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, startArr);
+    morph = 0;
+    return mode;
+  };
+
+  const rebuildFbos = (cw: number, ch: number) => {
+    destroyFbo(sceneFbo);
+    destroyFbo(bloomA);
+    destroyFbo(bloomB);
+    const bw = Math.max(2, Math.floor(cw * 0.45));
+    const bh = Math.max(2, Math.floor(ch * 0.45));
+    sceneFbo = createFbo(cw, ch);
+    bloomA = createFbo(bw, bh);
+    bloomB = createFbo(bw, bh);
+  };
+
+  return {
+    resize(w, h, dpr) {
+      curDpr = dpr;
+      const cw = Math.max(2, Math.floor(w * dpr));
+      const ch = Math.max(2, Math.floor(h * dpr));
+      if (canvas.width !== cw || canvas.height !== ch || !sceneFbo) {
+        canvas.width = cw;
+        canvas.height = ch;
+        rebuildFbos(cw, ch);
+      }
+    },
+    setQuality(q) {
+      drawCount = Math.max(1500, Math.floor(particleCount * (0.35 + 0.65 * clamp(q, 0.3, 1))));
+    },
+    impulse(nx, ny, _u, _v, power) {
+      waves[waveIdx++ % 4] = [nx, ny, 0, Math.min(power, 2.8)];
+    },
+    nextMode(dir = 1) {
+      autoMorphTimer = 0;
+      return morphToMode(mode + dir);
+    },
+    setShapeMode(shape) {
+      if (shape !== "auto") {
+        const idx = SHAPE_TO_INDEX[shape];
+        if (idx !== mode) morphToMode(idx);
+      }
+      lastShapePref = shape;
+    },
+    render(dt, elapsed, audio, inp, pal, opts) {
+      if (!sceneFbo || !bloomA || !bloomB) {
+        rebuildFbos(Math.max(2, canvas.width), Math.max(2, canvas.height));
+      }
+
+      if (opts.pulsarShape !== lastShapePref) {
+        lastShapePref = opts.pulsarShape;
+        if (opts.pulsarShape !== "auto") {
+          morphToMode(SHAPE_TO_INDEX[opts.pulsarShape]);
+        }
+      } else if (opts.pulsarShape === "auto") {
+        autoMorphTimer += dt * (audio.playing ? 1 : 0.4);
+        if (autoMorphTimer > 18) {
+          autoMorphTimer = 0;
+          morphToMode(mode + 1);
+        }
+      }
+
+      if (morph < 1) {
+        morph = Math.min(1, morph + dt / 1.85);
+      }
+
+      for (let i = 0; i < 4; i++) waves[i][2] += dt;
+      if (audio.beat) {
+        waves[waveIdx++ % 4] = [0, 0, 0, 0.28 + audio.bass * 0.34];
+      }
+
+      // Камера: автовращение + пользовательская инерция перетаскивания
+      velTheta = velTheta * Math.exp(-dt * 4.5) + inp.orbitDeltaX * 3.2;
+      velPhi = velPhi * Math.exp(-dt * 4.5) + inp.orbitDeltaY * 2.6;
+      theta += dt * 0.16 * (1 + audio.mid * 2.4) + velTheta * dt + inp.tiltX * dt * 0.25;
+      phi = clamp(phi - velPhi * dt + inp.tiltY * dt * 0.16, 0.42, 2.65);
+      rollZ += dt * 0.03;
+
+      const baseDist = variant === "preview" ? 5.2 : 5.6;
+      const dist = clamp(baseDist / clamp(inp.zoom, 0.45, 2.4), 2.1, 12.5);
+      const sinPhi = Math.sin(phi);
+      const ex = dist * sinPhi * Math.sin(theta);
+      const ey = dist * Math.cos(phi);
+      const ez = dist * sinPhi * Math.cos(theta);
+
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      makePerspective(projMat, (60 * Math.PI) / 180, aspect, 0.08, 80);
+      makeLookAtWithRoll(viewMat, ex, ey, ez, rollZ);
+
+      // 1) Рендер частиц в прозрачный буфер сцены
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo!.fbo);
+      gl.viewport(0, 0, sceneFbo!.w, sceneFbo!.h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      gl.enable(gl.BLEND);
+      if (pal.isLightMix > 0.55) {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      } else {
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      }
+
+      gl.useProgram(particleProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.enableVertexAttribArray(pLoc.aPos);
+      gl.vertexAttribPointer(pLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, startBuf);
+      gl.enableVertexAttribArray(pLoc.aStart);
+      gl.vertexAttribPointer(pLoc.aStart, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, rndBuf);
+      gl.enableVertexAttribArray(pLoc.aRnd);
+      gl.vertexAttribPointer(pLoc.aRnd, 1, gl.FLOAT, false, 0, 0);
+
+      gl.uniformMatrix4fv(pLoc.uProj, false, projMat);
+      gl.uniformMatrix4fv(pLoc.uView, false, viewMat);
+      gl.uniform1f(pLoc.uTime, elapsed);
+      gl.uniform1f(pLoc.uBass, audio.bass);
+      gl.uniform1f(pLoc.uMid, audio.mid);
+      gl.uniform1f(pLoc.uHigh, audio.high);
+      gl.uniform1f(pLoc.uSub, audio.sub);
+      gl.uniform1f(pLoc.uPulse, audio.pulse);
+      gl.uniform1f(pLoc.uMorph, morph);
+      const logicalH = canvas.height / Math.max(0.5, curDpr);
+      const scaledSize =
+        variant === "preview"
+          ? clamp(logicalH / 115, 1.15, 1.65)
+          : clamp(logicalH / 420, 1.65, 2.35);
+      gl.uniform1f(pLoc.uSize, scaledSize);
+      gl.uniform1f(pLoc.uPixel, curDpr);
+      gl.uniform1f(pLoc.uPresence, inp.presence);
+      gl.uniform1f(pLoc.uCharge, inp.charge);
+      gl.uniform1f(pLoc.uAspect, aspect);
+      gl.uniform2f(pLoc.uMouse, inp.nx, inp.ny);
+      gl.uniform1f(pLoc.uIsLight, pal.isLightMix);
+
+      gl.uniform3f(pLoc.uC1, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
+      gl.uniform3f(pLoc.uC2, pal.secondary.r / 255, pal.secondary.g / 255, pal.secondary.b / 255);
+      gl.uniform3f(pLoc.uC3, pal.accent.r / 255, pal.accent.g / 255, pal.accent.b / 255);
+
+      for (let i = 0; i < 4; i++) {
+        const wv = waves[i];
+        gl.uniform4f(pLoc.uWaves[i], wv[0], wv[1], wv[2], wv[3]);
+      }
+
+      gl.drawArrays(gl.POINTS, 0, drawCount);
+      gl.disableVertexAttribArray(pLoc.aStart);
+      gl.disableVertexAttribArray(pLoc.aRnd);
+      gl.disable(gl.BLEND);
+
+      // 2) Двухпроходный Gaussian Bloom в половинном разрешении
+      gl.useProgram(blurProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(bLoc.aQuad);
+      gl.vertexAttribPointer(bLoc.aQuad, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform1i(bLoc.uTex, 0);
+
+      // Горизонтальный проход: sceneFbo -> bloomA
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA!.fbo);
+      gl.viewport(0, 0, bloomA!.w, bloomA!.h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sceneFbo!.tex);
+      gl.uniform2f(bLoc.uDir, 1.35 / bloomA!.w, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Вертикальный проход: bloomA -> bloomB
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB!.fbo);
+      gl.viewport(0, 0, bloomB!.w, bloomB!.h);
+      gl.bindTexture(gl.TEXTURE_2D, bloomA!.tex);
+      gl.uniform2f(bLoc.uDir, 0, 1.35 / bloomB!.h);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // 3) Финальная композиция фона + частиц + свечения Bloom на экран
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(compProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(cLoc.aQuad);
+      gl.vertexAttribPointer(cLoc.aQuad, 2, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sceneFbo!.tex);
+      gl.uniform1i(cLoc.uScene, 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, bloomB!.tex);
+      gl.uniform1i(cLoc.uBloom, 1);
+
+      const bloomStrength = 0.92 * (0.72 + audio.pulse * 0.85 + audio.high * 0.4 + inp.charge * 0.65);
+      gl.uniform3f(cLoc.uBg, pal.bg.r / 255, pal.bg.g / 255, pal.bg.b / 255);
+      gl.uniform3f(cLoc.uBgAlt, pal.bgAlt.r / 255, pal.bgAlt.g / 255, pal.bgAlt.b / 255);
+      gl.uniform3f(cLoc.uPrimary, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
+      gl.uniform1f(cLoc.uBloomStrength, bloomStrength);
+      gl.uniform1f(cLoc.uIsLight, pal.isLightMix);
+      gl.uniform1f(cLoc.uPulse, audio.pulse);
+
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    },
+    dispose() {
+      destroyFbo(sceneFbo);
+      destroyFbo(bloomA);
+      destroyFbo(bloomB);
+      gl.deleteBuffer(posBuf);
+      gl.deleteBuffer(startBuf);
+      gl.deleteBuffer(rndBuf);
+      gl.deleteBuffer(quadBuf);
+      gl.deleteProgram(particleProg);
+      gl.deleteProgram(blurProg);
+      gl.deleteProgram(compProg);
+    },
+  };
+}

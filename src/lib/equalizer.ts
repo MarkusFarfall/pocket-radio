@@ -231,6 +231,7 @@ export interface EqualizerGraph {
   wetMatchGain: GainNode;
   headroomGain: GainNode;
   outputGain: GainNode;
+  analyser: AnalyserNode | null;
   /** Nothing is sent to the destination until the safety processor is ready. */
   ready: Promise<void>;
   processor: AudioWorkletNode | null;
@@ -282,6 +283,14 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
   const wetMatchGain = context.createGain();
   const headroomGain = context.createGain();
   const outputGain = context.createGain();
+  const analyser = "createAnalyser" in context ? context.createAnalyser() : null;
+  if (analyser) {
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.58;
+    analyser.minDecibels = -90;
+    analyser.maxDecibels = -18;
+    outputGain.connect(analyser);
+  }
   const makeFilter = ({ hz }: (typeof EQUALIZER_BANDS)[number], index: number) => {
     const filter = context.createBiquadFilter();
     filter.type = index === 0 ? 'lowshelf' : index === EQUALIZER_BANDS.length - 1 ? 'highshelf' : 'peaking';
@@ -305,7 +314,7 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
   processedGain.gain.value = 0;
   let disposed = false;
   const graph: EqualizerGraph = {
-    filters, responseFilters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, outputGain,
+    filters, responseFilters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, outputGain, analyser,
     ready: Promise.resolve(), processor: null, failed: false, comparison: emptyEqualizerComparison(), powers: null, revision: 0, signature: '',
     dispose() {
       disposed = true;
@@ -313,6 +322,7 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
         if (node) { try { input.disconnect(node); } catch { /* already detached */ } }
       }
       [...filters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, outputGain].forEach((node) => node.disconnect());
+      analyser?.disconnect();
       graph.processor?.disconnect();
       graph.processor?.port.close();
     },

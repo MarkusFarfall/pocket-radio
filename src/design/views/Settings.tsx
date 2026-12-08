@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Copy, Database, Download, FileUp, HardDrive, Headphones, Keyboard, Link2, Loader2, Monitor, MonitorDown, Moon, Palette, Pause, Play, RefreshCw, RotateCcw, Search, ShieldCheck, Smartphone, Stethoscope, Sun, Trash2, UserRound, X, type LucideIcon,
+  Activity, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Copy, Database, Download, FileUp, HardDrive, Headphones, Keyboard, Link2, Loader2, Monitor, MonitorDown, Moon, Palette, Pause, Play, RefreshCw, RotateCcw, Search, ShieldCheck, Smartphone, Sparkles, Stethoscope, Sun, Trash2, UserRound, X, type LucideIcon,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { AuthUser, Playlist, Station } from "../types";
@@ -18,8 +18,19 @@ import { offlineLibrary } from "../../lib/offlineLibrary";
 import { player, usePlayer } from "../../lib/player";
 import { resilience, setResilience, useResilience, type RecoveryMode } from "../../lib/resilience";
 import { pullFromCloud, pushToCloud, setAutoSync, syncAvailable, syncNow, useSyncState } from "../../lib/sync";
-import { ACCENT_PRESETS, DEFAULT_APPEARANCE, setAppearance, useAppearance } from "../theme";
+import {
+  ACCENT_PRESETS,
+  DEFAULT_APPEARANCE,
+  DYNAMIC_BG_PALETTES,
+  DYNAMIC_BG_SCENES,
+  type DynamicBgScope,
+  type PulsarShapeMode,
+  setAppearance,
+  useAppearance,
+  useDynamicPalette,
+} from "../theme";
 import { Cover } from "../ui/Cover";
+import { DynamicBackground } from "../ui/DynamicBackground";
 import { ConfirmDialog, toast } from "../ui/Modal";
 import { Avatar, Chip, Eq, Field, Segmented, Select, SettingGroup, SettingRow, Slider, Toggle } from "../ui/primitives";
 import { fmtBytes } from "../util";
@@ -48,6 +59,8 @@ const INDEX: [Section, string, string][] = [
   ["profile", "Аккаунт", "профиль имя логин войти выйти гость аватар пароль"],
   ["profile", "Полная синхронизация", "облако устройства плейлисты история"],
   ["appearance", "Светлая или тёмная", "тема режим ночной тёмная светлая"],
+  ["appearance", "Динамический фон", "живой фон шейдер аврора пульсар частицы космос визуализация полный экран"],
+  ["appearance", "Палитра динамического фона", "переход цветов палитра киберпанк винил аврора стекло синхронизация темы"],
   ["appearance", "Цвет интерфейса", "палитра акцент оттенок цвет"],
   ["appearance", "Скругления", "форма углы радиус"],
   ["appearance", "Размер интерфейса", "масштаб крупный мелкий текст"],
@@ -372,8 +385,230 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
 /* ----------------------------- Оформление ----------------------------- */
 function Appearance() {
   const ap = useAppearance();
+  const activeDynPal = useDynamicPalette();
+
   return (
     <>
+      <SettingGroup title="Динамический фон">
+        <SettingRow
+          icon={Sparkles}
+          title="Динамический фон"
+          desc="Аудио-реактивный WebGL-холст с плавным перетеканием цветов под музыку, касания и тему интерфейса — на фоне приложения и в полноэкранном плеере."
+        >
+          <Toggle
+            checked={ap.dynamicBg}
+            onChange={(v) => setAppearance({ dynamicBg: v })}
+            label="Динамический фон"
+          />
+        </SettingRow>
+
+        <SettingRow
+          title="Сцена визуализации"
+          desc="Живые превью работают в реальном времени. Архитектура поддерживает расширение новыми сценами."
+          stack
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {DYNAMIC_BG_SCENES.map((sc, idx) => {
+              const selected = ap.dynamicBgScene === sc.id;
+              return (
+                <button
+                  type="button"
+                  key={sc.id}
+                  onClick={() => setAppearance({ dynamicBg: true, dynamicBgScene: sc.id })}
+                  aria-pressed={ap.dynamicBg && selected}
+                  className={cn(
+                    "group relative flex flex-col overflow-hidden rounded-2xl border p-2.5 text-left transition active:scale-[0.985]",
+                    ap.dynamicBg && selected
+                      ? "border-ink bg-tint-soft shadow-[0_12px_28px_-14px_rgb(0_0_0/0.28)]"
+                      : "border-line bg-surface/70 hover:border-ink/40 hover:bg-surface-2/70"
+                  )}
+                >
+                  <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-black/10 dark:border-white/10">
+                    <DynamicBackground
+                      variant="preview"
+                      scene={sc.id}
+                      palette={activeDynPal}
+                      pulsarShape={ap.dynamicBgPulsarShape}
+                      demoPulse
+                      className="absolute inset-0"
+                    />
+                    <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-black/55 px-2 py-0.5 text-[0.65rem] font-bold tracking-wide text-white backdrop-blur-md">
+                        0{idx + 1} · {sc.badge}
+                      </span>
+                      {ap.dynamicBg && selected && (
+                        <span className="grid h-6 w-6 place-items-center rounded-full bg-tint text-tint-ink shadow">
+                          <Check size={13} strokeWidth={3} />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+                    <span className="font-display text-sm font-bold tracking-tight">{sc.name}</span>
+                    {!ap.dynamicBg && selected && (
+                      <span className="text-[0.68rem] font-semibold text-muted">Нажмите, чтобы включить</span>
+                    )}
+                  </div>
+                  <p className="mt-1 px-0.5 text-xs leading-relaxed text-muted">{sc.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </SettingRow>
+
+        {ap.dynamicBgScene === "pulsar" && (
+          <SettingRow
+            title="Форма 3D-облака «Пульсар»"
+            desc="В режиме «Авто» частицы плавно перетекают между сферой, спиральной галактикой и торическим узлом (также работает двойной клик в полном плеере)"
+            stack
+          >
+            <Segmented
+              className="w-full sm:w-auto"
+              value={ap.dynamicBgPulsarShape}
+              onChange={(v) => setAppearance({ dynamicBgPulsarShape: v as PulsarShapeMode })}
+              options={[
+                { id: "auto", label: "Автоморфинг" },
+                { id: "sphere", label: "Сфера" },
+                { id: "galaxy", label: "Галактика" },
+                { id: "torus", label: "Тор-узел" },
+              ]}
+            />
+          </SettingRow>
+        )}
+
+        <SettingRow
+          title="Палитра динамического фона"
+          desc="Плавный кроссфейд оттенков шейдера и элементов интерфейса. «По станции» автоматически перекрашивает фон при переключении радиостанций и смене светлой/тёмной темы."
+          stack
+        >
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => setAppearance({ dynamicBgPalette: "station" })}
+              aria-pressed={ap.dynamicBgPalette === "station"}
+              className={cn(
+                "flex items-center gap-2.5 rounded-xl border p-2 text-left transition active:scale-95",
+                ap.dynamicBgPalette === "station" ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2"
+              )}
+            >
+              <span
+                className="h-7 w-7 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                style={{
+                  background:
+                    "conic-gradient(from 0deg, oklch(.78 .17 0), oklch(.78 .17 90), oklch(.78 .17 180), oklch(.78 .17 270), oklch(.78 .17 360))",
+                }}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-bold">По станции</span>
+                <span className="block truncate text-[0.65rem] text-muted">Авто · со сменой темы</span>
+              </span>
+            </button>
+
+            {DYNAMIC_BG_PALETTES.map((pal) => {
+              const active = ap.dynamicBgPalette === pal.id;
+              return (
+                <button
+                  type="button"
+                  key={pal.id}
+                  onClick={() => setAppearance({ dynamicBgPalette: pal.id })}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-xl border p-2 text-left transition active:scale-95",
+                    active ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2"
+                  )}
+                >
+                  <span
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                    style={{
+                      background: `linear-gradient(135deg, ${pal.bg} 22%, ${pal.primary} 60%, ${pal.secondary})`,
+                    }}
+                  >
+                    {active && <Check size={13} strokeWidth={3} className={pal.isLight ? "text-slate-900" : "text-white"} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold">{pal.name}</span>
+                    <span className="block truncate text-[0.65rem] text-muted">
+                      {pal.isLight ? "Светлая" : "Тёмная"} · {pal.hint}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          title="Синхронизация с темой интерфейса"
+          desc="При выборе палитры плавно переключать светлый/тёмный режим, стеклянные карточки и акцентный цвет кнопок"
+        >
+          <Toggle
+            checked={ap.dynamicBgSyncTheme}
+            onChange={(v) => setAppearance({ dynamicBgSyncTheme: v })}
+            label="Синхронизация с темой интерфейса"
+          />
+        </SettingRow>
+
+        {ap.dynamicBg && (
+          <>
+            <SettingRow
+              title="Где показывать"
+              desc="В полноэкранном плеере также доступны кнопки «Режим погружения» (H) и «Во весь экран» (F)"
+              stack
+            >
+              <Segmented
+                className="w-full sm:w-auto"
+                value={ap.dynamicBgScope}
+                onChange={(v) => setAppearance({ dynamicBgScope: v as DynamicBgScope })}
+                options={[
+                  { id: "everywhere", label: "Везде: фон и плеер" },
+                  { id: "stage", label: "Только в полном плеере" },
+                ]}
+              />
+            </SettingRow>
+
+            <SettingRow
+              title="Яркость на фоне интерфейса"
+              desc={`Баланс между насыщенностью шейдера и матовой вуалью карточек: ${Math.round(ap.dynamicBgIntensity * 100)}%`}
+              stack
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-muted">Мягко</span>
+                <Slider
+                  label="Яркость динамического фона"
+                  value={Math.round(ap.dynamicBgIntensity * 100)}
+                  min={25}
+                  max={100}
+                  onChange={(v) => setAppearance({ dynamicBgIntensity: v / 100 })}
+                />
+                <span className="w-10 shrink-0 text-right text-xs font-bold tnum">
+                  {Math.round(ap.dynamicBgIntensity * 100)}%
+                </span>
+              </div>
+            </SettingRow>
+
+            <SettingRow
+              title="Чувствительность к звуку"
+              desc={`Сила реакции волн, частиц и вспышек на бас и биты: ${ap.dynamicBgReactivity.toFixed(2)}×`}
+              stack
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-muted">Спокойно</span>
+                <Slider
+                  label="Чувствительность к звуку"
+                  value={Math.round(ap.dynamicBgReactivity * 100)}
+                  min={30}
+                  max={220}
+                  onChange={(v) => setAppearance({ dynamicBgReactivity: v / 100 })}
+                />
+                <span className="w-11 shrink-0 text-right text-xs font-bold tnum">
+                  {ap.dynamicBgReactivity.toFixed(2)}×
+                </span>
+              </div>
+            </SettingRow>
+          </>
+        )}
+      </SettingGroup>
+
       <SettingGroup title="Режим">
         <SettingRow title="Светлая или тёмная" desc="«Системная» следует настройкам устройства" stack>
           <Segmented

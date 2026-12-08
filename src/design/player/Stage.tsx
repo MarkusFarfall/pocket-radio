@@ -1,16 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, Heart, ListPlus, Moon, Pencil, QrCode, RotateCcw, RotateCw,
-  SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX, Plus, TriangleAlert,
+  BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, RotateCcw, RotateCw,
+  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { Station } from "../types";
 import type { PlayerActions, PlayerSnapshot } from "../contracts";
 import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
+import {
+  DYNAMIC_BG_PALETTES,
+  DYNAMIC_BG_SCENES,
+  type PulsarShapeMode,
+  setAppearance,
+  useAppearance,
+  useDynamicPalette,
+} from "../theme";
 import { Cover } from "../ui/Cover";
+import { DynamicBackground } from "../ui/DynamicBackground";
 import { toast } from "../ui/Modal";
-import { Eq, Segmented, Slider } from "../ui/primitives";
+import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { KIND_LABEL, fmtClock, plural } from "../util";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
@@ -52,10 +61,15 @@ const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'
  */
 export function Stage(props: StageProps) {
   const { open, origin, p, a, onClose } = props;
+  const ap = useAppearance();
+  const dynPalette = useDynamicPalette();
   const hardwareVolumeOnly = useHardwareVolumeOnly();
   const root = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [present, setPresent] = useState(open);
+  const [zen, setZen] = useState(false);
+  const [vizMenuOpen, setVizMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const ran = useRef(false);
   const [dy, setDy] = useState(0);
   const drag = useRef<{ startY: number; pointerId: number; captured: boolean } | null>(null);
@@ -119,19 +133,71 @@ export function Stage(props: StageProps) {
   }, [open, present]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setZen(false);
+      setVizMenuOpen(false);
+      if (document.fullscreenElement && document.fullscreenElement === root.current) {
+        void document.exitFullscreen?.().catch(() => undefined);
+      }
+      return;
+    }
     const stepId = pushStep(() => closeRef.current());
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
-      closeRef.current();
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "Escape") {
+        if (vizMenuOpen) {
+          setVizMenuOpen(false);
+          return;
+        }
+        if (zen) {
+          setZen(false);
+          return;
+        }
+        if (document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
+        closeRef.current();
+        return;
+      }
+      if (e.code === "KeyF" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.code === "KeyH" && !e.metaKey && !e.ctrlKey && !e.altKey && ap.dynamicBg) {
+        e.preventDefault();
+        setZen((z) => !z);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
     window.addEventListener("keydown", onKey);
     return () => {
       dropStep(stepId);
+      document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, vizMenuOpen, zen, ap.dynamicBg]);
+
+  const toggleFullscreen = () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const el = (root.current ?? document.documentElement) as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      const exit = doc.exitFullscreen?.bind(doc) ?? doc.webkitExitFullscreen?.bind(doc);
+      if (exit) void Promise.resolve(exit()).catch(() => undefined);
+    } else {
+      const req = el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el);
+      if (req) {
+        void Promise.resolve(req()).catch(() => toast("Полноэкранный режим недоступен в этом окне", "info"));
+      } else {
+        toast("Полноэкранный режим не поддерживается браузером", "info");
+      }
+    }
+  };
 
   const s = p.station ?? lastStation.current;
   if (!present || !s) return null;
@@ -184,28 +250,73 @@ export function Stage(props: StageProps) {
   const error = p.status === "error";
   const title = p.meta?.title || s.name;
   const artist = p.meta?.title ? p.meta.artist || s.name : p.isLive ? "Прямой эфир" : s.genre;
+  const stageDynActive = ap.dynamicBg;
+
+  const stageStyle: React.CSSProperties = {
+    ...(stageDynActive ? ({ ["--dyn-stage-bg" as string]: dynPalette.bg } as React.CSSProperties) : {}),
+    ...(dy
+      ? { transform: `translateY(${dy}px) scale(${1 - dy / 2400})`, borderRadius: 28, transition: "none" }
+      : { transition: "transform .4s var(--ease), background-color .55s ease, color .45s ease" }),
+  };
 
   return createPortal(
     <div
       ref={root}
       aria-hidden={!open}
+      data-dynbg={stageDynActive ? "on" : "off"}
+      data-dynbg-light={stageDynActive && dynPalette.isLight ? "true" : "false"}
       className={cn("stage fixed inset-0 z-[70] overflow-y-auto overflow-x-hidden", !open && "pointer-events-none")}
-      style={dy ? { transform: `translateY(${dy}px) scale(${1 - dy / 2400})`, borderRadius: 28, transition: "none" } : { transition: "transform .4s var(--ease)" }}
+      style={stageStyle}
     >
-      <div className="stage-glow pointer-events-none fixed inset-0" />
-      <div ref={inner} className="relative mx-auto flex min-h-full max-w-[1240px] flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] lg:px-10">
+      {stageDynActive ? (
+        <>
+          <DynamicBackground
+            variant="stage"
+            paused={!open}
+            interactiveContainerRef={root}
+            className="fixed inset-0 z-0"
+          />
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none fixed inset-0 z-[1] transition-opacity duration-500",
+              zen ? "opacity-5" : dynPalette.isLight ? "opacity-25" : "opacity-30"
+            )}
+            style={{
+              background: dynPalette.isLight
+                ? "radial-gradient(85vmax 70vmax at 50% 45%, rgba(255,255,255,0.45), rgba(240,244,252,0.72))"
+                : "radial-gradient(85vmax 70vmax at 50% 45%, rgba(6,8,16,0.22), rgba(4,5,12,0.68))",
+            }}
+          />
+        </>
+      ) : (
+        <div className="stage-glow pointer-events-none fixed inset-0" />
+      )}
+
+      <div ref={inner} className="relative z-10 mx-auto flex min-h-full max-w-[1240px] flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] lg:px-10">
         {/* верхняя панель (за свободное место тянем вниз, чтобы закрыть) */}
         <header
-          className="sticky top-0 z-10 -mx-5 flex select-none items-center gap-1 px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:-mx-10 lg:px-10 lg:pt-6"
+          className="sticky top-0 z-20 -mx-5 flex select-none items-center gap-1 px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:-mx-10 lg:px-10 lg:pt-6"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          <button type="button" className="stage-btn relative z-10" onClick={onClose} aria-label="Свернуть плеер" title="Свернуть плеер (Esc)">
+          <button
+            type="button"
+            className="stage-btn relative z-10"
+            onClick={() => {
+              if (isFullscreen) {
+                toggleFullscreen();
+              }
+              onClose();
+            }}
+            aria-label="Свернуть плеер"
+            title="Свернуть плеер (Esc)"
+          >
             <ChevronDown size={26} />
           </button>
-          <div className="min-w-0 flex-1 px-2 text-center">
+          <div className={cn("min-w-0 flex-1 px-2 text-center transition-opacity duration-300", zen && "opacity-0 pointer-events-none")}>
             {props.onGoSource ? (
               <button
                 type="button"
@@ -223,35 +334,225 @@ export function Stage(props: StageProps) {
               </>
             )}
           </div>
-          {canEdit && (
+
+          {/* Быстрое управление динамическим фоном прямо из полноэкранного плеера */}
+          <div className="relative z-20" data-dynbg-ui="true">
+            <button
+              type="button"
+              className={cn("stage-btn", stageDynActive && "is-on")}
+              onClick={() => setVizMenuOpen((v) => !v)}
+              aria-label="Динамический фон"
+              aria-expanded={vizMenuOpen}
+              title="Динамический фон и палитры"
+            >
+              <Sparkles size={19} />
+            </button>
+            {vizMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
+                <div
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl"
+                  style={{ animation: "pop-in .35s var(--spring) both", transformOrigin: "top right" }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-bold">Динамический фон</div>
+                      <div className="text-[0.7rem] text-muted">Реагирует на звук, касания и тему</div>
+                    </div>
+                    <Toggle
+                      checked={ap.dynamicBg}
+                      onChange={(v) => setAppearance({ dynamicBg: v })}
+                      label="Динамический фон"
+                    />
+                  </div>
+
+                  {ap.dynamicBg && (
+                    <div className="mt-3.5 space-y-3 border-t border-line pt-3">
+                      <div>
+                        <div className="eyebrow mb-1.5">Сцена</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {DYNAMIC_BG_SCENES.map((sc) => (
+                            <button
+                              type="button"
+                              key={sc.id}
+                              onClick={() => setAppearance({ dynamicBgScene: sc.id })}
+                              className={cn(
+                                "rounded-xl border px-2.5 py-2 text-left transition active:scale-95",
+                                ap.dynamicBgScene === sc.id
+                                  ? "border-ink bg-tint-soft font-bold"
+                                  : "border-line hover:bg-surface-2"
+                              )}
+                            >
+                              <div className="truncate text-xs font-bold">{sc.name}</div>
+                              <div className="truncate text-[0.65rem] text-muted">{sc.badge}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {ap.dynamicBgScene === "pulsar" && (
+                        <div>
+                          <div className="eyebrow mb-1.5">Форма облака</div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                ["auto", "Авто"],
+                                ["sphere", "Сфера"],
+                                ["galaxy", "Галактика"],
+                                ["torus", "Тор-узел"],
+                              ] as [PulsarShapeMode, string][]
+                            ).map(([id, label]) => (
+                              <button
+                                type="button"
+                                key={id}
+                                onClick={() => setAppearance({ dynamicBgPulsarShape: id })}
+                                className={cn("chip justify-center !h-7 !px-1.5 !text-[0.7rem]", ap.dynamicBgPulsarShape === id && "is-on")}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="eyebrow mb-1.5">Палитра и тема</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setAppearance({ dynamicBgPalette: "station" })}
+                            className={cn("chip !h-7 !px-2.5 !text-xs", ap.dynamicBgPalette === "station" && "is-on")}
+                          >
+                            По станции
+                          </button>
+                          {DYNAMIC_BG_PALETTES.map((pal) => (
+                            <button
+                              type="button"
+                              key={pal.id}
+                              onClick={() => setAppearance({ dynamicBgPalette: pal.id })}
+                              title={`${pal.name} (${pal.hint})`}
+                              aria-label={pal.name}
+                              aria-pressed={ap.dynamicBgPalette === pal.id}
+                              className={cn(
+                                "grid h-7 w-7 place-items-center rounded-full ring-2 ring-offset-2 ring-offset-surface transition hover:scale-110 active:scale-95",
+                                ap.dynamicBgPalette === pal.id ? "ring-ink" : "ring-transparent"
+                              )}
+                              style={{
+                                background: `linear-gradient(135deg, ${pal.bg} 25%, ${pal.primary} 62%, ${pal.secondary})`,
+                              }}
+                            >
+                              {ap.dynamicBgPalette === pal.id && (
+                                <Check size={13} strokeWidth={3} className={pal.isLight ? "text-slate-900" : "text-white"} />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {stageDynActive && (
+            <button
+              type="button"
+              className={cn("stage-btn relative z-10", zen && "is-on")}
+              onClick={() => setZen((z) => !z)}
+              aria-label={zen ? "Вернуть интерфейс плеера" : "Режим погружения"}
+              title={zen ? "Показать элементы плеера (H)" : "Режим погружения — только живой фон и музыка (H)"}
+            >
+              {zen ? <EyeOff size={19} /> : <Eye size={19} />}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={cn("stage-btn relative z-10 hidden sm:grid", isFullscreen && "is-on")}
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Выйти из полного экрана" : "Во весь экран"}
+            title={isFullscreen ? "Выйти из полного экрана (F)" : "Развернуть на весь экран (F)"}
+          >
+            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
+
+          {canEdit && !zen && (
             <button type="button" className="stage-btn relative z-10" onClick={() => props.onEdit(s)} aria-label="Редактировать" title="Редактировать">
               <Pencil size={19} />
             </button>
           )}
-          <button type="button" className="stage-btn relative z-10" onClick={() => props.onMenu(s)} aria-label="Действия" title="Действия">
-            <Ellipsis size={22} />
-          </button>
+          {!zen && (
+            <button type="button" className="stage-btn relative z-10" onClick={() => props.onMenu(s)} aria-label="Действия" title="Действия">
+              <Ellipsis size={22} />
+            </button>
+          )}
         </header>
 
-        <div className="grid flex-1 gap-4 pb-4 pt-1 sm:gap-5 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pt-0">
-          {/* обложка */}
-          <div className="stage-in flex justify-center lg:justify-end">
-            <div className="w-[min(68vw,30dvh)] sm:w-[min(64vw,32dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
-              <div className="relative">
-                <Cover s={s} size="fill" radius={12} motion playing={playing} className="shadow-[0_40px_80px_-30px_color-mix(in_oklab,var(--st-fg)_55%,transparent)] transition-transform duration-700" />
-                {p.fromCache && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
+        {zen && stageDynActive ? (
+          <div className="flex flex-1 flex-col justify-end pb-2 pt-6" data-dynbg-ui="false">
+            <div className="pointer-events-none mb-auto text-center text-xs font-semibold opacity-55">
+              {ap.dynamicBgScene === "pulsar"
+                ? "Касание — ударная волна · Удержание — притяжение · Двойной клик — смена формы"
+                : "Движение курсора и касания преломляют потоки авроры"}
+            </div>
+            <div
+              data-dynbg-ui="true"
+              className="mx-auto flex w-full max-w-xl items-center gap-3 rounded-[26px] border border-current/15 bg-current/[0.08] p-3 pl-3.5 backdrop-blur-2xl"
+              style={{ animation: "rise .45s var(--ease) both" }}
+            >
+              <Cover s={s} size={48} radius={24} playing={playing} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-display text-sm font-bold">{title}</div>
+                <div className="truncate text-xs opacity-70">{artist}</div>
               </div>
+              <button type="button" className="stage-btn !h-10 !w-10 shrink-0" onClick={a.prev} aria-label="Предыдущая">
+                <SkipBack size={19} fill="currentColor" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                className="stage-play relative h-12 w-12 shrink-0"
+                onClick={error ? a.retry : a.toggle}
+                aria-label={playing ? "Пауза" : "Играть"}
+              >
+                <PlayPause playing={playing || loading} size={22} />
+              </button>
+              <button type="button" className="stage-btn !h-10 !w-10 shrink-0" onClick={a.next} aria-label="Следующая">
+                <SkipForward size={19} fill="currentColor" strokeWidth={2} />
+              </button>
             </div>
           </div>
-
-          {/* информация и управление */}
-          <div className="stage-in flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:gap-6">
-            {p.preview && (
-              <div className="flex items-center gap-3 rounded-2xl bg-current/[0.08] p-3 pl-4" style={{ ["--i" as string]: 1 }}>
-                <div className="min-w-0 flex-1 text-sm"><b className="font-bold">Предпросмотр.</b> <span className="opacity-70">Станции нет в вашем каталоге.</span></div>
-                <button type="button" className="btn btn-sm shrink-0 bg-[var(--st-fg)] text-[var(--st-bg)]" onClick={() => props.onAddToCatalog(s)}><Plus size={15} /> В каталог</button>
+        ) : (
+          <>
+            <div className="grid flex-1 gap-4 pb-4 pt-1 sm:gap-5 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pt-0">
+              {/* обложка */}
+              <div className="stage-in flex justify-center lg:justify-end">
+                <div className="w-[min(68vw,30dvh)] sm:w-[min(64vw,32dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
+                  <div className="relative">
+                    <Cover s={s} size="fill" radius={12} motion playing={playing} className="shadow-[0_40px_80px_-30px_color-mix(in_oklab,var(--st-fg)_55%,transparent)] transition-transform duration-700" />
+                    {p.fromCache && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
+                  </div>
+                </div>
               </div>
-            )}
+
+              {/* информация и управление */}
+              <div
+                className={cn(
+                  "stage-in flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:gap-6",
+                  stageDynActive && "rounded-[28px] p-3.5 sm:p-5 lg:bg-current/[0.045] lg:backdrop-blur-md"
+                )}
+                style={
+                  stageDynActive && !dynPalette.isLight
+                    ? { textShadow: "0 2px 16px rgba(0, 0, 0, 0.65)" }
+                    : undefined
+                }
+              >
+                {p.preview && (
+                  <div className="flex items-center gap-3 rounded-2xl bg-current/[0.08] p-3 pl-4 backdrop-blur-md" style={{ ["--i" as string]: 1 }}>
+                    <div className="min-w-0 flex-1 text-sm"><b className="font-bold">Предпросмотр.</b> <span className="opacity-70">Станции нет в вашем каталоге.</span></div>
+                    <button type="button" className="btn btn-sm shrink-0 bg-[var(--st-fg)] text-[var(--st-bg)]" onClick={() => props.onAddToCatalog(s)}><Plus size={15} /> В каталог</button>
+                  </div>
+                )}
 
             <div style={{ ["--i" as string]: 1 }}>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[0.72rem] font-semibold opacity-80">
@@ -334,7 +635,9 @@ export function Stage(props: StageProps) {
           </div>
         </div>
 
-        <StagePanel {...props} s={s} playing={playing} canEdit={canEdit} isAmbient={isAmbient} />
+        <StagePanel {...props} s={s} playing={playing} canEdit={canEdit} isAmbient={isAmbient} dynBg={stageDynActive} />
+        </>
+        )}
       </div>
     </div>,
     document.body
@@ -379,10 +682,17 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
   );
 }
 
-function StagePanel({ s, p, playing, canEdit, isAmbient, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean }) {
+function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
   const [tab, setTab] = useState<"queue" | "about" | "history">("queue");
   return (
-    <section className="rise mb-2 rounded-[28px] bg-current/[0.065] p-4 lg:p-5" style={{ ["--i" as string]: 6, animationDelay: ".45s" }}>
+    <section
+      data-dynbg-ui="true"
+      className={cn(
+        "rise mb-2 rounded-[28px] p-4 lg:p-5",
+        dynBg ? "border border-current/12 bg-current/[0.08] backdrop-blur-xl" : "bg-current/[0.065]"
+      )}
+      style={{ ["--i" as string]: 6, animationDelay: ".45s" }}
+    >
       <Segmented ariaLabel="Панель плеера" className="mb-3 w-full" value={tab} onChange={setTab} options={[{ id: "queue", label: "Далее" }, { id: "about", label: "Об источнике" }, { id: "history", label: "История" }]} />
       {tab === "queue" && (
         <ul className="space-y-1" key="q">
