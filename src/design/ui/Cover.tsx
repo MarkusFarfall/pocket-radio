@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
 import { cn } from "../../utils/cn";
 import { hueOf, initials } from "../util";
@@ -17,14 +17,31 @@ export interface CoverSource {
 const HI_RES = 220;
 const ARTWORK_META_LIMIT = 600;
 const artworkMetaCache = new Map<string, { w: number; rejected: boolean }>();
+const artworkMetaListeners = new Set<() => void>();
+let artworkMetaVersion = 0;
+
+function subscribeArtworkMeta(cb: () => void) {
+  artworkMetaListeners.add(cb);
+  return () => {
+    artworkMetaListeners.delete(cb);
+  };
+}
+
+function getArtworkMetaVersion() {
+  return artworkMetaVersion;
+}
 
 function rememberArtworkMeta(url: string, entry: { w: number; rejected: boolean }) {
+  const prev = artworkMetaCache.get(url);
+  if (prev && prev.w === entry.w && prev.rejected === entry.rejected) return;
   if (artworkMetaCache.has(url)) artworkMetaCache.delete(url);
   else if (artworkMetaCache.size >= ARTWORK_META_LIMIT) {
     const oldest = artworkMetaCache.keys().next().value;
     if (oldest !== undefined) artworkMetaCache.delete(oldest);
   }
   artworkMetaCache.set(url, entry);
+  artworkMetaVersion++;
+  artworkMetaListeners.forEach((fn) => fn());
 }
 
 function corsAttr(url?: string): "anonymous" | undefined {
@@ -60,21 +77,33 @@ export const Cover = memo(function Cover({
   /** полупрозрачное матовое стекло для полноэкранной сцены */
   glass?: boolean;
 }) {
+  useSyncExternalStore(subscribeArtworkMeta, getArtworkMetaVersion, getArtworkMetaVersion);
+
   const cleanLogo = artworkUrl(s.logo);
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
   const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
     cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null
   );
+  const [corsFallbackUrl, setCorsFallbackUrl] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string | null>(() =>
     cleanLogo && cachedMeta?.rejected ? cleanLogo : null
   );
-  const isRejected = !!(cleanLogo && (rejected === cleanLogo || cachedMeta?.rejected));
+
+  // Если любой экземпляр Cover (например, в полном плеере) успешно загрузил обложку,
+  // временная сетевая/CORS-ошибка на других плитках (Главная / Мини-плеер) автоматически снимается.
+  const isRejected = !!(
+    cleanLogo &&
+    (cachedMeta ? cachedMeta.rejected : rejected === cleanLogo)
+  );
   const logo = cleanLogo && !isRejected ? cleanLogo : undefined;
+  const effectiveCors = logo && corsFallbackUrl !== logo ? corsAttr(logo) : undefined;
+  const imgLoading = playing || motion ? "eager" : "lazy";
+
   const fallbackGlyph =
     s.icon ||
     (s.kind === "vod" || /подкаст|podcast|музык|music|альбом|album/i.test(`${s.genre ?? ""}`) ? "g:music2" : undefined);
   const Icon = glyphIcon(fallbackGlyph);
-  const natW = logo ? (nat && nat.url === logo ? nat.w : cachedMeta && !cachedMeta.rejected ? cachedMeta.w : null) : null;
+  const natW = logo ? (cachedMeta && !cachedMeta.rejected ? cachedMeta.w : nat && nat.url === logo ? nat.w : null) : null;
   const big = natW !== null && natW >= HI_RES;
 
   const handleImgLoad = (el: HTMLImageElement, url: string) => {
@@ -99,6 +128,12 @@ export const Cover = memo(function Cover({
   };
 
   const handleImgError = (url: string) => {
+    // Если запрос с crossOrigin="anonymous" упал из-за кэша браузера/SW или редиректа без ACAO,
+    // прозрачно повторяем загрузку в обычном режиме <img> без CORS перед отказом от обложки.
+    if (corsAttr(url) && corsFallbackUrl !== url) {
+      setCorsFallbackUrl(url);
+      return;
+    }
     setRejected(url);
   };
 
@@ -123,12 +158,13 @@ export const Cover = memo(function Cover({
       {motion && <Motion />}
       {logo && big && (
         <img
+          key={effectiveCors ? "full-cors" : "full-plain"}
           className="art-full"
           src={logo}
           alt=""
-          loading="lazy"
+          loading={imgLoading}
           decoding="async"
-          crossOrigin={corsAttr(logo)}
+          crossOrigin={effectiveCors}
           referrerPolicy="no-referrer"
           onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
           onError={() => handleImgError(logo)}
@@ -136,14 +172,25 @@ export const Cover = memo(function Cover({
       )}
       {logo && !big && (
         <>
-          <img className="art-bg" src={logo} alt="" aria-hidden loading="lazy" decoding="async" crossOrigin={corsAttr(logo)} referrerPolicy="no-referrer" />
+          <img
+            key={effectiveCors ? "bg-cors" : "bg-plain"}
+            className="art-bg"
+            src={logo}
+            alt=""
+            aria-hidden
+            loading={imgLoading}
+            decoding="async"
+            crossOrigin={effectiveCors}
+            referrerPolicy="no-referrer"
+          />
           <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)` }}>
             <img
+              key={effectiveCors ? "plate-cors" : "plate-plain"}
               src={logo}
               alt=""
-              loading="lazy"
+              loading={imgLoading}
               decoding="async"
-              crossOrigin={corsAttr(logo)}
+              crossOrigin={effectiveCors}
               referrerPolicy="no-referrer"
               onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
               onError={() => handleImgError(logo)}

@@ -534,7 +534,11 @@ export function Stage(props: StageProps) {
             <div className="pointer-events-none mb-auto text-center text-xs font-semibold opacity-55">
               {ap.dynamicBgScene === "pulsar"
                 ? "Касание — ударная волна · Удержание — притяжение · Двойной клик — смена формы"
-                : "Движение курсора и касания преломляют потоки авроры"}
+                : ap.dynamicBgScene === "terrain"
+                  ? "Курсор — вираж камеры · Касание — волна по рельефу · Удержание — гиперскорость · Двойной клик — ракурс"
+                  : ap.dynamicBgScene === "vinyl"
+                    ? "Курсор — смещение резонанса · Касание — акустическая волна · Колесо / двойной клик — симметрия"
+                    : "Движение курсора и касания преломляют потоки авроры"}
             </div>
             <div
               data-dynbg-ui="true"

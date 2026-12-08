@@ -4,29 +4,34 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v6";
+const VERSION = "v7";
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
-const IMG_CACHE = "radio-img-v1";
+const IMG_CACHE = "radio-img-v2";
 const IMG_LIMIT = 220;
 
 // Картинки с других доменов (фото паков, логотипы станций, обложки подкастов):
 // отдаём из кэша сразу и обновляем в фоне, чтобы без сети интерфейс не «пустел».
+// Важно: opaque-ответ (от <img без crossorigin> или MediaSession) нельзя отдавать на CORS-запрос
+// (<img crossorigin="anonymous">), иначе браузер отклонит картинку с сетевой ошибкой.
 async function imageStrategy(req) {
   const cache = await caches.open(IMG_CACHE);
   const hit = await cache.match(req);
+  const usableHit = hit && !(req.mode === "cors" && hit.type === "opaque") ? hit : null;
   const net = fetch(req)
     .then(async (res) => {
-      if (res && (res.ok || res.type === "opaque")) {
-        await cache.put(req, res.clone());
-        const keys = await cache.keys();
-        if (keys.length > IMG_LIMIT) await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
+      if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) {
+        if (res.type !== "opaque" || !hit || hit.type === "opaque") {
+          await cache.put(req, res.clone());
+          const keys = await cache.keys();
+          if (keys.length > IMG_LIMIT) await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
+        }
       }
       return res;
     })
-    .catch(() => hit || Response.error());
-  return hit || net;
+    .catch(() => usableHit || Response.error());
+  return usableHit || net;
 }
 const PRECACHE = ["./", "manifest.webmanifest", "icon-512.jpg", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
@@ -54,7 +59,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("radio-shell-") && k !== SHELL).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => (k.startsWith("radio-shell-") && k !== SHELL) || k === "radio-img-v1")
+            .map((k) => caches.delete(k))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });

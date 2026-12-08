@@ -16,7 +16,7 @@ import { prefDocKey } from "../lib/syncKeys";
  */
 export type ThemeMode = "light" | "dark" | "system";
 export type ArtMotion = "rings" | "drift" | "still";
-export type DynamicBgSceneId = "aurora" | "pulsar";
+export type DynamicBgSceneId = "aurora" | "pulsar" | "terrain" | "vinyl";
 export type DynamicBgScope = "everywhere" | "stage";
 export type DynamicBgQuality = "auto" | "high" | "medium" | "low";
 export type PulsarShapeMode = "auto" | "sphere" | "galaxy" | "torus";
@@ -86,6 +86,18 @@ export const DYNAMIC_BG_SCENES: {
     name: "Пульсар",
     badge: "3D-частицы · Bloom",
     desc: "Облако из десятков тысяч светящихся частиц: сфера, галактика и тор-узел, ударные волны в бит и живое свечение.",
+  },
+  {
+    id: "terrain",
+    name: "Неоновый ландшафт",
+    badge: "3D-сетка · Синтвейв",
+    desc: "Полёт над 3D-долиной к полосатому солнцу: хребты растут в такт реальному спектру частот, а касания пускают волну по рельефу.",
+  },
+  {
+    id: "vinyl",
+    name: "Виниловый резонанс",
+    badge: "Киматика · GLSL",
+    desc: "Узоры стоячих волн Хладни на вращающихся дорожках винила: бас раскачивает ядро, а средние и высокие сплетают фигуры.",
   },
 ];
 
@@ -276,7 +288,12 @@ export function normalizeAppearance(raw: unknown): Appearance {
 
   const dynamicBg = typeof v.dynamicBg === "boolean" ? v.dynamicBg : DEFAULT_APPEARANCE.dynamicBg;
   const dynamicBgScene: DynamicBgSceneId =
-    v.dynamicBgScene === "aurora" || v.dynamicBgScene === "pulsar" ? v.dynamicBgScene : DEFAULT_APPEARANCE.dynamicBgScene;
+    v.dynamicBgScene === "aurora" ||
+    v.dynamicBgScene === "pulsar" ||
+    v.dynamicBgScene === "terrain" ||
+    v.dynamicBgScene === "vinyl"
+      ? v.dynamicBgScene
+      : DEFAULT_APPEARANCE.dynamicBgScene;
   const dynamicBgPalette =
     typeof v.dynamicBgPalette === "string" && VALID_PALETTE_IDS.has(v.dynamicBgPalette)
       ? v.dynamicBgPalette

@@ -13,6 +13,7 @@ import {
   AudioReactiveSampler,
   PULSAR_SHAPE_NAMES,
   SmoothPalette,
+  TERRAIN_CAMERA_NAMES,
   createSceneEngine,
   lerpNum,
   type InputFrame,
@@ -512,7 +513,13 @@ export function DynamicBackground({
           if (isUiEl(e.target)) return;
           if (engine.nextMode) {
             const nextIdx = engine.nextMode(1);
-            toast(`Форма «Пульсара»: ${PULSAR_SHAPE_NAMES[nextIdx]}`, "info");
+            if (scene === "pulsar") {
+              toast(`Форма «Пульсара»: ${PULSAR_SHAPE_NAMES[nextIdx]}`, "info");
+            } else if (scene === "terrain") {
+              toast(`Ракурс: ${TERRAIN_CAMERA_NAMES[nextIdx] ?? "Классический полёт"}`, "info");
+            } else if (scene === "vinyl") {
+              toast(`Симметрия резонанса: ${nextIdx}-лучевая`, "info");
+            }
           }
         },
         { passive: true, signal: ctrl.signal }

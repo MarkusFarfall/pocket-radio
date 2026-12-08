@@ -84,10 +84,18 @@ export function Home(props: HomeProps) {
     const catTop = recent[0];
     if (lp && (!catTop || lp.ts >= (catTop.lastPlayedAt ?? 0))) {
       const matched = findCatalogMatch(lp.station);
-      return matched ? { ...lp.station, ...matched } : lp.station;
+      let plLogo: string | undefined;
+      if (lp.station.id.startsWith("pli:")) {
+        const itemId = lp.station.id.slice(4);
+        const pl = playlists.find((p) => p.items.some((it) => it.id === itemId));
+        plLogo = pl?.items.find((it) => it.id === itemId)?.logo || pl?.cover || pl?.follow?.art;
+      }
+      const logo = matched?.logo || lp.station.logo || plLogo;
+      if (matched) return { ...lp.station, ...matched, logo };
+      return logo && logo !== lp.station.logo ? { ...lp.station, logo } : lp.station;
     }
     return catTop ?? null;
-  }, [lastPlayed, recent, stations]);
+  }, [lastPlayed, recent, stations, playlists]);
 
   const hero = liveCandidate ?? lastCandidate ?? favs[0] ?? stations[0];
   if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onSurprise={props.onSurprise} />;

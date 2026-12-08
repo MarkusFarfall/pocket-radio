@@ -393,19 +393,37 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     }
   }, [inst]);
 
+  const matchedPlaylist = useMemo(() => {
+    if (p.sourcePlaylistId) return playlists.find((x) => x.id === p.sourcePlaylistId) ?? null;
+    if (p.station?.id.startsWith("pli:")) {
+      const itemId = p.station.id.slice(4);
+      return playlists.find((pl) => pl.items.some((it) => it.id === itemId)) ?? null;
+    }
+    return null;
+  }, [p.sourcePlaylistId, p.station?.id, playlists]);
+
   const activeStation = useMemo<Station | null>(() => {
     if (!p.station) return null;
+    const itemLogo =
+      p.station.id.startsWith("pli:") && matchedPlaylist
+        ? matchedPlaylist.items.find((it) => it.id === p.station!.id.slice(4))?.logo
+        : undefined;
+    const playlistLogo = matchedPlaylist?.cover || matchedPlaylist?.follow?.art;
+    const resolvedLogo = savedStation?.logo || p.station.logo || itemLogo || playlistLogo;
     if (savedStation) {
       return {
         ...p.station,
         favorite: savedStation.favorite,
         name: savedStation.name,
-        logo: savedStation.logo || p.station.logo,
+        logo: resolvedLogo,
         tags: savedStation.tags,
       };
     }
+    if (resolvedLogo && resolvedLogo !== p.station.logo) {
+      return { ...p.station, logo: resolvedLogo };
+    }
     return p.station;
-  }, [p.station, savedStation]);
+  }, [p.station, savedStation, matchedPlaylist]);
 
   const isPreview = useMemo(() => {
     if (!p.station) return false;
@@ -418,19 +436,13 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (!p.station) return [];
     const all = player.queueItems();
     if (all.length <= 1) return [];
+    const playlistLogo = matchedPlaylist?.cover || matchedPlaylist?.follow?.art;
+    const enrich = (st: Station) =>
+      !st.logo && st.id.startsWith("pli:") && playlistLogo ? { ...st, logo: playlistLogo } : st;
     const idx = all.findIndex((x) => x.id === p.station?.id);
-    if (idx < 0) return all;
-    return [...all.slice(idx + 1), ...all.slice(0, idx)];
-  }, [p.station, p.queue, stations]);
-
-  const matchedPlaylist = useMemo(() => {
-    if (p.sourcePlaylistId) return playlists.find((x) => x.id === p.sourcePlaylistId) ?? null;
-    if (p.station?.id.startsWith("pli:")) {
-      const itemId = p.station.id.slice(4);
-      return playlists.find((pl) => pl.items.some((it) => it.id === itemId)) ?? null;
-    }
-    return null;
-  }, [p.sourcePlaylistId, p.station?.id, playlists]);
+    const ordered = idx < 0 ? all : [...all.slice(idx + 1), ...all.slice(0, idx)];
+    return playlistLogo ? ordered.map(enrich) : ordered;
+  }, [p.station, p.queue, stations, matchedPlaylist]);
 
   const sourceLabel = useMemo(() => {
     if (p.fallback) return p.fallback.kind === "ambient" ? p.fallback.title : `Офлайн · ${p.fallback.title}`;
