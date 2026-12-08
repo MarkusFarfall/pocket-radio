@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Draft, PlayStatus, Playlist, PlaylistItem, Station } from "./design/types";
 import { toPlayStatus } from "./design/types";
 import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contracts";
@@ -6,15 +6,8 @@ import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
 import { MiniPlayer } from "./design/player/MiniPlayer";
 import { Stage } from "./design/player/Stage";
-import { EqualizerModal } from "./design/player/EqualizerModal";
 import { Home, HomeEmpty } from "./design/views/Home";
-import { Catalog } from "./design/views/Catalog";
-import { Playlists } from "./design/views/Playlists";
-import { Discover } from "./design/views/Discover";
-import { Stats } from "./design/views/Stats";
-import { Settings } from "./design/views/Settings";
 import { StationForm, StationMenu } from "./design/modals/Station";
-import { QrScanModal, QrShowModal, ShortcutsModal } from "./design/modals/Share";
 import { AccountModal, AuthModal } from "./design/modals/Account";
 import { OfflineOfferModal, PlaylistPicker, RecoveryOfferModal } from "./design/modals/Misc";
 import { Toasts, toast } from "./design/ui/Modal";
@@ -26,11 +19,11 @@ import {
   addMany, db, deleteStation, deleteStations, draftToStation, removeTrack, restoreStation, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
-  copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedStation, useSavedTracks, useSessions, useStations,
+  copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedTracks, useSessions, useStations,
 } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
-import { player, usePlayer, usePlayerTime, type PlayerSourceContext } from "./lib/player";
+import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
 import {
   addItems, createPlaylist, deletePlaylist, downloadItems, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
 } from "./lib/playlists";
@@ -41,6 +34,37 @@ import { startSync, syncAvailable } from "./lib/sync";
 import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
+
+const loadCatalog = () => import("./design/views/Catalog").then((m) => ({ default: m.Catalog }));
+const loadPlaylists = () => import("./design/views/Playlists").then((m) => ({ default: m.Playlists }));
+const loadDiscover = () => import("./design/views/Discover").then((m) => ({ default: m.Discover }));
+const loadStats = () => import("./design/views/Stats").then((m) => ({ default: m.Stats }));
+const loadSettings = () => import("./design/views/Settings").then((m) => ({ default: m.Settings }));
+const loadEqualizerModal = () => import("./design/player/EqualizerModal").then((m) => ({ default: m.EqualizerModal }));
+const loadShareModals = () => import("./design/modals/Share");
+
+const Catalog = lazy(loadCatalog);
+const Playlists = lazy(loadPlaylists);
+const Discover = lazy(loadDiscover);
+const Stats = lazy(loadStats);
+const Settings = lazy(loadSettings);
+const EqualizerModal = lazy(loadEqualizerModal);
+const QrShowModal = lazy(() => loadShareModals().then((m) => ({ default: m.QrShowModal })));
+const QrScanModal = lazy(() => loadShareModals().then((m) => ({ default: m.QrScanModal })));
+const ShortcutsModal = lazy(() => loadShareModals().then((m) => ({ default: m.ShortcutsModal })));
+
+const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
+const noopSubscribe = () => () => {};
+
+function usePlayerTimeActive(active: boolean) {
+  return useSyncExternalStore(active ? player.subscribeTime : noopSubscribe, player.getTime);
+}
+
+function useLatchedOpen(open: boolean): boolean {
+  const [latched, setLatched] = useState(open);
+  if (open && !latched) setLatched(true);
+  return latched;
+}
 
 export default function App() {
   const auth = useAuth();
@@ -84,14 +108,21 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     [playlistsRaw, cachedIds]
   );
 
-  const sessions = useSessions() ?? [];
-  const events = useEvents() ?? [];
-  const savedTracks = useSavedTracks() ?? [];
-  const lastPlayed = useLastPlayedStation();
+  const sessions = useSessions(tab === "home" || tab === "stats");
+  const events = useEvents(tab === "stats");
+  const savedTracks = useSavedTracks(tab === "home");
+  const lastPlayed = useLastPlayedStation(tab === "home");
 
   const p = usePlayer();
   const ap = useAppearance();
-  const savedStation = useSavedStation(p.station);
+  const savedStation = useMemo<Station | null | undefined>(() => {
+    const st = p.station;
+    if (!st) return null;
+    if (st.id.startsWith("ambient:") || st.id.startsWith("pli:")) return undefined;
+    if (!loaded) return undefined;
+    const targetUrl = st.url ? cleanUrl(st.url) : "";
+    return stations.find((x) => x.id === st.id || (targetUrl && cleanUrl(x.url) === targetUrl)) ?? null;
+  }, [p.station, stations, loaded]);
   const dragging = useFileDrop();
   const pickerReq = usePicker();
   const offlineOffer = useOfflineOffer();
@@ -124,6 +155,38 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   useEffect(() => {
     initBackNav(() => toast("Нажмите «назад» ещё раз, чтобы закрыть приложение", "info"));
     player.setSurpriseRefill(surpriseFromCatalog);
+
+    // Фоновый прогрев чанков соседних вкладок и модалок в простое браузера:
+    // первый рендер легче, а при клике на любую вкладку анимация .page-enter стартует мгновенно в первый же кадр.
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      void Promise.allSettled([
+        loadCatalog(),
+        loadPlaylists(),
+        loadDiscover(),
+        loadSettings(),
+        loadStats(),
+        loadEqualizerModal(),
+        loadShareModals(),
+      ]);
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm, { timeout: 1400 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warm, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   const prevTab = useRef(tab);
@@ -444,7 +507,6 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     [activeStation, p.station, p.queue]
   );
 
-  const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
   const stationUrlSet = useMemo(() => new Set(stations.map((s) => cleanUrl(s.url))), [stations]);
 
   const isAddedDraft = useCallback(
@@ -619,6 +681,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     return id && id.startsWith("pli:") ? id.slice(4) : null;
   }, [activeStation?.id]);
 
+  const handleOpenStage = useCallback((rect: DOMRect) => {
+    setOrigin(rect);
+    setStageOpen(true);
+  }, []);
+  const handleOpenEqualizer = useCallback(() => setEqOpen(true), []);
+  const handleOpenScan = useCallback(() => setScanOpen(true), []);
+  const handleOpenHelp = useCallback(() => setHelpOpen(true), []);
+  const handleOpenMore = useCallback(() => setMoreOpen(true), []);
+
+  const eqEverOpen = useLatchedOpen(eqOpen);
+  const formEverOpen = useLatchedOpen(formOpen);
+  const qrEverOpen = useLatchedOpen(!!qrStation);
+  const scanEverOpen = useLatchedOpen(scanOpen);
+  const helpEverOpen = useLatchedOpen(helpOpen);
+  const accountEverOpen = useLatchedOpen(accountOpen);
+
   const showInstallBanner = !installDismissed && inst.canInstall && !inst.installed;
   const fallbackAmbientTitle = p.fallback?.kind === "ambient" ? p.fallback.title.replace(/^Генеративный эмбиент\s*·\s*/i, "") : null;
 
@@ -644,9 +722,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         user={auth.user}
         onAccount={openAccountOrAuth}
         onAdd={openAdd}
-        onScan={() => setScanOpen(true)}
-        onHelp={() => setHelpOpen(true)}
-        onMore={() => setMoreOpen(true)}
+        onScan={handleOpenScan}
+        onHelp={handleOpenHelp}
+        onMore={handleOpenMore}
         mainRef={mainRef}
         hasPlayer={!!activeStation}
         stageOpen={stageOpen && !!activeStation}
@@ -656,11 +734,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             <MiniPlayerConnected
               baseSnap={baseSnap}
               a={actions}
-              onEqualizer={() => setEqOpen(true)}
-              onOpen={(rect) => {
-                setOrigin(rect);
-                setStageOpen(true);
-              }}
+              onEqualizer={handleOpenEqualizer}
+              onOpen={handleOpenStage}
             />
           ) : undefined
         }
@@ -673,7 +748,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
               (stations.length === 0 &&
               (!activeStation || activeStation.id.startsWith("ambient:")) &&
               (!lastPlayed || lastPlayed.station.id.startsWith("ambient:")) ? (
-                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={() => setScanOpen(true)} onSurprise={onSurprise} />
+                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={handleOpenScan} onSurprise={onSurprise} />
               ) : (
                 <Home
                   {...viewProps}
@@ -706,67 +781,71 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   onRemoveTrack={(id) => void removeTrack(id)}
                 />
               ))}
-            {tab === "catalog" && (
-              <Catalog
-                {...viewProps}
-                onDelete={(ids) => {
-                  if (activeStation && ids.includes(activeStation.id)) player.stop();
-                  void deleteStations(ids).then(() => toast(`Удалено станций: ${ids.length}`, "info"));
-                }}
-                onFavMany={(ids, fav) => void handleFavMany(ids, fav)}
-              />
-            )}
-            {tab === "playlists" && (
-              <Playlists
-                {...viewProps}
-                playlists={playlists}
-                offlineItems={offlineItems}
-                nowItemId={nowItemId}
-                initialOpenId={openPlaylistId}
-                onOpenChange={setOpenPlaylistId}
-                onPlayItem={handlePlayPlaylistItem}
-                onSave={(d) => void handleSavePlaylist(d)}
-                onDelete={(id) => void handleDeletePlaylist(id)}
-                onRemoveItem={(plId, itemId) => void removeItem(plId, itemId)}
-                onMoveItem={(plId, itemId, dir) => void moveItem(plId, itemId, dir)}
-              />
-            )}
-            {tab === "discover" && (
-              <Discover
-                {...viewProps}
-                isAdded={isAddedDraft}
-                onAddDrafts={handleAddDrafts}
-                onToggleDraft={handleToggleDraft}
-                onPreview={handlePreviewDraft}
-                activeStation={activeStation}
-                playStatus={playStatus}
-                nowMetaTitle={p.meta?.title ? [p.meta.artist, p.meta.title].filter(Boolean).join(" — ") : null}
-              />
-            )}
-            {tab === "stats" && (
-              <Stats
-                sessions={sessions}
-                events={events}
-                stations={stations}
-                onPlayStation={(s) => onPlay(s, stations.map((x) => x.id))}
-                onGoCatalog={() => setTab("catalog")}
-              />
-            )}
-            {tab === "settings" && (
-              <Settings
-                stations={stations}
-                playlists={playlists}
-                online={online}
-                user={auth.user}
-                onAccount={() => setAccountOpen(true)}
-                onAuth={onOpenAuth}
-                onEqualizer={() => setEqOpen(true)}
-                onShortcuts={() => setHelpOpen(true)}
-                onShowOffline={() => setPreviewOffline(true)}
-                onShowRecovery={() => setPreviewRecovery(true)}
-                onClearStations={handleClearStations}
-                onInstall={handleInstall}
-              />
+            {tab !== "home" && (
+              <Suspense fallback={<div className="py-16 text-center text-sm text-muted fade-in">Загрузка…</div>}>
+                {tab === "catalog" && (
+                  <Catalog
+                    {...viewProps}
+                    onDelete={(ids) => {
+                      if (activeStation && ids.includes(activeStation.id)) player.stop();
+                      void deleteStations(ids).then(() => toast(`Удалено станций: ${ids.length}`, "info"));
+                    }}
+                    onFavMany={(ids, fav) => void handleFavMany(ids, fav)}
+                  />
+                )}
+                {tab === "playlists" && (
+                  <Playlists
+                    {...viewProps}
+                    playlists={playlists}
+                    offlineItems={offlineItems}
+                    nowItemId={nowItemId}
+                    initialOpenId={openPlaylistId}
+                    onOpenChange={setOpenPlaylistId}
+                    onPlayItem={handlePlayPlaylistItem}
+                    onSave={(d) => void handleSavePlaylist(d)}
+                    onDelete={(id) => void handleDeletePlaylist(id)}
+                    onRemoveItem={(plId, itemId) => void removeItem(plId, itemId)}
+                    onMoveItem={(plId, itemId, dir) => void moveItem(plId, itemId, dir)}
+                  />
+                )}
+                {tab === "discover" && (
+                  <Discover
+                    {...viewProps}
+                    isAdded={isAddedDraft}
+                    onAddDrafts={handleAddDrafts}
+                    onToggleDraft={handleToggleDraft}
+                    onPreview={handlePreviewDraft}
+                    activeStation={activeStation}
+                    playStatus={playStatus}
+                    nowMetaTitle={p.meta?.title ? [p.meta.artist, p.meta.title].filter(Boolean).join(" — ") : null}
+                  />
+                )}
+                {tab === "stats" && (
+                  <Stats
+                    sessions={sessions}
+                    events={events}
+                    stations={stations}
+                    onPlayStation={(s) => onPlay(s, stations.map((x) => x.id))}
+                    onGoCatalog={() => setTab("catalog")}
+                  />
+                )}
+                {tab === "settings" && (
+                  <Settings
+                    stations={stations}
+                    playlists={playlists}
+                    online={online}
+                    user={auth.user}
+                    onAccount={() => setAccountOpen(true)}
+                    onAuth={onOpenAuth}
+                    onEqualizer={handleOpenEqualizer}
+                    onShortcuts={handleOpenHelp}
+                    onShowOffline={() => setPreviewOffline(true)}
+                    onShowRecovery={() => setPreviewRecovery(true)}
+                    onClearStations={handleClearStations}
+                    onInstall={handleInstall}
+                  />
+                )}
+              </Suspense>
             )}
           </div>
         )}
@@ -779,7 +858,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onGoSource={handleGoSource}
         baseSnap={baseSnap}
         a={actions}
-        onEqualizer={() => setEqOpen(true)}
+        onEqualizer={handleOpenEqualizer}
         onQr={setQrStation}
         onEdit={openEdit}
         onMenu={(s) => setMenuStation(s)}
@@ -802,7 +881,11 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         }}
       />
 
-      <EqualizerModal open={eqOpen} onClose={() => setEqOpen(false)} />
+      {eqEverOpen && (
+        <Suspense fallback={null}>
+          <EqualizerModal open={eqOpen} onClose={() => setEqOpen(false)} />
+        </Suspense>
+      )}
 
       <StationMenu
         station={menuStation}
@@ -827,30 +910,46 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onDelete={(s) => void handleDeleteStation(s)}
       />
 
-      <StationForm
-        open={formOpen}
-        editing={editing}
-        draft={draft}
-        stations={stations}
-        onClose={() => setFormOpen(false)}
-        onScan={() => {
-          setFormOpen(false);
-          setScanOpen(true);
-        }}
-        onSave={async (d, playAfter) => {
-          const saved = await saveStation(d, editing ?? undefined);
-          setFormOpen(false);
-          toast(editing ? "Станция обновлена" : `«${saved.name}» добавлена`, "ok");
-          if (playAfter) {
-            const ids = Array.from(new Set([saved.id, ...stations.map((x) => x.id)]));
-            void player.play(saved, ids);
-          }
-        }}
-      />
+      {formEverOpen && (
+        <Suspense fallback={null}>
+          <StationForm
+            open={formOpen}
+            editing={editing}
+            draft={draft}
+            stations={stations}
+            onClose={() => setFormOpen(false)}
+            onScan={() => {
+              setFormOpen(false);
+              setScanOpen(true);
+            }}
+            onSave={async (d, playAfter) => {
+              const saved = await saveStation(d, editing ?? undefined);
+              setFormOpen(false);
+              toast(editing ? "Станция обновлена" : `«${saved.name}» добавлена`, "ok");
+              if (playAfter) {
+                const ids = Array.from(new Set([saved.id, ...stations.map((x) => x.id)]));
+                void player.play(saved, ids);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      <QrShowModal station={qrStation} onClose={() => setQrStation(null)} />
-      <QrScanModal open={scanOpen} onClose={() => setScanOpen(false)} onResult={onScanned} />
-      <ShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {qrEverOpen && (
+        <Suspense fallback={null}>
+          <QrShowModal station={qrStation} onClose={() => setQrStation(null)} />
+        </Suspense>
+      )}
+      {scanEverOpen && (
+        <Suspense fallback={null}>
+          <QrScanModal open={scanOpen} onClose={() => setScanOpen(false)} onResult={onScanned} />
+        </Suspense>
+      )}
+      {helpEverOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+        </Suspense>
+      )}
 
       <MoreSheet
         open={moreOpen}
@@ -863,18 +962,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onInstall={handleInstall}
       />
 
-      <AccountModal
-        open={accountOpen}
-        onClose={() => setAccountOpen(false)}
-        user={auth.user}
-        onChange={(u) => auth.updateUser(u)}
-        onSignOut={() => {
-          void auth.signOut().then(() => {
-            setAccountOpen(false);
-            toast("Вы вышли из аккаунта", "info");
-          });
-        }}
-      />
+      {accountEverOpen && (
+        <Suspense fallback={null}>
+          <AccountModal
+            open={accountOpen}
+            onClose={() => setAccountOpen(false)}
+            user={auth.user}
+            onChange={(u) => auth.updateUser(u)}
+            onSignOut={() => {
+              void auth.signOut().then(() => {
+                setAccountOpen(false);
+                toast("Вы вышли из аккаунта", "info");
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
       <PlaylistPicker
         open={!!pickerReq}
@@ -966,9 +1069,9 @@ function MiniPlayerConnected({
   onOpen: (origin: DOMRect) => void;
   onEqualizer?: () => void;
 }) {
-  const pt = usePlayerTime();
+  const pt = usePlayerTimeActive(!baseSnap.isLive);
   const snap: PlayerSnapshot = useMemo(
-    () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
+    () => (baseSnap.isLive ? { ...baseSnap, position: 0, duration: 0 } : { ...baseSnap, position: pt.position, duration: pt.duration }),
     [baseSnap, pt.position, pt.duration]
   );
   return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} />;
@@ -980,7 +1083,7 @@ function StageConnected({
 }: Omit<React.ComponentProps<typeof Stage>, "p"> & {
   baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
 }) {
-  const pt = usePlayerTime();
+  const pt = usePlayerTimeActive(rest.open);
   const snap: PlayerSnapshot = useMemo(
     () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
     [baseSnap, pt.position, pt.duration]

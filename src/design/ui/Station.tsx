@@ -186,7 +186,10 @@ export const StationCompactCard = memo(function StationCompactCard({
 /** Строка станции (список, поиск, паки). */
 export const StationRow = memo(function StationRow({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
   return (
-    <div className={cn("row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", current && "bg-tint-soft", className)} style={{ ["--i" as string]: Math.min(i, 14) }}>
+    <div
+      className={cn("row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", i >= 24 && "cv-row", current && "bg-tint-soft", className)}
+      style={{ ["--i" as string]: Math.min(i, 14) }}
+    >
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Слушать ${s.name}`}>
         {select?.on && (
           <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition-all duration-300", select.picked ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent")}>

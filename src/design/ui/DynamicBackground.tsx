@@ -22,6 +22,13 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
 const INTERACTIVE_UI_SEL =
   "button, a, input, select, textarea, label, [role='button'], [role='slider'], [data-dynbg-ui='true']";
 
+let activeStageCount = 0;
+const stageOverlayListeners = new Set<() => void>();
+
+function notifyStageOverlayChange() {
+  stageOverlayListeners.forEach((fn) => fn());
+}
+
 export interface DynamicBackgroundProps {
   variant: "shell" | "stage" | "preview";
   scene?: DynamicBgSceneId;
@@ -70,6 +77,7 @@ export function DynamicBackground({
     reactivity,
     reduceMotion: ap.reduceMotion,
     demoPulse,
+    paused,
   });
   latestRef.current = {
     palette,
@@ -77,7 +85,9 @@ export function DynamicBackground({
     reactivity,
     reduceMotion: ap.reduceMotion,
     demoPulse,
+    paused,
   };
+  const wakeLoopRef = useRef<(() => void) | null>(null);
 
   // Подключаем Web Audio анализатор спектра плеера, когда включён основной или сценический динамический фон
   useEffect(() => {
@@ -85,6 +95,19 @@ export function DynamicBackground({
     if (!paused) {
       player.setVisualAnalyserWanted(true);
     }
+  }, [variant, paused]);
+
+  useEffect(() => {
+    if (variant === "stage" && !paused) {
+      activeStageCount++;
+      notifyStageOverlayChange();
+      wakeLoopRef.current?.();
+      return () => {
+        activeStageCount = Math.max(0, activeStageCount - 1);
+        notifyStageOverlayChange();
+      };
+    }
+    if (!paused) wakeLoopRef.current?.();
   }, [variant, paused]);
 
   const smoothPalRef = useRef<SmoothPalette | null>(null);
@@ -97,7 +120,7 @@ export function DynamicBackground({
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    if (!canvas || !wrap || paused) return;
+    if (!canvas || !wrap) return;
 
     const engine = createSceneEngine(scene, canvas, variant);
     const sampler = new AudioReactiveSampler();
@@ -158,11 +181,15 @@ export function DynamicBackground({
 
     // Спящий режим для карточек превью, когда они прокручены за пределы экрана
     let inViewport = true;
+    let scheduleIfActive = () => {};
     const io =
       variant === "preview" && typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver(
             (entries) => {
-              if (entries[0]) inViewport = entries[0].isIntersecting;
+              if (entries[0]) {
+                inViewport = entries[0].isIntersecting;
+                if (inViewport) scheduleIfActive();
+              }
             },
             { threshold: 0.01 }
           )
@@ -361,12 +388,19 @@ export function DynamicBackground({
     let goodStreak = 0;
     let staticRendered = false;
 
+    const shouldSleep = () =>
+      latestRef.current.paused ||
+      document.visibilityState === "hidden" ||
+      !inViewport ||
+      (variant !== "stage" && activeStageCount > 0);
+
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      if (document.visibilityState === "hidden" || !inViewport) {
+      if (shouldSleep()) {
+        rafId = 0;
         lastRenderTs = now;
         return;
       }
+      rafId = requestAnimationFrame(tick);
 
       const { reduceMotion, reactivity: sens, pulsarShape: pShape, demoPulse: demo } = latestRef.current;
       const idleSec = (now - ptrState.lastAt) / 1000;
@@ -458,24 +492,34 @@ export function DynamicBackground({
       }
     };
 
-    rafId = requestAnimationFrame(tick);
+    scheduleIfActive = () => {
+      if (rafId === 0 && !shouldSleep()) {
+        lastRenderTs = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    wakeLoopRef.current = scheduleIfActive;
+    document.addEventListener("visibilitychange", scheduleIfActive, { signal: ctrl.signal });
+    if (variant !== "stage") stageOverlayListeners.add(scheduleIfActive);
+
+    scheduleIfActive();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      wakeLoopRef.current = null;
+      if (rafId) cancelAnimationFrame(rafId);
+      stageOverlayListeners.delete(scheduleIfActive);
       ctrl.abort();
       ro?.disconnect();
       io?.disconnect();
       engine.dispose();
     };
-  }, [scene, variant, paused, interactiveContainerRef]);
-
-  if (paused) return null;
+  }, [scene, variant, interactiveContainerRef]);
 
   return (
     <div
       ref={wrapRef}
       aria-hidden="true"
-      className={cn("pointer-events-none select-none overflow-hidden", className)}
+      className={cn("pointer-events-none select-none overflow-hidden", paused && "invisible", className)}
       style={{ contain: "strict", transform: "translateZ(0)" }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />

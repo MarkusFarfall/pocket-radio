@@ -22,6 +22,7 @@ uniform vec2 uRes;
 uniform vec2 uPointer;
 uniform vec2 uTilt;
 uniform float uTime;
+uniform float uSwirl;
 uniform float uSub;
 uniform float uBass;
 uniform float uMid;
@@ -56,10 +57,11 @@ void main() {
   vec2 p = (vUv - 0.5) * asp;
   vec2 ptr = (uPointer - 0.5) * asp;
 
-  vec2 uv = p * (1.65 + uScroll * 0.28 - uSub * 0.14) + uTilt * 0.12;
+  float lowLift = uSub * 0.55 + uBass * 0.45;
+  vec2 uv = p * (1.64 + uScroll * 0.28 - lowLift * 0.035) + uTilt * 0.12 + vec2(0.0, -lowLift * 0.055 - uBeat * 0.03);
   vec2 dp = p - ptr;
   float lens = exp(-dot(dp, dp) * 5.2);
-  uv += dp * lens * (0.28 + uMid * 0.25);
+  uv += dp * lens * (0.27 + uMid * 0.16);
 
   float rippleGlow = 0.0;
   if (uHasRipples > 0.5) {
@@ -70,7 +72,7 @@ void main() {
         float dist = length(rd) + 1e-4;
         float ring = dist - rp.z * 0.85;
         float wave = exp(-ring * ring * 90.0) * rp.w * exp(-rp.z * 1.45);
-        uv -= (rd / dist) * wave * 0.14;
+        uv -= (rd / dist) * wave * 0.12;
         rippleGlow += wave;
       }
     }
@@ -81,25 +83,26 @@ void main() {
     fbmWarp(uv + vec2(5.2, 1.3) - uTime * 0.14)
   );
   vec2 r = vec2(
-    fbmWarp(uv + (2.4 + uBass * 1.15) * q + vec2(1.7, 9.2) + uTime * 0.18),
-    fbmWarp(uv + (2.2 + uMid) * q + vec2(8.3, 2.8) - uTime * 0.15)
+    fbmWarp(uv + (2.42 + uBass * 0.22) * q + vec2(1.7, 9.2) + uSwirl * 0.21),
+    fbmWarp(uv + (2.24 + uMid * 0.20) * q + vec2(8.3, 2.8) - uSwirl * 0.17)
   );
-  float f = fbmFull(uv + (2.1 + uBeat * 0.45) * r);
+  float f = fbmFull(uv + (2.12 + uBeat * 0.14) * r);
 
   vec3 base = mix(uBg, uBgAlt, smoothstep(-0.6, 0.7, p.y + f * 0.45));
   float rq = clamp(dot(r, q), 0.0, 1.0);
   vec3 aur = mix(
-    mix(uPrimary, uSecondary, clamp(r.x * 1.25, 0.0, 1.0)),
+    mix(uPrimary, uSecondary, clamp(r.x * 1.25 + uMid * 0.14, 0.0, 1.0)),
     uAccent,
-    clamp(rq * rq * (0.6 + uHigh + uBeat), 0.0, 1.0)
+    clamp(rq * rq * (0.58 + uHigh * 0.95 + uBeat * 0.72), 0.0, 1.0)
   );
-  float amt = smoothstep(0.18, 0.74, f) * mix(0.68 + uSub * 0.28 + uBeat * 0.24, 0.36 + uSub * 0.16 + uBeat * 0.12, uIsLight);
-  float cr = smoothstep(0.46, 0.78, f);
+  float amt = smoothstep(0.23 - lowLift * 0.08, 0.75 - uBeat * 0.07, f)
+    * mix(0.60 + lowLift * 0.30 + uBeat * 0.22, 0.33 + lowLift * 0.16 + uBeat * 0.11, uIsLight);
+  float cr = smoothstep(0.45 - uHigh * 0.06, 0.77, f);
   float crest = cr * cr;
-  vec3 col = mix(base, aur, clamp(amt, 0.0, 0.92))
-    + crest * mix(uSecondary, uAccent, 0.5) * mix(0.22 + uHigh * 0.18, 0.06, uIsLight)
+  vec3 col = mix(base, aur, clamp(amt, 0.0, 0.93))
+    + crest * mix(uSecondary, uAccent, 0.55) * mix(0.18 + uHigh * 0.26 + uBeat * 0.14, 0.05 + uHigh * 0.05, uIsLight)
     + lens * uPrimary * mix(0.24, -0.05, uIsLight)
-    + rippleGlow * mix(uAccent, uSecondary, 0.45) * mix(0.48, -0.14, uIsLight);
+    + rippleGlow * mix(uAccent, uSecondary, 0.45) * mix(0.46, -0.13, uIsLight);
 
   // Лёгкий дитеринг без тригонометрии для идеально гладких переходов при апскейле
   float dither = fract(dot(gl_FragCoord.xy, vec2(0.75487766, 0.56984029))) - 0.5;
@@ -272,6 +275,7 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
   const uNoise = gl.getUniformLocation(prog, "uNoise");
   const uRes = gl.getUniformLocation(prog, "uRes");
   const uTime = gl.getUniformLocation(prog, "uTime");
+  const uSwirl = gl.getUniformLocation(prog, "uSwirl");
   const uSub = gl.getUniformLocation(prog, "uSub");
   const uBass = gl.getUniformLocation(prog, "uBass");
   const uMid = gl.getUniformLocation(prog, "uMid");
@@ -295,6 +299,8 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
   ];
 
   let sTime = Math.random() * 25;
+  let swirlTime = sTime * 0.85;
+  let beatStep = 0;
 
   return {
     resize(w, h, dpr) {
@@ -310,9 +316,13 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
       waves[waveIdx++ % 4] = [u, 1 - v, 0, Math.min(power, 2.2)];
     },
     render(dt, _elapsed, audio, inp, pal) {
-      sTime = (sTime + dt * (0.36 + audio.energy * 1.45)) % 4096;
+      sTime = (sTime + dt * (0.28 + audio.mid * 0.72 + audio.energy * 0.44)) % 4096;
+      swirlTime = (swirlTime + dt * (0.24 + audio.bass * 1.08 + audio.pulse * 0.62)) % 4096;
       if (audio.beat) {
-        waves[waveIdx++ % 4] = [inp.u, 1 - inp.v, 0, 0.22 + audio.bass * 0.28];
+        beatStep++;
+        const bx = 0.5 + 0.22 * Math.sin(beatStep * 2.39996);
+        const by = 0.5 + 0.16 * Math.cos(beatStep * 1.73205);
+        waves[waveIdx++ % 4] = [bx, by, 0, 0.16 + audio.pulse * 0.24];
       }
 
       let hasActiveRipple = 0;
@@ -332,6 +342,7 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
 
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform1f(uTime, sTime);
+      gl.uniform1f(uSwirl, swirlTime);
       gl.uniform1f(uSub, audio.sub);
       gl.uniform1f(uBass, audio.bass);
       gl.uniform1f(uMid, audio.mid);

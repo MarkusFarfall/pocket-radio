@@ -120,7 +120,7 @@ function makeLookAtWithRoll(
 const PARTICLE_VS = `
 uniform mat4 uProj;
 uniform mat4 uView;
-uniform float uTime, uBass, uMid, uHigh, uSub, uPulse, uMorph, uSize, uPixel, uPresence, uCharge, uAspect, uHasWaves;
+uniform float uTime, uWavePhase, uBass, uMid, uHigh, uSub, uPulse, uMorph, uSize, uPixel, uPresence, uCharge, uAspect, uHasWaves;
 uniform vec2 uMouse;
 uniform vec4 uWaves[4];
 attribute vec3 aPos;
@@ -132,13 +132,17 @@ varying float vGlow;
 void main() {
   float m = smoothstep(0.0, 1.0, clamp(uMorph * 1.3 - aRnd * 0.3, 0.0, 1.0));
   vec3 p = mix(aStart, aPos, m);
+  float rDist = length(p);
+  // Радиальная волна от ядра наружу на басах/томах вместо резкого рывка всего облака сразу
+  float coreWave = sin(rDist * 2.65 - uWavePhase) * 0.5 + 0.5;
   float n = sin(p.x * 2.7 + uTime * 0.9) * sin(p.y * 3.1 - uTime * 0.7) * sin(p.z * 2.3 + uTime * 1.1);
-  p *= 1.0 + uBass * 0.32 * (0.4 + aRnd) + n * (0.06 + uMid * 0.28) + uPulse * 0.1 + uSub * 0.08;
+  p *= 1.0 + uSub * 0.075 + uPulse * 0.085 + coreWave * (uBass * 0.17 + uSub * 0.07) * (0.45 + 0.55 * aRnd) + n * (0.055 + uMid * 0.19);
+  float shimmerMask = step(0.66, aRnd);
   p += vec3(
-    sin(aRnd * 91.0 + uTime * 7.0),
-    cos(aRnd * 57.0 + uTime * 6.3),
-    sin(aRnd * 33.0 + uTime * 8.1)
-  ) * uHigh * 0.035;
+    sin(aRnd * 91.0 + uTime * 5.2),
+    cos(aRnd * 57.0 + uTime * 4.7),
+    sin(aRnd * 33.0 + uTime * 5.9)
+  ) * uHigh * 0.024 * (0.35 + 0.65 * shimmerMask);
 
   vec4 mv = uView * vec4(p, 1.0);
   vec4 cp = uProj * mv;
@@ -146,7 +150,7 @@ void main() {
 
   // Силовое поле курсора в экранном пространстве: отталкивание, при удержании — притяжение
   vec2 push = vec2(0.0);
-  float glow = 0.0;
+  float glow = coreWave * uBass * 0.22;
   if (uPresence > 0.004) {
     vec2 d = ndc - uMouse;
     d.x *= uAspect;
@@ -168,7 +172,7 @@ void main() {
         float wl = length(wd) + 1e-4;
         float dr = (wl - w.z * 1.4) * 7.0;
         float ring = exp(-dr * dr) * w.w * exp(-w.z * 1.3);
-        push += (wd / wl) * ring * 0.12;
+        push += (wd / wl) * ring * 0.11;
         glow += ring;
       }
     }
@@ -179,7 +183,7 @@ void main() {
   gl_Position = cp;
   vR = aRnd;
   vGlow = glow;
-  gl_PointSize = uSize * uPixel * (0.5 + aRnd) * (1.0 + uHigh * 0.7 + glow * 1.5 + uPulse * 0.3) * (6.0 / max(0.65, -mv.z));
+  gl_PointSize = uSize * uPixel * (0.5 + aRnd) * (1.0 + uHigh * 0.62 * (0.35 + aRnd) + glow * 1.42 + uPulse * 0.32) * (6.0 / max(0.65, -mv.z));
 }
 `;
 
@@ -413,6 +417,7 @@ export function createPulsarEngine(
     uProj: gl.getUniformLocation(particleProg, "uProj"),
     uView: gl.getUniformLocation(particleProg, "uView"),
     uTime: gl.getUniformLocation(particleProg, "uTime"),
+    uWavePhase: gl.getUniformLocation(particleProg, "uWavePhase"),
     uBass: gl.getUniformLocation(particleProg, "uBass"),
     uMid: gl.getUniformLocation(particleProg, "uMid"),
     uHigh: gl.getUniformLocation(particleProg, "uHigh"),
@@ -483,12 +488,14 @@ export function createPulsarEngine(
   let autoMorphTimer = 0;
   let lastShapePref: PulsarShapeMode = "auto";
 
-  // Сферическая камера с инерцией
+  // Сферическая камера с инерцией + монотонные фазы музыкального потока
   let theta = 0.25;
   let phi = 1.32;
   let rollZ = 0;
   let velTheta = 0;
   let velPhi = 0;
+  let flowPhase = Math.random() * 20;
+  let wavePhase = 0;
   const projMat = new Float32Array(16);
   const viewMat = new Float32Array(16);
 
@@ -553,7 +560,7 @@ export function createPulsarEngine(
       }
       lastShapePref = shape;
     },
-    render(dt, elapsed, audio, inp, pal, opts) {
+    render(dt, _elapsed, audio, inp, pal, opts) {
       if (!sceneFbo || !bloomA || !bloomB) {
         rebuildFbos(Math.max(2, canvas.width), Math.max(2, canvas.height));
       }
@@ -575,8 +582,11 @@ export function createPulsarEngine(
         morph = Math.min(1, morph + dt / 1.85);
       }
 
+      flowPhase = (flowPhase + dt * (0.72 + audio.mid * 1.85 + audio.energy * 0.55)) % 6283.185;
+      wavePhase = (wavePhase + dt * (1.75 + audio.bass * 4.1 + audio.sub * 2.3 + audio.pulse * 2.1)) % 6283.185;
+
       if (audio.beat) {
-        waves[waveIdx++ % 4] = [0, 0, 0, 0.28 + audio.bass * 0.34];
+        waves[waveIdx++ % 4] = [0, 0, 0, 0.22 + audio.pulse * 0.36];
       }
       let hasActiveWaves = 0;
       for (let i = 0; i < 4; i++) {
@@ -587,7 +597,7 @@ export function createPulsarEngine(
       // Камера: автовращение + пользовательская инерция перетаскивания
       velTheta = velTheta * Math.exp(-dt * 4.5) + inp.orbitDeltaX * 3.2;
       velPhi = velPhi * Math.exp(-dt * 4.5) + inp.orbitDeltaY * 2.6;
-      theta += dt * 0.16 * (1 + audio.mid * 2.4) + velTheta * dt + inp.tiltX * dt * 0.25;
+      theta += dt * 0.14 * (1 + audio.mid * 1.9 + audio.energy * 0.65) + velTheta * dt + inp.tiltX * dt * 0.25;
       phi = clamp(phi - velPhi * dt + inp.tiltY * dt * 0.16, 0.42, 2.65);
       rollZ += dt * 0.03;
 
@@ -630,7 +640,8 @@ export function createPulsarEngine(
 
       gl.uniformMatrix4fv(pLoc.uProj, false, projMat);
       gl.uniformMatrix4fv(pLoc.uView, false, viewMat);
-      gl.uniform1f(pLoc.uTime, elapsed);
+      gl.uniform1f(pLoc.uTime, flowPhase);
+      gl.uniform1f(pLoc.uWavePhase, wavePhase);
       gl.uniform1f(pLoc.uBass, audio.bass);
       gl.uniform1f(pLoc.uMid, audio.mid);
       gl.uniform1f(pLoc.uHigh, audio.high);

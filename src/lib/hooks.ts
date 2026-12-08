@@ -20,19 +20,26 @@ export function useStations(): Station[] | undefined {
     })),
   []);
 }
-export function useSessions(): Session[] {
-  return useLiveQuery(() => db.sessions.toArray(), []) ?? [];
+const EMPTY_SESSIONS: Session[] = [];
+const EMPTY_EVENTS: PlayEvent[] = [];
+const EMPTY_TRACKS: SavedTrack[] = [];
+
+export function useSessions(enabled = true): Session[] {
+  const res = useLiveQuery(() => (enabled ? db.sessions.toArray() : EMPTY_SESSIONS), [enabled]);
+  return enabled ? (res ?? EMPTY_SESSIONS) : EMPTY_SESSIONS;
 }
-export function useEvents(): PlayEvent[] {
-  return useLiveQuery(() => db.events.toArray(), []) ?? [];
+export function useEvents(enabled = true): PlayEvent[] {
+  const res = useLiveQuery(() => (enabled ? db.events.toArray() : EMPTY_EVENTS), [enabled]);
+  return enabled ? (res ?? EMPTY_EVENTS) : EMPTY_EVENTS;
 }
 export function useOfflineItems(): OfflineItem[] {
   return useLiveQuery(() => db.offline.toArray(), []) ?? [];
 }
-export function useSavedTracks(): SavedTrack[] {
-  return useLiveQuery(async () => {
+export function useSavedTracks(enabled = true): SavedTrack[] {
+  const res = useLiveQuery(async () => {
+    if (!enabled) return EMPTY_TRACKS;
     const tracks = await db.tracks.orderBy("ts").reverse().toArray();
-    if (!tracks.length) return [];
+    if (!tracks.length) return EMPTY_TRACKS;
     const ids = [...new Set(tracks.filter((track) => !track.logo).map((track) => track.stationId).filter(Boolean))];
     if (!ids.length) return tracks.map((track) => ({ ...track, title: fixText(track.title), artist: fixText(track.artist) || undefined, station: fixText(track.station) }));
 
@@ -66,7 +73,8 @@ export function useSavedTracks(): SavedTrack[] {
       station: fixText(track.station),
       logo: track.logo || stationLogos.get(track.stationId) || playlistLogos.get(track.stationId) || sessionLogos.get(track.stationId),
     }));
-  }, []) ?? [];
+  }, [enabled]);
+  return enabled ? (res ?? EMPTY_TRACKS) : EMPTY_TRACKS;
 }
 const normUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
 
@@ -84,26 +92,26 @@ export function useSavedStation(st: { id: string; url: string } | null | undefin
 }
 
 /** Последняя реально включавшаяся станция (даже если она не была добавлена в каталог). */
-export function useLastPlayedStation(): { station: Station; ts: number } | null {
-  return (
-    useLiveQuery(async () => {
-      const row = await db.settings.get("lastPlayedStation");
-      const val = row?.value as { station?: Station; ts?: number } | undefined;
-      if (!val?.station || typeof val.station.id !== "string" || typeof val.station.url !== "string") return null;
-      return {
-        station: {
-          ...val.station,
-          name: fixText(val.station.name),
-          genre: fixText(val.station.genre),
-          mood: fixText(val.station.mood),
-          city: fixText(val.station.city),
-          note: fixText(val.station.note),
-          tags: Array.isArray(val.station.tags) ? val.station.tags.map(fixText) : [],
-        },
-        ts: typeof val.ts === "number" ? val.ts : val.station.lastPlayedAt ?? 0,
-      };
-    }, []) ?? null
-  );
+export function useLastPlayedStation(enabled = true): { station: Station; ts: number } | null {
+  const res = useLiveQuery(async () => {
+    if (!enabled) return null;
+    const row = await db.settings.get("lastPlayedStation");
+    const val = row?.value as { station?: Station; ts?: number } | undefined;
+    if (!val?.station || typeof val.station.id !== "string" || typeof val.station.url !== "string") return null;
+    return {
+      station: {
+        ...val.station,
+        name: fixText(val.station.name),
+        genre: fixText(val.station.genre),
+        mood: fixText(val.station.mood),
+        city: fixText(val.station.city),
+        note: fixText(val.station.note),
+        tags: Array.isArray(val.station.tags) ? val.station.tags.map(fixText) : [],
+      },
+      ts: typeof val.ts === "number" ? val.ts : val.station.lastPlayedAt ?? 0,
+    };
+  }, [enabled]);
+  return enabled ? (res ?? null) : null;
 }
 
 /** Есть ли интернет: учитывает не только событие браузера, но и реальную проверку связи. */

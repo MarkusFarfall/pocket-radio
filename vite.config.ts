@@ -129,6 +129,21 @@ function streamProxyPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [streamProxyPlugin(), react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) return "vendor-react";
+            if (id.includes("/dexie")) return "vendor-db";
+            if (id.includes("/lucide-react/")) return "vendor-icons";
+            if (id.includes("/hls.js/")) return "vendor-hls";
+            if (id.includes("/qrcode/")) return "vendor-qr";
+          }
+        },
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     allowedHosts: true,

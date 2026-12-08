@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ChevronUp, Maximize2, Minimize2, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -162,7 +162,7 @@ function VolumePopoverButton({
  * «Остров» — компактный плеер над контентом + сворачиваемая «Мини-капсула» в углу.
  * Нажатие на обложку/название в любом режиме раскрывает полноэкранную «Сцену» (Stage).
  */
-export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; className?: string }) {
+export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const compact = useCompactPlayer();
   const hardwareVolumeOnly = useHardwareVolumeOnly();
@@ -341,4 +341,4 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
       </div>
     </div>
   );
-}
+});

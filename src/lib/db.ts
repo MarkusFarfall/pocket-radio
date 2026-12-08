@@ -154,6 +154,17 @@ export function setSetting(key: string, value: unknown) {
   else if (key.startsWith("pp:")) markSyncKey(progressDocKey(key));
   return db.settings.put({ key, value });
 }
+export function setSettingsBulk(entries: ReadonlyArray<readonly [string, unknown]>) {
+  if (!entries.length) return Promise.resolve();
+  const syncKeys: string[] = [];
+  const rows = entries.map(([key, value]) => {
+    if (key.startsWith("pl:")) syncKeys.push(playlistDocKey(key.slice(3)));
+    else if (key.startsWith("pp:")) syncKeys.push(progressDocKey(key));
+    return { key, value };
+  });
+  if (syncKeys.length) markSyncKeys(syncKeys);
+  return db.settings.bulkPut(rows);
+}
 
 export function draftToStation(d: Draft, existing?: Station): Station {
   const url = normalizeUrl(d.url ?? existing?.url ?? "");

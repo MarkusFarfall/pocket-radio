@@ -282,14 +282,18 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
   const dryMatchGain = context.createGain();
   const wetMatchGain = context.createGain();
   const headroomGain = context.createGain();
+  const visualTapGain = context.createGain();
   const outputGain = context.createGain();
+  visualTapGain.gain.value = 1;
   const analyser = "createAnalyser" in context ? context.createAnalyser() : null;
   if (analyser) {
     analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.58;
-    analyser.minDecibels = -90;
-    analyser.maxDecibels = -18;
-    outputGain.connect(analyser);
+    analyser.smoothingTimeConstant = 0.22;
+    analyser.minDecibels = -95;
+    analyser.maxDecibels = -12;
+    // Снимаем спектр ДО регулятора громкости outputGain, чтобы чувствительность фона
+    // не проседала при комфортной тихой громкости на ПК.
+    visualTapGain.connect(analyser);
   }
   const makeFilter = ({ hz }: (typeof EQUALIZER_BANDS)[number], index: number) => {
     const filter = context.createBiquadFilter();
@@ -303,13 +307,14 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
   const responseFilters = EQUALIZER_BANDS.map(makeFilter);
   input.connect(dryMatchGain);
   dryMatchGain.connect(bypassGain);
-  bypassGain.connect(outputGain);
+  bypassGain.connect(visualTapGain);
   input.connect(filters[0]);
   for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
   filters[filters.length - 1].connect(headroomGain);
   headroomGain.connect(wetMatchGain);
   wetMatchGain.connect(processedGain);
-  processedGain.connect(outputGain);
+  processedGain.connect(visualTapGain);
+  visualTapGain.connect(outputGain);
   bypassGain.gain.value = 1;
   processedGain.gain.value = 0;
   let disposed = false;
@@ -321,7 +326,7 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
       for (const node of [dryMatchGain, filters[0], graph.processor]) {
         if (node) { try { input.disconnect(node); } catch { /* already detached */ } }
       }
-      [...filters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, outputGain].forEach((node) => node.disconnect());
+      [...filters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, visualTapGain, outputGain].forEach((node) => node.disconnect());
       analyser?.disconnect();
       graph.processor?.disconnect();
       graph.processor?.port.close();

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type Hls from "hls.js";
-import { db, getSetting, setSetting } from "./db";
+import { db, getSetting, setSetting, setSettingsBulk } from "./db";
 import { itemStationId, itemToStation, loadProgress } from "./playlistModel";
 import type { FallbackInfo, Playlist, Session, Station } from "./types";
 import { ambient } from "./ambient";
@@ -309,6 +309,9 @@ class Engine {
   /** Потоки, которые EQ-элемент играет через same-origin прокси /api/stream (сервер без CORS). */
   private eqProxyNeeded = new Set<string>();
 
+  /** Кэш поддержки CORS по origin, чтобы повторные переключения станций и треков шли с нулевой задержкой. */
+  private corsOriginCache = new Map<string, boolean>();
+
   /** Доступность прокси-эндпоинта: true/false после первой проверки, null — ещё не проверяли. */
   private eqProxyEndpointOk: boolean | null = null;
 
@@ -343,20 +346,16 @@ class Engine {
     }
   }
 
-  /** Включает Web Audio анализатор спектра для динамического фона без задержек при переключении радиостанций. */
+  /** Включает честный Web Audio анализатор спектра для динамического фона на треках и потоках. */
   setVisualAnalyserWanted(wanted: boolean) {
     if (this.visualAnalyserWanted === wanted) return;
     this.visualAnalyserWanted = wanted;
+    if (wanted) void this.ensureProxyEndpoint();
     const st = this.state.station;
-    const fastSource =
-      !!st &&
-      (st.url.startsWith("blob:") ||
-        st.url.startsWith("local-track://") ||
-        st.url.startsWith("idb-track://") ||
-        this.state.fromCache);
     if (
       wanted &&
-      fastSource &&
+      st &&
+      st.kind !== "lan" &&
       !this.state.fallback &&
       this.audio === this.nativeAudio &&
       this.equalizerFallbackToken !== this.token &&
@@ -540,8 +539,10 @@ class Engine {
           : this.state.queue;
         this.set({ station: fresh, queue: nextQueue });
         if (idChanged) {
-          void setSetting("lastStationId", fresh.id);
-          void setSetting("lastQueue", nextQueue);
+          void setSettingsBulk([
+            ["lastStationId", fresh.id],
+            ["lastQueue", nextQueue],
+          ]);
         }
         if (urlChanged && this.state.status === "playing") {
           void this.play(fresh, nextQueue, { sourcePlaylistId: this.state.sourcePlaylistId, sourceContext: this.state.sourceContext });
@@ -703,15 +704,10 @@ class Engine {
     // «разбудить» звук прямо в обработчике нажатия — на iOS иначе эмбиент потом не запустится
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
-    // Для внешних HTTP-радиопотоков при выключенном эквалайзере НЕ делаем блокирующий CORS-пробник hasCorsAccess(),
-    // чтобы переключение станций оставалось мгновенным; реальный FFT автоматически работает для локальных/офлайн/HLS источников и при включённом EQ.
-    const fastWebAudioSource =
-      station.url.startsWith("blob:") ||
-      station.url.startsWith("local-track://") ||
-      station.url.startsWith("idb-track://") ||
-      station.kind === "hls" ||
-      /\.m3u8(\?|$)/i.test(station.url);
-    const useWebAudio = useEq || (this.visualAnalyserWanted && fastWebAudioSource);
+    // Когда включён динамический фон (visualAnalyserWanted) или эквалайзер, ведём треки/потоки через изолированный
+    // Web Audio граф (с кэшем CORS по origin и мгновенным same-origin прокси /api/stream при отсутствии CORS),
+    // чтобы визуализатор реагировал на РЕАЛЬНУЮ музыку, а не на синтетический метроном.
+    const useWebAudio = useEq || (this.visualAnalyserWanted && station.kind !== "lan");
     // Создаём и будим контекст только по запросу пользователя. Нативный элемент не подключаем к Web Audio.
     const eqReady = useWebAudio && this.ensureEqualizerGraph();
     // обычный запуск станции выключает режим «нет интернета» (эмбиент останавливается)
@@ -745,16 +741,18 @@ class Engine {
     });
     this.setTime({ position: station.resumePos ?? 0, duration: 0 });
     this.applyAudioSettings(this.audio);
-    void setSetting("lastStationId", station.id);
-    void setSetting("lastQueue", this.state.queue);
-    void setSetting("lastSourcePlaylistId", this.state.sourcePlaylistId);
-    void setSetting("lastSourceContext", this.state.sourceContext);
+    const persistedSettings: Array<readonly [string, unknown]> = [
+      ["lastStationId", station.id],
+      ["lastQueue", this.state.queue],
+      ["lastSourcePlaylistId", this.state.sourcePlaylistId],
+      ["lastSourceContext", this.state.sourceContext],
+    ];
     if (!station.id.startsWith("ambient:") && !opts?.autoSkipped) {
       const now = Date.now();
       const snap = { ...station, lastPlayedAt: now };
-      void setSetting("lastStationSnapshot", snap);
-      void setSetting("lastPlayedStation", { station: snap, ts: now });
+      persistedSettings.push(["lastStationSnapshot", snap], ["lastPlayedStation", { station: snap, ts: now }]);
     }
+    void setSettingsBulk(persistedSettings);
     this.updateMediaSession();
     if (!opts?.fallback) this.armConnectWatchdog(station, my);
     try {
@@ -790,8 +788,10 @@ class Engine {
     const now = Date.now();
     if (!station.id.startsWith("ambient:")) {
       const snap = { ...station, lastPlayedAt: now };
-      void setSetting("lastStationSnapshot", snap);
-      void setSetting("lastPlayedStation", { station: snap, ts: now });
+      void setSettingsBulk([
+        ["lastStationSnapshot", snap],
+        ["lastPlayedStation", { station: snap, ts: now }],
+      ]);
     }
     void db.stations.where("id").equals(station.id).modify((s) => {
       s.plays = (s.plays || 0) + 1;
@@ -813,7 +813,13 @@ class Engine {
     this.clearLiveRetry();
     this.bufferSince = null;
     this.notifyEqualizerUnavailable(station.url);
-    this.set({ equalizerAvailability: "unavailable", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison(), status: resume ? "loading" : "paused", error: null });
+    this.set({
+      equalizerAvailability: this.state.equalizer.enabled ? "unavailable" : "idle",
+      equalizerBypass: false,
+      equalizerComparison: emptyEqualizerComparison(),
+      status: resume ? "loading" : "paused",
+      error: null,
+    });
     this.setTime({ position: !this.state.isLive && Number.isFinite(resumePosition) ? resumePosition! : 0, duration: 0 });
     try {
       await this.attach(station, my, resumePosition);
@@ -1277,20 +1283,31 @@ class Engine {
   /* ------------------------------- источник ------------------------------- */
   private async hasCorsAccess(url: string, my: number): Promise<boolean> {
     if (/^(?:blob:|data:)/i.test(url)) return true;
+    let origin = "";
     try {
-      if (new URL(url, location.href).origin === location.origin) return true;
+      const parsed = new URL(url, location.href);
+      origin = parsed.origin;
+      if (origin === location.origin) return true;
+      if (/(?:^|\.)archive\.org$/i.test(parsed.hostname)) return true;
     } catch {
       return false;
     }
+    const cached = this.corsOriginCache.get(origin);
+    if (cached !== undefined) return cached;
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 2_500);
+    const probeMs = this.state.equalizer.enabled ? 2_200 : 750;
+    const timeout = window.setTimeout(() => controller.abort(), probeMs);
     try {
       const response = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: controller.signal });
       if (my !== this.token) return false;
       const allowed = response.ok || response.status === 206;
       void response.body?.cancel().catch(() => undefined);
+      this.corsOriginCache.set(origin, allowed);
       return allowed;
     } catch {
+      if (my === this.token && connectivity.isOnline()) {
+        this.corsOriginCache.set(origin, false);
+      }
       return false;
     } finally {
       clearTimeout(timeout);
@@ -1414,9 +1431,9 @@ class Engine {
       // Probe the exact final URL before connecting it; on failure attach() throws and the native
       // audio element continues with the browser's normal, non-CORS playback path.
       const elementPlaysDirectly = st.kind !== "lan" && !isHlsSource;
-      if (elementPlaysDirectly && !(await this.hasCorsAccess(url, my))) {
-        // Нет CORS у источника — гоним поток через наш same-origin прокси: EQ обрабатывает
-        // ЛЮБОЙ поток. Прокси недоступен (хостинг без функций) — прежний путь нативного звука.
+      if (elementPlaysDirectly && (this.eqProxyNeeded.has(st.url) || !(await this.hasCorsAccess(url, my)))) {
+        // Нет CORS у источника — гоним поток через наш same-origin прокси: EQ и FFT-визуализатор
+        // обрабатывают ЛЮБОЙ поток. Прокси недоступен (хостинг без функций) — прежний путь нативного звука.
         if (await this.ensureProxyEndpoint()) {
           url = this.proxyUrlFor(url);
           this.eqProxyNeeded.add(st.url);
@@ -1443,7 +1460,7 @@ class Engine {
       this.hls = hls;
       hls.on(HlsLib.Events.ERROR, (_e, d) => {
         if (!d.fatal || my !== this.token) return;
-        if (this.audio === this.eqAudio && this.state.equalizer.enabled && this.state.station) {
+        if (this.audio === this.eqAudio && this.state.station) {
           const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : this.state.station.resumePos;
           void this.fallbackEqToNative(this.state.station, my, position);
           return;
@@ -1507,8 +1524,10 @@ class Engine {
     if (!st.id.startsWith("ambient:")) {
       const now = Date.now();
       const snap = { ...st, lastPlayedAt: now };
-      void setSetting("lastStationSnapshot", snap);
-      void setSetting("lastPlayedStation", { station: snap, ts: now });
+      void setSettingsBulk([
+        ["lastStationSnapshot", snap],
+        ["lastPlayedStation", { station: snap, ts: now }],
+      ]);
     }
     if (this.announceOnPlay) {
       this.announceOnPlay = false;
@@ -1632,7 +1651,7 @@ class Engine {
         return;
       }
       finish();
-      if (this.audio === this.eqAudio && this.state.equalizer.enabled) {
+      if (this.audio === this.eqAudio) {
         const currentPosition = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : station.resumePos;
         if (await this.fallbackEqToNative(station, my, currentPosition)) this.recordPlay(station);
         return;
@@ -1695,12 +1714,12 @@ class Engine {
   private onError = () => {
     const my = this.token;
     if (!this.audio.getAttribute("src")) return;
-    if (this.audio === this.eqAudio && this.state.equalizer.enabled && this.state.station) {
+    if (this.audio === this.eqAudio && this.state.station) {
       const st = this.state.station;
       const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : st.resumePos;
       const code = this.eqAudio.error?.code;
       // Проксированный поток оборвался (сеть/лимит длительности функции) — переподключаемся
-      // через прокси, а не сваливаемся на натив без EQ.
+      // через прокси, а не сваливаемся на натив без EQ/FFT.
       if (this.eqProxyNeeded.has(st.url) && (code === 2 || code === 4) && this.eqProxyRetries < 3) {
         this.eqProxyRetries++;
         this.set({ status: "loading" });

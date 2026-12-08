@@ -15,6 +15,17 @@ export interface CoverSource {
 
 /** Если у картинки натуральная ширина ≥ этого значения — считаем её «настоящей обложкой» и растягиваем на плитку. */
 const HI_RES = 220;
+const ARTWORK_META_LIMIT = 600;
+const artworkMetaCache = new Map<string, { w: number; rejected: boolean }>();
+
+function rememberArtworkMeta(url: string, entry: { w: number; rejected: boolean }) {
+  if (artworkMetaCache.has(url)) artworkMetaCache.delete(url);
+  else if (artworkMetaCache.size >= ARTWORK_META_LIMIT) {
+    const oldest = artworkMetaCache.keys().next().value;
+    if (oldest !== undefined) artworkMetaCache.delete(oldest);
+  }
+  artworkMetaCache.set(url, entry);
+}
 
 function corsAttr(url?: string): "anonymous" | undefined {
   if (!url || /^data:/i.test(url)) return undefined;
@@ -47,24 +58,45 @@ export const Cover = memo(function Cover({
   motion?: boolean;
 }) {
   const cleanLogo = artworkUrl(s.logo);
-  const [nat, setNat] = useState<{ url: string; w: number } | null>(null);
-  const [rejected, setRejected] = useState<string | null>(null);
-  const logo = cleanLogo && rejected !== cleanLogo ? cleanLogo : undefined;
+  const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
+  const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
+    cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null
+  );
+  const [rejected, setRejected] = useState<string | null>(() =>
+    cleanLogo && cachedMeta?.rejected ? cleanLogo : null
+  );
+  const isRejected = !!(cleanLogo && (rejected === cleanLogo || cachedMeta?.rejected));
+  const logo = cleanLogo && !isRejected ? cleanLogo : undefined;
   const fallbackGlyph =
     s.icon ||
     (s.kind === "vod" || /подкаст|podcast|музык|music|альбом|album/i.test(`${s.genre ?? ""}`) ? "g:music2" : undefined);
   const Icon = glyphIcon(fallbackGlyph);
-  const natW = nat && nat.url === logo ? nat.w : null;
+  const natW = logo ? (nat && nat.url === logo ? nat.w : cachedMeta && !cachedMeta.rejected ? cachedMeta.w : null) : null;
   const big = natW !== null && natW >= HI_RES;
 
   const handleImgLoad = (el: HTMLImageElement, url: string) => {
+    const known = artworkMetaCache.get(url);
+    if (known) {
+      if (known.rejected) {
+        if (rejected !== url) setRejected(url);
+        return;
+      }
+      if (!nat || nat.url !== url) setNat({ url, w: known.w });
+      return;
+    }
     if (el.naturalWidth < 2 || el.naturalHeight < 2 || isGeneratedWaveformCover(el)) {
+      rememberArtworkMeta(url, { w: 0, rejected: true });
       setRejected(url);
       return;
     }
+    rememberArtworkMeta(url, { w: el.naturalWidth, rejected: false });
     if (!nat || nat.url !== url) {
       setNat({ url, w: el.naturalWidth });
     }
+  };
+
+  const handleImgError = (url: string) => {
+    setRejected(url);
   };
 
   const style: Record<string, string | number> = { "--h": hueOf(s.name) };
@@ -86,24 +118,26 @@ export const Cover = memo(function Cover({
           src={logo}
           alt=""
           loading="lazy"
+          decoding="async"
           crossOrigin={corsAttr(logo)}
           referrerPolicy="no-referrer"
           onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
-          onError={() => setRejected(logo)}
+          onError={() => handleImgError(logo)}
         />
       )}
       {logo && !big && (
         <>
-          <img className="art-bg" src={logo} alt="" aria-hidden loading="lazy" crossOrigin={corsAttr(logo)} referrerPolicy="no-referrer" />
+          <img className="art-bg" src={logo} alt="" aria-hidden loading="lazy" decoding="async" crossOrigin={corsAttr(logo)} referrerPolicy="no-referrer" />
           <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)` }}>
             <img
               src={logo}
               alt=""
               loading="lazy"
+              decoding="async"
               crossOrigin={corsAttr(logo)}
               referrerPolicy="no-referrer"
               onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
-              onError={() => setRejected(logo)}
+              onError={() => handleImgError(logo)}
               ref={(el) => {
                 if (el && el.complete && el.naturalWidth && (!nat || nat.url !== logo)) {
                   handleImgLoad(el, logo);

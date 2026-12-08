@@ -42,6 +42,7 @@
 .page-enter { animation: page-in 0.5s var(--ease) both; }
 .pop-in { animation: pop-in 0.35s var(--spring) both; }
 .fade-in { animation: fade-in 0.3s ease both; }
+.cv-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 
 /* «Меньше анимаций» — настройка + системный prefers-reduced-motion */
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {

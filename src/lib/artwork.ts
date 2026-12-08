@@ -19,14 +19,24 @@ export function isPlaceholderArtwork(source?: string | null): boolean {
   return /(?:^|[\/_.-])(?:waveform|spectrogram|__ia|itemimage|_thumb|audio[-_]?preview|visuali[sz]ation)(?=$|[\/_.?#-])/i.test(normalized);
 }
 
+let waveformProbeCtx: CanvasRenderingContext2D | null | undefined;
+
+function getWaveformProbeContext(): CanvasRenderingContext2D | null {
+  if (waveformProbeCtx !== undefined) return waveformProbeCtx;
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  waveformProbeCtx = canvas.getContext("2d", { willReadFrequently: true });
+  return waveformProbeCtx;
+}
+
 /** Detects Archive-style black-and-tinted/light audio wave thumbnails, including saved data URLs. */
 export function isGeneratedWaveformCover(image: HTMLImageElement): boolean {
   if (typeof document === "undefined" || !image.complete || image.naturalWidth < 32 || image.naturalHeight < 32) return false;
   try {
     const side = Math.min(image.naturalWidth, image.naturalHeight);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 32;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const context = getWaveformProbeContext();
     if (!context) return false;
     // White backdrop so transparent wave cutouts inside black PNGs also register as bright center bands
     context.fillStyle = "#ffffff";
