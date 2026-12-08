@@ -692,7 +692,7 @@ function Appearance() {
                 className={cn("min-w-0 rounded-2xl border p-2 text-left transition active:scale-95 sm:p-2.5", ap.artMotion === id ? "border-ink bg-tint-soft" : "border-line hover:bg-surface-2")}
               >
                 <div className="relative">
-                  <div data-art={id} className="art aspect-[4/3] w-full !rounded-xl" data-playing="true">
+                  <div data-art={id} className="art aspect-[4/3] w-full !rounded-xl" data-playing="true" style={{ ["--h" as string]: "var(--tint-h)" }}>
                     {id === "rings" && [0, 1, 2].map((i) => <span key={i} className="art-ring !block" style={{ ["--i" as string]: i }} />)}
                     {id === "drift" && (
                       <>

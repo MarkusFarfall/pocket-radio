@@ -120,7 +120,7 @@ function makeLookAtWithRoll(
 const PARTICLE_VS = `
 uniform mat4 uProj;
 uniform mat4 uView;
-uniform float uTime, uBass, uMid, uHigh, uSub, uPulse, uMorph, uSize, uPixel, uPresence, uCharge, uAspect;
+uniform float uTime, uBass, uMid, uHigh, uSub, uPulse, uMorph, uSize, uPixel, uPresence, uCharge, uAspect, uHasWaves;
 uniform vec2 uMouse;
 uniform vec4 uWaves[4];
 attribute vec3 aPos;
@@ -145,28 +145,40 @@ void main() {
   vec2 ndc = cp.xy / max(0.0001, cp.w);
 
   // Силовое поле курсора в экранном пространстве: отталкивание, при удержании — притяжение
-  vec2 d = ndc - uMouse;
-  d.x *= uAspect;
-  float dl = length(d) + 1e-4;
-  float f = uPresence * exp(-dl * dl * 14.0) * 0.22 * mix(1.0, -2.2, uCharge);
-  vec2 push = (d / dl) * f;
+  vec2 push = vec2(0.0);
   float glow = 0.0;
+  if (uPresence > 0.004) {
+    vec2 d = ndc - uMouse;
+    d.x *= uAspect;
+    float dl2 = dot(d, d);
+    if (dl2 < 0.55) {
+      float dl = sqrt(dl2) + 1e-4;
+      float f = uPresence * exp(-dl2 * 14.0) * 0.22 * mix(1.0, -2.2, uCharge);
+      push += (d / dl) * f;
+      glow += abs(f) * 2.0;
+    }
+  }
 
-  for (int i = 0; i < 4; i++) {
-    vec4 w = uWaves[i];
-    vec2 wd = ndc - w.xy;
-    wd.x *= uAspect;
-    float wl = length(wd) + 1e-4;
-    float ring = exp(-pow((wl - w.z * 1.4) * 7.0, 2.0)) * w.w * exp(-w.z * 1.3);
-    push += (wd / wl) * ring * 0.12;
-    glow += ring;
+  if (uHasWaves > 0.5) {
+    for (int i = 0; i < 4; i++) {
+      vec4 w = uWaves[i];
+      if (w.w > 0.002 && w.z < 3.2) {
+        vec2 wd = ndc - w.xy;
+        wd.x *= uAspect;
+        float wl = length(wd) + 1e-4;
+        float dr = (wl - w.z * 1.4) * 7.0;
+        float ring = exp(-dr * dr) * w.w * exp(-w.z * 1.3);
+        push += (wd / wl) * ring * 0.12;
+        glow += ring;
+      }
+    }
   }
 
   push.x /= max(0.01, uAspect);
   cp.xy += push * cp.w;
   gl_Position = cp;
   vR = aRnd;
-  vGlow = glow + abs(f) * 2.0;
+  vGlow = glow;
   gl_PointSize = uSize * uPixel * (0.5 + aRnd) * (1.0 + uHigh * 0.7 + glow * 1.5 + uPulse * 0.3) * (6.0 / max(0.65, -mv.z));
 }
 `;
@@ -269,8 +281,22 @@ export function createPulsarEngine(
   canvas: HTMLCanvasElement,
   variant: "shell" | "stage" | "preview" = "shell"
 ): DynamicSceneEngine {
-  const gl = (canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, powerPreference: "high-performance" }) ||
-    canvas.getContext("webgl", { antialias: false, depth: false, stencil: false, powerPreference: "high-performance" })) as WebGLRenderingContext | null;
+  const gl = (canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    preserveDrawingBuffer: false,
+    powerPreference: "high-performance",
+  }) ||
+    canvas.getContext("webgl", {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+      powerPreference: "high-performance",
+    })) as WebGLRenderingContext | null;
 
   const waves = [
     [0, 0, 9, 0],
@@ -350,7 +376,7 @@ export function createPulsarEngine(
     return p;
   };
 
-  const particleCount = variant === "preview" ? 5500 : variant === "stage" ? 64000 : 42000;
+  const particleCount = variant === "preview" ? 4800 : variant === "stage" ? 38000 : 18500;
   const posArr = new Float32Array(particleCount * 3);
   const startArr = new Float32Array(particleCount * 3);
   const rndArr = new Float32Array(particleCount);
@@ -398,6 +424,7 @@ export function createPulsarEngine(
     uPresence: gl.getUniformLocation(particleProg, "uPresence"),
     uCharge: gl.getUniformLocation(particleProg, "uCharge"),
     uAspect: gl.getUniformLocation(particleProg, "uAspect"),
+    uHasWaves: gl.getUniformLocation(particleProg, "uHasWaves"),
     uMouse: gl.getUniformLocation(particleProg, "uMouse"),
     uWaves: [0, 1, 2, 3].map((i) => gl.getUniformLocation(particleProg, `uWaves[${i}]`)),
     uC1: gl.getUniformLocation(particleProg, "uC1"),
@@ -491,8 +518,8 @@ export function createPulsarEngine(
     destroyFbo(sceneFbo);
     destroyFbo(bloomA);
     destroyFbo(bloomB);
-    const bw = Math.max(2, Math.floor(cw * 0.45));
-    const bh = Math.max(2, Math.floor(ch * 0.45));
+    const bw = Math.max(2, Math.floor(cw * 0.35));
+    const bh = Math.max(2, Math.floor(ch * 0.35));
     sceneFbo = createFbo(cw, ch);
     bloomA = createFbo(bw, bh);
     bloomB = createFbo(bw, bh);
@@ -548,9 +575,13 @@ export function createPulsarEngine(
         morph = Math.min(1, morph + dt / 1.85);
       }
 
-      for (let i = 0; i < 4; i++) waves[i][2] += dt;
       if (audio.beat) {
         waves[waveIdx++ % 4] = [0, 0, 0, 0.28 + audio.bass * 0.34];
+      }
+      let hasActiveWaves = 0;
+      for (let i = 0; i < 4; i++) {
+        waves[i][2] += dt;
+        if (waves[i][3] > 0.002 && waves[i][2] < 3.2) hasActiveWaves = 1;
       }
 
       // Камера: автовращение + пользовательская инерция перетаскивания
@@ -607,15 +638,17 @@ export function createPulsarEngine(
       gl.uniform1f(pLoc.uPulse, audio.pulse);
       gl.uniform1f(pLoc.uMorph, morph);
       const logicalH = canvas.height / Math.max(0.5, curDpr);
+      const densityBoost = variant === "shell" ? 1.18 : 1.0;
       const scaledSize =
         variant === "preview"
-          ? clamp(logicalH / 115, 1.15, 1.65)
-          : clamp(logicalH / 420, 1.65, 2.35);
+          ? clamp(logicalH / 115, 1.2, 1.7)
+          : clamp(logicalH / 400, 1.7, 2.45) * densityBoost;
       gl.uniform1f(pLoc.uSize, scaledSize);
       gl.uniform1f(pLoc.uPixel, curDpr);
       gl.uniform1f(pLoc.uPresence, inp.presence);
       gl.uniform1f(pLoc.uCharge, inp.charge);
       gl.uniform1f(pLoc.uAspect, aspect);
+      gl.uniform1f(pLoc.uHasWaves, hasActiveWaves);
       gl.uniform2f(pLoc.uMouse, inp.nx, inp.ny);
       gl.uniform1f(pLoc.uIsLight, pal.isLightMix);
 
@@ -623,9 +656,11 @@ export function createPulsarEngine(
       gl.uniform3f(pLoc.uC2, pal.secondary.r / 255, pal.secondary.g / 255, pal.secondary.b / 255);
       gl.uniform3f(pLoc.uC3, pal.accent.r / 255, pal.accent.g / 255, pal.accent.b / 255);
 
-      for (let i = 0; i < 4; i++) {
-        const wv = waves[i];
-        gl.uniform4f(pLoc.uWaves[i], wv[0], wv[1], wv[2], wv[3]);
+      if (hasActiveWaves) {
+        for (let i = 0; i < 4; i++) {
+          const wv = waves[i];
+          gl.uniform4f(pLoc.uWaves[i], wv[0], wv[1], wv[2], wv[3]);
+        }
       }
 
       gl.drawArrays(gl.POINTS, 0, drawCount);

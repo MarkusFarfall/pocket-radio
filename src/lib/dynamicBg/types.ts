@@ -115,34 +115,84 @@ export function rgbCss(c: RgbColor, alpha = 1): string {
   return `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${alpha.toFixed(3)})`;
 }
 
+function stepRgbMut(cur: RgbColor, tgt: RgbColor, k: number): number {
+  const dr = tgt.r - cur.r;
+  const dg = tgt.g - cur.g;
+  const db = tgt.b - cur.b;
+  cur.r += dr * k;
+  cur.g += dg * k;
+  cur.b += db * k;
+  return Math.abs(dr) + Math.abs(dg) + Math.abs(db);
+}
+
 export class SmoothPalette {
   state: SmoothPaletteState;
-  private target: DynamicBgPalette;
+  transitioning = false;
+  private tgtBg: RgbColor;
+  private tgtBgAlt: RgbColor;
+  private tgtPrimary: RgbColor;
+  private tgtSecondary: RgbColor;
+  private tgtAccent: RgbColor;
+  private tgtLight: number;
 
   constructor(initial: DynamicBgPalette) {
-    this.target = initial;
+    this.tgtBg = hexToRgb(initial.bg);
+    this.tgtBgAlt = hexToRgb(initial.bgAlt);
+    this.tgtPrimary = hexToRgb(initial.primary);
+    this.tgtSecondary = hexToRgb(initial.secondary);
+    this.tgtAccent = hexToRgb(initial.accent);
+    this.tgtLight = initial.isLight ? 1 : 0;
     this.state = {
-      bg: hexToRgb(initial.bg),
-      bgAlt: hexToRgb(initial.bgAlt),
-      primary: hexToRgb(initial.primary),
-      secondary: hexToRgb(initial.secondary),
-      accent: hexToRgb(initial.accent),
-      isLightMix: initial.isLight ? 1 : 0,
+      bg: { ...this.tgtBg },
+      bgAlt: { ...this.tgtBgAlt },
+      primary: { ...this.tgtPrimary },
+      secondary: { ...this.tgtSecondary },
+      accent: { ...this.tgtAccent },
+      isLightMix: this.tgtLight,
     };
   }
 
   setTarget(next: DynamicBgPalette) {
-    this.target = next;
+    this.tgtBg = hexToRgb(next.bg);
+    this.tgtBgAlt = hexToRgb(next.bgAlt);
+    this.tgtPrimary = hexToRgb(next.primary);
+    this.tgtSecondary = hexToRgb(next.secondary);
+    this.tgtAccent = hexToRgb(next.accent);
+    this.tgtLight = next.isLight ? 1 : 0;
+    this.transitioning = true;
   }
 
   update(dt: number): SmoothPaletteState {
+    if (!this.transitioning) return this.state;
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * 4.4);
-    this.state.bg = lerpRgb(this.state.bg, hexToRgb(this.target.bg), k);
-    this.state.bgAlt = lerpRgb(this.state.bgAlt, hexToRgb(this.target.bgAlt), k);
-    this.state.primary = lerpRgb(this.state.primary, hexToRgb(this.target.primary), k);
-    this.state.secondary = lerpRgb(this.state.secondary, hexToRgb(this.target.secondary), k);
-    this.state.accent = lerpRgb(this.state.accent, hexToRgb(this.target.accent), k);
-    this.state.isLightMix = lerpNum(this.state.isLightMix, this.target.isLight ? 1 : 0, k);
+    let delta = 0;
+    delta += stepRgbMut(this.state.bg, this.tgtBg, k);
+    delta += stepRgbMut(this.state.bgAlt, this.tgtBgAlt, k);
+    delta += stepRgbMut(this.state.primary, this.tgtPrimary, k);
+    delta += stepRgbMut(this.state.secondary, this.tgtSecondary, k);
+    delta += stepRgbMut(this.state.accent, this.tgtAccent, k);
+    const dl = this.tgtLight - this.state.isLightMix;
+    this.state.isLightMix += dl * k;
+    delta += Math.abs(dl) * 255;
+    if (delta < 0.8) {
+      this.state.bg.r = this.tgtBg.r;
+      this.state.bg.g = this.tgtBg.g;
+      this.state.bg.b = this.tgtBg.b;
+      this.state.bgAlt.r = this.tgtBgAlt.r;
+      this.state.bgAlt.g = this.tgtBgAlt.g;
+      this.state.bgAlt.b = this.tgtBgAlt.b;
+      this.state.primary.r = this.tgtPrimary.r;
+      this.state.primary.g = this.tgtPrimary.g;
+      this.state.primary.b = this.tgtPrimary.b;
+      this.state.secondary.r = this.tgtSecondary.r;
+      this.state.secondary.g = this.tgtSecondary.g;
+      this.state.secondary.b = this.tgtSecondary.b;
+      this.state.accent.r = this.tgtAccent.r;
+      this.state.accent.g = this.tgtAccent.g;
+      this.state.accent.b = this.tgtAccent.b;
+      this.state.isLightMix = this.tgtLight;
+      this.transitioning = false;
+    }
     return this.state;
   }
 }

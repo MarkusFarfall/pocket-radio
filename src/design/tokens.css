@@ -11,16 +11,8 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Анимируемый оттенок: transition по кастомному свойству */
-@property --tint-h {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 118;
-}
-
 :root {
   --tint-h: 118;
-  transition: --tint-h 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* нейтральная палитра — светлая */
   --bg: #f1efe8;
@@ -108,32 +100,30 @@
 /* ------------------------------- база ------------------------------- */
 html {
   font-family: var(--font-sans);
-  background: var(--dyn-bg, var(--bg));
+  background: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
-  transition: --tint-h 0.9s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.65s ease, color 0.45s ease;
 }
 body {
   margin: 0;
-  background: var(--dyn-bg, var(--bg));
+  background: var(--bg);
   overscroll-behavior: none;
-  transition: background-color 0.65s ease;
 }
 
-/* Режим динамического фона: матовое адаптивное стекло с сохранением высокой контрастности текста */
+/* Режим динамического фона: полупрозрачное стекло без тяжёлого пересчёта стилей всего DOM */
 :root[data-dynbg="on"] {
-  --surface: color-mix(in oklab, #fbfaf6 76%, oklch(0.95 0.03 var(--tint-h)) 6%);
-  --surface-2: color-mix(in oklab, #e8e5db 68%, transparent);
-  --line: oklch(0.25 0.04 var(--tint-h) / 0.14);
-  --island-bg: oklch(0.985 0.015 var(--tint-h) / 0.86);
+  --surface: rgb(252 251 247 / 0.84);
+  --surface-2: rgb(233 230 220 / 0.74);
+  --line: rgb(24 24 20 / 0.11);
+  --island-bg: oklch(0.985 0.015 var(--tint-h) / 0.88);
 }
 :root.dark[data-dynbg="on"] {
-  --surface: color-mix(in oklab, #14161f 72%, oklch(0.24 0.04 var(--tint-h)) 10%);
-  --surface-2: color-mix(in oklab, #222533 64%, transparent);
-  --line: oklch(0.92 0.04 var(--tint-h) / 0.14);
-  --island-bg: oklch(0.18 0.032 var(--tint-h) / 0.84);
+  --surface: rgb(19 21 30 / 0.78);
+  --surface-2: rgb(32 35 48 / 0.72);
+  --line: rgb(255 255 255 / 0.11);
+  --island-bg: oklch(0.18 0.032 var(--tint-h) / 0.86);
 }
 ::selection {
   background: var(--tint);

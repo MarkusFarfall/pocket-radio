@@ -539,11 +539,11 @@ export function Stage(props: StageProps) {
               <div
                 className={cn(
                   "stage-in flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:gap-6",
-                  stageDynActive && "rounded-[28px] p-3.5 sm:p-5 lg:bg-current/[0.045] lg:backdrop-blur-md"
+                  stageDynActive && "rounded-[28px] p-3.5 sm:p-5 lg:border lg:border-current/10 lg:bg-current/[0.06]"
                 )}
                 style={
                   stageDynActive && !dynPalette.isLight
-                    ? { textShadow: "0 2px 16px rgba(0, 0, 0, 0.65)" }
+                    ? { textShadow: "0 2px 14px rgba(0, 0, 0, 0.65)" }
                     : undefined
                 }
               >
@@ -689,7 +689,7 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, o
       data-dynbg-ui="true"
       className={cn(
         "rise mb-2 rounded-[28px] p-4 lg:p-5",
-        dynBg ? "border border-current/12 bg-current/[0.08] backdrop-blur-xl" : "bg-current/[0.065]"
+        dynBg ? "border border-current/12 bg-current/[0.085]" : "bg-current/[0.065]"
       )}
       style={{ ["--i" as string]: 6, animationDelay: ".45s" }}
     >

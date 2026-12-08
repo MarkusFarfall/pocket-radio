@@ -90,7 +90,6 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const lastPlayed = useLastPlayedStation();
 
   const p = usePlayer();
-  const pt = usePlayerTime();
   const ap = useAppearance();
   const savedStation = useSavedStation(p.station);
   const dragging = useFileDrop();
@@ -405,7 +404,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const playStatus: PlayStatus = toPlayStatus(p.status);
 
-  const snap: PlayerSnapshot = useMemo(
+  const baseSnap: Omit<PlayerSnapshot, "position" | "duration"> = useMemo(
     () => ({
       station: activeStation,
       status: playStatus,
@@ -413,8 +412,6 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       volume: p.volume,
       muted: p.muted,
       isLive: p.isLive,
-      position: pt.position,
-      duration: pt.duration,
       sleepAt: p.sleepAt,
       queue: queueStations,
       history: p.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
@@ -424,7 +421,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       equalizerOn: p.equalizer.enabled && !p.equalizerBypass,
       delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, pt.position, pt.duration, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.delay]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.delay]
   );
 
   const actions: PlayerActions = useMemo(
@@ -656,8 +653,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         banner={banner}
         player={
           activeStation ? (
-            <MiniPlayer
-              p={snap}
+            <MiniPlayerConnected
+              baseSnap={baseSnap}
               a={actions}
               onEqualizer={() => setEqOpen(true)}
               onOpen={(rect) => {
@@ -775,12 +772,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         )}
       </AppShell>
 
-      <Stage
+      <StageConnected
         open={stageOpen && !!activeStation}
         origin={origin}
         onClose={() => setStageOpen(false)}
         onGoSource={handleGoSource}
-        p={snap}
+        baseSnap={baseSnap}
         a={actions}
         onEqualizer={() => setEqOpen(true)}
         onQr={setQrStation}
@@ -957,3 +954,37 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     </>
   );
 }
+
+function MiniPlayerConnected({
+  baseSnap,
+  a,
+  onOpen,
+  onEqualizer,
+}: {
+  baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
+  a: PlayerActions;
+  onOpen: (origin: DOMRect) => void;
+  onEqualizer?: () => void;
+}) {
+  const pt = usePlayerTime();
+  const snap: PlayerSnapshot = useMemo(
+    () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
+    [baseSnap, pt.position, pt.duration]
+  );
+  return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} />;
+}
+
+function StageConnected({
+  baseSnap,
+  ...rest
+}: Omit<React.ComponentProps<typeof Stage>, "p"> & {
+  baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
+}) {
+  const pt = usePlayerTime();
+  const snap: PlayerSnapshot = useMemo(
+    () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
+    [baseSnap, pt.position, pt.duration]
+  );
+  return <Stage {...rest} p={snap} />;
+}
+

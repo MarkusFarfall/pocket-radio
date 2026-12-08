@@ -44,7 +44,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
         >
           <Cover s={s} size="fill" playing={playing} className="transition-transform duration-500 group-hover:scale-[1.025]" />
           {current && (
-            <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/65 px-2 text-tint backdrop-blur-md">
+            <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/75 px-2 text-tint">
               <Eq active={!!playing} className="!h-3" />
             </span>
           )}
@@ -57,7 +57,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
             </span>
           )}
           {cached && (
-            <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur" title="Доступно офлайн">
+            <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-white" title="Доступно офлайн">
               <Download size={12} />
             </span>
           )}
@@ -90,8 +90,8 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           aria-label={s.favorite ? "Убрать из избранного" : "В избранное"}
           aria-pressed={s.favorite}
           className={cn(
-            "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full backdrop-blur transition-all duration-300 active:scale-75",
-            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/35 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100"
+            "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full transition-all duration-300 active:scale-75",
+            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/50 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100"
           )}
         >
           <Heart size={15} fill={s.favorite ? "currentColor" : "none"} />
@@ -131,12 +131,12 @@ export const StationCompactCard = memo(function StationCompactCard({
         >
           <Cover s={s} size="fill" playing={playing} className="transition-transform duration-300 group-hover:scale-[1.03]" />
           {current && (
-            <span className="absolute left-1.5 top-1.5 inline-flex h-5 items-center rounded-full bg-black/65 px-1.5 text-tint backdrop-blur-md">
+            <span className="absolute left-1.5 top-1.5 inline-flex h-5 items-center rounded-full bg-black/75 px-1.5 text-tint">
               <Eq active={!!playing} className="!h-2.5" />
             </span>
           )}
           {cached && (
-            <span className="absolute bottom-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/55 text-white backdrop-blur" title="Доступно офлайн">
+            <span className="absolute bottom-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white" title="Доступно офлайн">
               <Download size={10} />
             </span>
           )}
@@ -174,7 +174,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onMore}
           aria-label="Действия"
-          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover:opacity-100"
+          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100"
         >
           <Ellipsis size={14} />
         </button>

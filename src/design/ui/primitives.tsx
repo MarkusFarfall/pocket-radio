@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Search, UserRound, X, type LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { getStockAvatar, type StockAvatar } from "../../lib/avatars";
@@ -285,14 +285,25 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLSpanElement>(null);
   const [d, setD] = useState(0);
-  useLayoutEffect(() => {
+  useEffect(() => {
     const o = outer.current, i = inner.current;
     if (!o || !i) return;
-    const measure = () => setD(Math.max(0, i.scrollWidth - o.clientWidth) > 3 ? i.scrollWidth - o.clientWidth + 8 : 0);
+    let raf = 0;
+    const measure = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const diff = i.scrollWidth - o.clientWidth;
+        const next = diff > 3 ? diff + 8 : 0;
+        setD((prev) => (prev === next ? prev : next));
+      });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(o);
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [children]);
   return (
     <div ref={outer} className={cn("overflow-hidden", className)}>

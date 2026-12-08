@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Activity, CheckSquare, Download, Filter, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -80,27 +80,49 @@ export function Catalog(p: CatalogProps) {
     return r;
   }, [stations, q, val, facet, sort]);
 
-  const queue = list.map((s) => s.id);
-  const card = (s: Station, i: number) => ({
-    s,
-    i,
-    current: nowId === s.id,
-    playing: nowId === s.id && nowPlaying,
-    cached: cachedIds.has(s.id),
-    onPlay: () => onPlay(s, queue),
-    onMore: () => onMore(s),
-    onFav: onFav ? () => onFav(s) : undefined,
-    select: {
-      on: selecting,
-      picked: picked.has(s.id),
-      toggle: () =>
-        setPicked((x) => {
-          const n = new Set(x);
-          n.has(s.id) ? n.delete(s.id) : n.add(s.id);
-          return n;
-        }),
-    },
-  });
+  const queue = useMemo(() => list.map((s) => s.id), [list]);
+  const latestRef = useRef({ queue, onPlay, onMore, onFav });
+  latestRef.current = { queue, onPlay, onMore, onFav };
+  const handlersRef = useRef(
+    new Map<string, { s: Station; play: () => void; more: () => void; fav: () => void; togglePick: () => void }>()
+  );
+
+  const getHandlers = (s: Station) => {
+    let entry = handlersRef.current.get(s.id);
+    if (!entry) {
+      entry = {
+        s,
+        play: () => latestRef.current.onPlay(entry!.s, latestRef.current.queue),
+        more: () => latestRef.current.onMore(entry!.s),
+        fav: () => latestRef.current.onFav?.(entry!.s),
+        togglePick: () =>
+          setPicked((x) => {
+            const n = new Set(x);
+            n.has(s.id) ? n.delete(s.id) : n.add(s.id);
+            return n;
+          }),
+      };
+      handlersRef.current.set(s.id, entry);
+    } else {
+      entry.s = s;
+    }
+    return entry;
+  };
+
+  const card = (s: Station, i: number) => {
+    const h = getHandlers(s);
+    return {
+      s,
+      i,
+      current: nowId === s.id,
+      playing: nowId === s.id && nowPlaying,
+      cached: cachedIds.has(s.id),
+      onPlay: h.play,
+      onMore: h.more,
+      onFav: onFav ? h.fav : undefined,
+      select: selecting ? { on: true, picked: picked.has(s.id), toggle: h.togglePick } : undefined,
+    };
+  };
   const ids = [...picked];
   const exitSelect = () => {
     setSelecting(false);
@@ -181,7 +203,7 @@ export function Catalog(p: CatalogProps) {
         </EmptyState>
       ) : (
         <>
-          <div className="sticky top-0 z-20 -mx-4 space-y-3 bg-bg/90 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10">
+          <div className="sticky top-0 z-20 -mx-4 space-y-3 bg-bg/92 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10 [:root[data-dynbg='on']_&]:bg-surface [:root[data-dynbg='on']_&]:backdrop-blur-none">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
               <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>

@@ -343,13 +343,20 @@ class Engine {
     }
   }
 
-  /** Включает Web Audio анализатор спектра для динамического фона (с тихим фолбэком на nativeAudio при отсутствии CORS). */
+  /** Включает Web Audio анализатор спектра для динамического фона без задержек при переключении радиостанций. */
   setVisualAnalyserWanted(wanted: boolean) {
     if (this.visualAnalyserWanted === wanted) return;
     this.visualAnalyserWanted = wanted;
+    const st = this.state.station;
+    const fastSource =
+      !!st &&
+      (st.url.startsWith("blob:") ||
+        st.url.startsWith("local-track://") ||
+        st.url.startsWith("idb-track://") ||
+        this.state.fromCache);
     if (
       wanted &&
-      this.state.station &&
+      fastSource &&
       !this.state.fallback &&
       this.audio === this.nativeAudio &&
       this.equalizerFallbackToken !== this.token &&
@@ -696,7 +703,15 @@ class Engine {
     // «разбудить» звук прямо в обработчике нажатия — на iOS иначе эмбиент потом не запустится
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
-    const useWebAudio = useEq || this.visualAnalyserWanted;
+    // Для внешних HTTP-радиопотоков при выключенном эквалайзере НЕ делаем блокирующий CORS-пробник hasCorsAccess(),
+    // чтобы переключение станций оставалось мгновенным; реальный FFT автоматически работает для локальных/офлайн/HLS источников и при включённом EQ.
+    const fastWebAudioSource =
+      station.url.startsWith("blob:") ||
+      station.url.startsWith("local-track://") ||
+      station.url.startsWith("idb-track://") ||
+      station.kind === "hls" ||
+      /\.m3u8(\?|$)/i.test(station.url);
+    const useWebAudio = useEq || (this.visualAnalyserWanted && fastWebAudioSource);
     // Создаём и будим контекст только по запросу пользователя. Нативный элемент не подключаем к Web Audio.
     const eqReady = useWebAudio && this.ensureEqualizerGraph();
     // обычный запуск станции выключает режим «нет интернета» (эмбиент останавливается)

@@ -341,6 +341,9 @@ function persistAppearance(next: Appearance) {
 
 let state: Appearance = readStoredAppearance();
 let stationHue: number | null = null;
+let hueRafId = 0;
+let cachedPaletteKey = "";
+let cachedPalette: DynamicBgPalette | null = null;
 const subs = new Set<() => void>();
 
 function systemDark() {
@@ -429,9 +432,6 @@ function apply() {
   root.dataset.dynbg = shellDynActive ? "on" : "off";
   if (state.dynamicBg) {
     const pal = resolveDynamicPalette(state);
-    root.style.setProperty("--dyn-bg", pal.bg);
-    root.style.setProperty("--dyn-bg-alt", pal.bgAlt);
-    root.style.setProperty("--dyn-primary", pal.primary);
     root.style.setProperty("--dyn-intensity", String(state.dynamicBgIntensity));
     // Чем выше интенсивность фона, тем прозрачнее вуаль, но с гарантированным порогом контраста для текста
     const veilAlpha = dark
@@ -441,9 +441,6 @@ function apply() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", pal.bg);
   } else {
-    root.style.removeProperty("--dyn-bg");
-    root.style.removeProperty("--dyn-bg-alt");
-    root.style.removeProperty("--dyn-primary");
     root.style.removeProperty("--dyn-intensity");
     root.style.removeProperty("--dyn-veil");
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -473,14 +470,33 @@ export function setAppearance(patch: Partial<Appearance>, opts?: { sync?: boolea
   subs.forEach((f) => f());
 }
 
-/** Вызывайте при смене текущей станции: интерфейс и динамический фон плавно перекрасятся. */
+function getPaletteSnapshot(): DynamicBgPalette {
+  const isLightTheme = resolvedTheme(state.mode) === "light";
+  const okHue = state.accentHue ?? (state.tintByStation && stationHue != null ? stationHue : FALLBACK_HUE);
+  const key = `${state.dynamicBgPalette}|${isLightTheme ? 1 : 0}|${okHue}`;
+  if (cachedPalette && cachedPaletteKey === key) return cachedPalette;
+  cachedPaletteKey = key;
+  cachedPalette = resolveDynamicPalette(state);
+  return cachedPalette;
+}
+
+/** Вызывайте при смене текущей станции: интерфейс и динамический фон плавно перекрасятся без блокировки кадра клика. */
 export function setStationHue(hue: number | null) {
   if (stationHue === hue) return;
   stationHue = hue;
-  apply();
-  if (state.dynamicBg && state.dynamicBgPalette === "station") {
-    subs.forEach((f) => f());
+  if (typeof window === "undefined") {
+    apply();
+    return;
   }
+  if (hueRafId) cancelAnimationFrame(hueRafId);
+  hueRafId = requestAnimationFrame(() => {
+    hueRafId = 0;
+    apply();
+    if (state.dynamicBg && state.dynamicBgPalette === "station") {
+      getPaletteSnapshot();
+      subs.forEach((f) => f());
+    }
+  });
 }
 
 export function useAppearance(): Appearance {
@@ -500,8 +516,14 @@ export function useResolvedTheme(): "light" | "dark" {
 }
 
 export function useDynamicPalette(): DynamicBgPalette {
-  const a = useAppearance();
-  return resolveDynamicPalette(a);
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    getPaletteSnapshot,
+    getPaletteSnapshot
+  );
 }
 
 export function initTheme() {

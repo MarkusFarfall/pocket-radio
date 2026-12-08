@@ -79,7 +79,7 @@ export function AppShell(p: ShellProps) {
       )}
       <div id="app-shell" className={cn("relative z-10 flex h-dvh overflow-hidden text-ink", shellDynActive ? "bg-transparent" : "bg-bg")}>
         {/* ---------- боковая панель (ПК) ---------- */}
-        <aside className={cn("hidden w-[17.5rem] shrink-0 flex-col border-r border-line p-5 lg:flex", shellDynActive && "bg-surface/65 backdrop-blur-2xl")}>
+        <aside className={cn("hidden w-[17.5rem] shrink-0 flex-col border-r border-line p-5 lg:flex", shellDynActive && "bg-surface")}>
         <div className="flex items-center gap-3 px-1.5 pt-1">
           <Logo size={40} />
           <div className="font-display text-[1.02rem] font-bold leading-[1.05] tracking-[-0.03em]">Pocket<br />Radio</div>
@@ -109,7 +109,7 @@ export function AppShell(p: ShellProps) {
 
       <div className="relative flex min-w-0 flex-1 flex-col">
         {/* ---------- верхняя панель ---------- */}
-        <header className={cn("z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line/70 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:h-[4.5rem] lg:border-transparent lg:px-10 lg:pt-0 box-content", shellDynActive ? "bg-surface/55 lg:bg-transparent" : "bg-bg/85")}>
+        <header className={cn("z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line/70 px-4 pt-[env(safe-area-inset-top)] lg:h-[4.5rem] lg:border-transparent lg:px-10 lg:pt-0 box-content", shellDynActive ? "bg-surface lg:bg-transparent" : "bg-bg/85 backdrop-blur-xl")}>
           <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:hidden">
             <Logo size={34} />
             <div key={current.id} className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em]" style={{ animation: "rise .45s var(--ease) both" }}>{current.label}</div>

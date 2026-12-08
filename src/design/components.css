@@ -66,7 +66,7 @@
     height: 2.75rem; padding: 0 1.15rem; border-radius: var(--r-ctl);
     font-weight: 600; font-size: 0.9rem; line-height: 1; white-space: nowrap; user-select: none;
     border: 1px solid transparent;
-    transition: transform 0.2s var(--spring), background-color 0.2s, color 0.2s, border-color 0.2s, filter 0.2s, opacity 0.2s;
+    transition: transform 0.2s var(--spring), background-color 0.45s ease, color 0.35s ease, border-color 0.35s ease, filter 0.2s, opacity 0.2s;
   }
   .btn:active:not(:disabled) { transform: scale(0.95); }
   .btn:disabled { opacity: 0.42; cursor: not-allowed; }
@@ -180,21 +180,19 @@
     border-radius: var(--r-card);
     transition: background-color 0.45s ease, border-color 0.45s ease;
   }
+  /* В режиме динамического фона НЕ вешаем backdrop-filter на каждую из десятков карточек:
+     размывать уже плавный шейдер 30 раз за кадр бьёт по композитору GPU без визуальной пользы.
+     Полупрозрачное тонированное стекло + тонкий блик грани дают ту же воздушность при 60 FPS. */
   :root[data-dynbg="on"] .card {
-    background: color-mix(in oklab, var(--surface) 78%, transparent);
-    backdrop-filter: blur(18px) saturate(1.28);
-    -webkit-backdrop-filter: blur(18px) saturate(1.28);
-    box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.18), 0 1px 0 0 rgb(255 255 255 / 0.06) inset;
+    box-shadow: 0 10px 28px -18px rgb(0 0 0 / 0.22), 0 1px 0 0 rgb(255 255 255 / 0.07) inset;
   }
   :root[data-dynbg="on"] .hero {
-    background: color-mix(in oklab, var(--hero-bg) 78%, transparent);
-    backdrop-filter: blur(20px) saturate(1.3);
-    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    background: color-mix(in oklab, var(--hero-bg) 82%, transparent);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.12) inset;
   }
   :root[data-dynbg="on"] .hero-soft {
-    background: color-mix(in oklab, var(--hero-bg) 74%, transparent);
-    backdrop-filter: blur(16px) saturate(1.25);
-    -webkit-backdrop-filter: blur(16px) saturate(1.25);
+    background: color-mix(in oklab, var(--hero-bg) 78%, transparent);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
   }
   .card-hover { transition: transform 0.35s var(--spring), border-color 0.2s, background-color 0.2s; }
   .card-hover:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
@@ -217,7 +215,7 @@
   /* Логотипы интернет-радио бывают 48–96 px. Их НЕЛЬЗЯ растягивать на всю плитку.
      Поэтому: фон из оттенка станции + размытая копия логотипа + маленькая плашка с честным размером. */
   .art {
-    --h: var(--tint-h);
+    --h: 118;
     container-type: size;
     position: relative; overflow: hidden; isolation: isolate; flex-shrink: 0;
     background: oklch(0.9 0.085 var(--h));
@@ -247,9 +245,9 @@
   .art[data-playing="false"] .art-blob { animation-play-state: paused; }
 
   /* крупная «цветная» карточка (главная, паки, плейлисты) */
-  .hero { --h: var(--tint-h); --hero-bg: oklch(0.9 0.115 var(--h)); background: var(--hero-bg); color: oklch(0.2 0.05 var(--h)); }
+  .hero { --h: var(--tint-h); --hero-bg: oklch(0.9 0.115 var(--h)); background: var(--hero-bg); color: oklch(0.2 0.05 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
   :root.dark .hero { --hero-bg: oklch(0.3 0.09 var(--h)); color: oklch(0.96 0.03 var(--h)); }
-  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.945 0.05 var(--h)); background: var(--hero-bg); color: oklch(0.25 0.05 var(--h)); }
+  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.945 0.05 var(--h)); background: var(--hero-bg); color: oklch(0.25 0.05 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
   :root.dark .hero-soft { --hero-bg: oklch(0.26 0.05 var(--h)); color: oklch(0.95 0.03 var(--h)); }
   .rings-bg { background: repeating-radial-gradient(circle at 100% 0%, transparent 0 22px, color-mix(in oklab, currentColor 9%, transparent) 22px 23px); }
 
@@ -258,9 +256,10 @@
     background: var(--island-bg);
     color: var(--island-fg);
     border-radius: calc(26px * var(--rs));
-    backdrop-filter: blur(20px) saturate(1.35);
-    -webkit-backdrop-filter: blur(20px) saturate(1.35);
+    backdrop-filter: blur(16px) saturate(1.3);
+    -webkit-backdrop-filter: blur(16px) saturate(1.3);
     box-shadow: var(--island-shadow), 0 0 0 1px var(--island-border) inset;
+    transition: background-color 0.55s ease, color 0.45s ease, box-shadow 0.45s ease;
   }
   .island-btn {
     display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;
@@ -308,7 +307,7 @@
   .swap > .off { opacity: 0; transform: scale(0.4) rotate(-50deg); }
 
   /* ---------------------------- навигация ---------------------------- */
-  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.55s var(--spring); }
+  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.55s var(--spring), background-color 0.5s ease; }
   .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
   .nav-item:hover { color: var(--ink); }
   .nav-item[aria-current="page"] { color: var(--tint-ink); }
@@ -324,7 +323,7 @@
   .bn-pill {
     position: absolute; inset: 0; border-radius: 999px; background: var(--tint);
     transform: scaleX(0.38) scaleY(0.78); opacity: 0;
-    transition: transform 0.45s var(--spring), opacity 0.22s;
+    transition: transform 0.45s var(--spring), opacity 0.22s, background-color 0.5s ease;
   }
   .bn-item svg { position: relative; z-index: 1; display: block; transition: transform 0.35s var(--spring), color 0.2s; }
   .bn-item[aria-current="page"] { color: var(--ink); }

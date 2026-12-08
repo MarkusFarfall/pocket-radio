@@ -515,6 +515,7 @@ const LOOKAHEAD = 4;
 class AmbientEngine {
   private ac: AudioContext | null = null;
   private master: GainNode | null = null;
+  private primed = false;
   private ir: AudioBuffer | null = null;
   private noise: Record<Noise, AudioBuffer> | null = null;
   private bus: GainNode | null = null;
@@ -548,12 +549,18 @@ class AmbientEngine {
     return this.current !== null;
   }
 
-  private ctx(): AudioContext {
+  private ensureBareContext(): AudioContext {
     if (this.ac) return this.ac;
     const w = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
     const Ctor = w.AudioContext ?? w.webkitAudioContext;
     if (!Ctor) throw new Error("Web Audio не поддерживается этим браузером");
-    const ac = new Ctor();
+    this.ac = new Ctor();
+    return this.ac;
+  }
+
+  private ctx(): AudioContext {
+    const ac = this.ensureBareContext();
+    if (this.master) return ac;
     const comp = ac.createDynamicsCompressor();
     comp.threshold.value = -20;
     comp.knee.value = 24;
@@ -580,7 +587,6 @@ class AmbientEngine {
       master.connect(comp);
     }
     comp.connect(ac.destination);
-    this.ac = ac;
     this.master = master;
     this.applyEqualizer();
     return ac;
@@ -602,17 +608,25 @@ class AmbientEngine {
     this.ir = makeImpulse(ac, 3.6, 2.4);
   }
 
-  /** Вызывать из пользовательского жеста (нажатие «играть»): на iOS иначе звук потом не запустится. */
+  /** Вызывать из пользовательского жеста (нажатие «играть»): на iOS достаточно разбудить пустой контекст один раз без сборки 20 фильтров EQ. */
   prime() {
+    if (this.primed || this.current) return;
     try {
-      const ac = this.ctx();
-      void ac.resume().catch(() => undefined);
-      // Radio playback primes ambient too. Do not leave its worklet running
-      // indefinitely when no ambient scene was actually started.
-      if (!this.current && !this.idle) this.idle = window.setTimeout(() => {
-        this.idle = null;
-        if (!this.current) void ac.suspend().catch(() => undefined);
-      }, 2000);
+      const ac = this.ensureBareContext();
+      this.primed = true;
+      void ac
+        .resume()
+        .then(() => {
+          if (!this.current && !this.idle) {
+            this.idle = window.setTimeout(() => {
+              this.idle = null;
+              if (!this.current) void ac.suspend().catch(() => undefined);
+            }, 600);
+          }
+        })
+        .catch(() => {
+          this.primed = false;
+        });
     } catch {
       /* Web Audio недоступен — эмбиент просто не включится */
     }
