@@ -417,8 +417,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       preview: isPreview,
       sourceLabel,
       equalizerOn: p.equalizer.enabled && !p.equalizerBypass,
+      delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, pt.position, pt.duration, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, pt.position, pt.duration, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.delay]
   );
 
   const actions: PlayerActions = useMemo(
@@ -716,6 +717,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
               <Playlists
                 {...viewProps}
                 playlists={playlists}
+                offlineItems={offlineItems}
                 nowItemId={nowItemId}
                 initialOpenId={openPlaylistId}
                 onOpenChange={setOpenPlaylistId}
@@ -738,7 +740,15 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 nowMetaTitle={p.meta?.title ? [p.meta.artist, p.meta.title].filter(Boolean).join(" — ") : null}
               />
             )}
-            {tab === "stats" && <Stats sessions={sessions} events={events} />}
+            {tab === "stats" && (
+              <Stats
+                sessions={sessions}
+                events={events}
+                stations={stations}
+                onPlayStation={(s) => onPlay(s, stations.map((x) => x.id))}
+                onGoCatalog={() => setTab("catalog")}
+              />
+            )}
             {tab === "settings" && (
               <Settings
                 stations={stations}

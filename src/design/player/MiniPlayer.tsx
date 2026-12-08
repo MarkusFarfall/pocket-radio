@@ -172,8 +172,19 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
   const playing = p.status === "playing";
   const loading = p.status === "loading";
   const error = p.status === "error";
+  const delayPriming = !!(p.delay && p.delay.priming);
   const title = error ? "Не удалось подключиться" : p.meta?.title || s.name;
-  const sub = error ? s.name : loading ? "Подключаемся…" : p.meta?.title ? (p.meta.artist ? `${p.meta.artist} · ${s.name}` : s.name) : p.isLive ? "Прямой эфир" : "Выпуск";
+  const sub = error
+    ? s.name
+    : delayPriming
+      ? `Набираем буфер: ${Math.min(p.delay!.target, Math.round(p.delay!.ahead))} / ${p.delay!.target} с`
+      : loading
+        ? "Подключаемся…"
+        : p.meta?.title
+          ? p.meta.artist ? `${p.meta.artist} · ${s.name}` : s.name
+          : p.isLive
+            ? p.delay ? `Прямой эфир · запас ${Math.round(p.delay.ahead)} с` : "Прямой эфир"
+            : "Выпуск";
   const open = () => {
     if (ref.current) onOpen(ref.current.getBoundingClientRect());
   };
@@ -222,7 +233,7 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
             <div className="truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
             <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
               <Eq active={playing} className="!h-2.5 text-accent" />
-              <span className="truncate">{error ? "Сбой" : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}</span>
+              <span className="truncate">{error ? "Сбой" : delayPriming ? `Буфер ${Math.round(p.delay!.ahead)}с` : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}</span>
             </div>
           </div>
         </button>

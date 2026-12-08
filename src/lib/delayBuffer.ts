@@ -70,16 +70,29 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
  * в MediaSource и ведёт playhead на target секунд позади живого края.
  * Возвращает ok:false, если движок не смог стартовать (плеер plays normally).
  */
+type MediaSourceCtor = typeof MediaSource;
+
+function getMediaSourceCtor(): { MS: MediaSourceCtor; managed: boolean } | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { MediaSource?: MediaSourceCtor; ManagedMediaSource?: MediaSourceCtor };
+  if (w.MediaSource && typeof w.MediaSource.isTypeSupported === "function") {
+    return { MS: w.MediaSource, managed: false };
+  }
+  if (w.ManagedMediaSource && typeof w.ManagedMediaSource.isTypeSupported === "function") {
+    return { MS: w.ManagedMediaSource, managed: true };
+  }
+  return null;
+}
+
 export async function startDelayed(
   el: HTMLAudioElement,
   urls: string[],
   target: number,
   events: DelayEvents = {}
 ): Promise<DelaySetup> {
-  if (typeof window === "undefined" || !("MediaSource" in window)) return { ok: false, reason: "unsupported" };
-  const MS = window.MediaSource;
-  if (!MS || typeof MS.isTypeSupported !== "function") return { ok: false, reason: "unsupported" };
-  return run(el, urls, target, events, new AbortController());
+  const ctor = getMediaSourceCtor();
+  if (!ctor) return { ok: false, reason: "unsupported" };
+  return run(el, urls, target, events, new AbortController(), ctor);
 }
 
 async function run(
@@ -87,11 +100,18 @@ async function run(
   urls: string[],
   target: number,
   events: DelayEvents,
-  ctl: AbortController
+  ctl: AbortController,
+  ctor: { MS: MediaSourceCtor; managed: boolean }
 ): Promise<DelaySetup> {
-  const MS = window.MediaSource;
-  if (!MS) return { ok: false, reason: "unsupported" };
+  const { MS, managed } = ctor;
   const source = new MS();
+  if (managed) {
+    try {
+      (el as HTMLAudioElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
+    } catch {
+      /* ignore */
+    }
+  }
   const realObjectUrl = URL.createObjectURL(source);
   let stopped = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -120,7 +140,27 @@ async function run(
     setTimeout(() => URL.revokeObjectURL(realObjectUrl), 5000);
   };
 
-  const append = (data: Uint8Array) =>
+  const trimPlayed = (keepBehindSec: number) =>
+    new Promise<void>((resolve) => {
+      if (stopped || !sb || sb.updating || !el.buffered.length) {
+        resolve();
+        return;
+      }
+      const start = el.buffered.start(0);
+      const cut = el.currentTime - keepBehindSec;
+      if (cut <= start + 2) {
+        resolve();
+        return;
+      }
+      sb.addEventListener("updateend", () => resolve(), { once: true });
+      try {
+        sb.remove(start, cut);
+      } catch {
+        resolve();
+      }
+    });
+
+  const appendRaw = (data: Uint8Array) =>
     new Promise<void>((resolve, reject) => {
       if (stopped || !sb) {
         resolve();
@@ -133,6 +173,24 @@ async function run(
         reject(e);
       }
     });
+
+  const append = async (data: Uint8Array) => {
+    if (stopped || !sb) return;
+    // Не даём SourceBuffer разрастаться до QuotaExceededError при многочасовом эфире
+    if (started && el.buffered.length && el.currentTime - el.buffered.start(0) > 40) {
+      await trimPlayed(15);
+    }
+    try {
+      await appendRaw(data);
+    } catch (e) {
+      if ((e as DOMException | undefined)?.name === "QuotaExceededError") {
+        await trimPlayed(4);
+        await appendRaw(data);
+        return;
+      }
+      throw e;
+    }
+  };
 
   try {
     // --- Фаза 1: первый кусок → кодек ---

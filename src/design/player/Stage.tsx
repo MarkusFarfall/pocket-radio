@@ -256,6 +256,14 @@ export function Stage(props: StageProps) {
             <div style={{ ["--i" as string]: 1 }}>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[0.72rem] font-semibold opacity-80">
                 {p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
+                {p.isLive && p.delay && (
+                  <span
+                    className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
+                    title={p.delay.priming ? "Накапливается живой буфер задержки эфира" : "Реальный MSE-буфер задержки эфира защищает от провалов связи"}
+                  >
+                    {p.delay.priming ? `Буфер ${Math.min(p.delay.target, Math.round(p.delay.ahead))}/${p.delay.target} с` : `Запас ${Math.round(p.delay.ahead)} с`}
+                  </span>
+                )}
                 <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{KIND_LABEL[s.kind]}{s.bitrate ? ` · ${s.bitrate} кбит/с` : ""}</span>
                 {p.equalizerOn && <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider"><SlidersHorizontal size={11} /> EQ</span>}
                 {p.meta?.title && (

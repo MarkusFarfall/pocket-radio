@@ -1,14 +1,51 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, Disc3, Download, Ellipsis, FolderPlus, Grid3x3, Headphones, ImagePlus, LayoutGrid, List, ListMusic, ListX, Loader2, Mic2, Music2, Pause, Pencil, Play, Plus, RefreshCw, Rows3, Shuffle, Trash2, Upload, X,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  Clock,
+  Compass,
+  Database,
+  Disc3,
+  Download,
+  Ellipsis,
+  Filter,
+  FolderPlus,
+  Grid3x3,
+  HardDrive,
+  Headphones,
+  ImagePlus,
+  LayoutGrid,
+  List,
+  ListMusic,
+  ListX,
+  Loader2,
+  Mic2,
+  Music2,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Rows3,
+  SearchX,
+  Shuffle,
+  Trash2,
+  Upload,
+  WifiOff,
+  X,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
-import type { Playlist, PlaylistItem } from "../types";
+import type { OfflineItem, Playlist, PlaylistItem } from "../types";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import { imageFileToDataUrl } from "../../lib/images";
 import { addLocalFiles } from "../../lib/localFiles";
 import { download as downloadFile } from "../../lib/m3u";
+import { removeVod, storageEstimate } from "../../lib/offline";
+import { offlineLibrary, normalizeMusicSearch, type OfflineTrack } from "../../lib/offlineLibrary";
+import { player } from "../../lib/player";
 import {
   addItems,
   cancelDownloads,
@@ -16,7 +53,10 @@ import {
   downloadable,
   downloadItems,
   exportPlaylistM3U,
+  itemStationId,
+  loadProgress,
   playableOffline,
+  playlistSeconds,
   refreshFollow,
   removeOffline,
   useDownloads,
@@ -24,23 +64,29 @@ import {
 import { Cover } from "../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../ui/Modal";
 import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, offlineCount } from "../ui/Playlist";
-import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented } from "../ui/primitives";
-import { fmtClock, fmtDuration, plural } from "../util";
+import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
+import { fmtBytes, fmtClock, fmtDuration, plural } from "../util";
 
 type PlaylistsViewMode = "grid" | "compact" | "list";
 type TracksViewMode = "comfortable" | "compact";
+type PlaylistsSection = "playlists" | "offline";
+
 const PLAYLISTS_VIEW_KEY = "pr.playlistsView";
 const TRACKS_VIEW_KEY = "pr.playlistTracksView";
+
 const readSaved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
     const v = localStorage.getItem(key) as T | null;
     if (v && allowed.includes(v)) return v;
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   return fallback;
 };
 
 export interface PlaylistsProps extends ViewProps {
   playlists: Playlist[];
+  offlineItems?: OfflineItem[];
   /** сейчас играющий трек плейлиста */
   nowItemId?: string | null;
   onPlayItem: (pl: Playlist, item?: PlaylistItem, shuffle?: boolean) => void;
@@ -52,23 +98,66 @@ export interface PlaylistsProps extends ViewProps {
   onOpenChange?: (id: string | null) => void;
 }
 
-type Filter = "all" | "music" | "podcast" | "offline" | "follow";
-const FILTERS: [Filter, string][] = [
-  ["all", "Все плейлисты"],
-  ["music", "Музыка"],
-  ["podcast", "Подкасты"],
-  ["offline", "Есть офлайн"],
-  ["follow", "Подписки"],
-];
+type TypeFilter = "all" | "music" | "podcast" | "radio" | "local" | "follow";
+type OfflineReadiness = "any" | "has_offline" | "full_offline" | "pending_dl" | "empty";
+type LengthFilter = "any" | "short" | "medium" | "long";
+type PlaylistSort = "updated" | "name" | "tracks" | "duration" | "offline" | "created";
+
+const hasLocalItems = (pl: Playlist) => pl.items.some((i) => i.local);
+const hasRadioStreams = (pl: Playlist) => pl.items.some((i) => !i.local && i.kind !== "vod");
+
+function matchPlaylistType(pl: Playlist, f: TypeFilter): boolean {
+  if (f === "all") return true;
+  if (f === "music") return !isPodcast(pl) && (pl.items.length === 0 || pl.items.some((i) => i.kind === "vod" || i.local));
+  if (f === "podcast") return isPodcast(pl);
+  if (f === "radio") return hasRadioStreams(pl);
+  if (f === "local") return hasLocalItems(pl);
+  if (f === "follow") return !!pl.follow;
+  return true;
+}
+
+function matchOfflineReadiness(pl: Playlist, r: OfflineReadiness, cachedIds: Set<string>): boolean {
+  if (r === "any") return true;
+  const off = offlineCount(pl, cachedIds);
+  if (r === "has_offline") return off > 0;
+  if (r === "full_offline") return pl.items.length > 0 && off === pl.items.length;
+  if (r === "pending_dl") return downloadable(pl.items, cachedIds).length > 0;
+  if (r === "empty") return pl.items.length === 0;
+  return true;
+}
+
+function matchLength(pl: Playlist, l: LengthFilter): boolean {
+  if (l === "any") return true;
+  const sec = playlistSeconds(pl);
+  if (l === "short") return sec > 0 && sec < 30 * 60;
+  if (l === "medium") return sec >= 30 * 60 && sec <= 120 * 60;
+  if (l === "long") return sec > 120 * 60;
+  return true;
+}
 
 export function Playlists(p: PlaylistsProps) {
-  const { playlists, go, nowItemId, nowPlaying, cachedIds } = p;
+  const { playlists, stations, offlineItems = [], go, nowId, nowItemId, nowPlaying, cachedIds } = p;
+  const [section, setSection] = useState<PlaylistsSection>("playlists");
   const [openId, setOpenIdState] = useState<string | null>(p.initialOpenId ?? null);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [view, setViewState] = useState<PlaylistsViewMode>(() => readSaved(PLAYLISTS_VIEW_KEY, ["grid", "compact", "list"] as const, "grid"));
+
+  // Фильтры и сортировка плейлистов
+  const [q, setQ] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [readiness, setReadiness] = useState<OfflineReadiness>("any");
+  const [lengthFilter, setLengthFilter] = useState<LengthFilter>("any");
+  const [sort, setSort] = useState<PlaylistSort>("updated");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [view, setViewState] = useState<PlaylistsViewMode>(() =>
+    readSaved(PLAYLISTS_VIEW_KEY, ["grid", "compact", "list"] as const, "grid")
+  );
   const setView = (next: PlaylistsViewMode) => {
     setViewState(next);
-    try { localStorage.setItem(PLAYLISTS_VIEW_KEY, next); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(PLAYLISTS_VIEW_KEY, next);
+    } catch {
+      /* ignore */
+    }
   };
   const [editor, setEditor] = useState<{ id?: string; name: string; desc: string; cover?: string | null } | null>(null);
   const [importingLocal, setImportingLocal] = useState(false);
@@ -76,7 +165,10 @@ export function Playlists(p: PlaylistsProps) {
   const coverInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (p.initialOpenId !== undefined) setOpenIdState(p.initialOpenId);
+    if (p.initialOpenId !== undefined) {
+      setOpenIdState(p.initialOpenId);
+      if (p.initialOpenId) setSection("playlists");
+    }
   }, [p.initialOpenId]);
 
   const setOpenId = (id: string | null) => {
@@ -94,18 +186,92 @@ export function Playlists(p: PlaylistsProps) {
     return () => dropStep(stepId);
   }, [open?.id]);
 
-  const visible = useMemo(
-    () =>
-      playlists.filter(
-        (pl) =>
-          filter === "all" ||
-          (filter === "music" && !isPodcast(pl)) ||
-          (filter === "podcast" && isPodcast(pl)) ||
-          (filter === "offline" && offlineCount(pl, cachedIds) > 0) ||
-          (filter === "follow" && !!pl.follow)
-      ),
-    [playlists, cachedIds, filter]
+  const setSectionRef = useRef(setSection);
+  setSectionRef.current = setSection;
+
+  useEffect(() => {
+    if (section !== "offline") return;
+    const stepId = pushStep(() => setSectionRef.current("playlists"));
+    return () => dropStep(stepId);
+  }, [section]);
+
+  const offlineTracks = useMemo(
+    () => offlineLibrary(stations, playlists, offlineItems),
+    [stations, playlists, offlineItems]
   );
+
+  const offlineSizeByStationId = useMemo(
+    () => new Map(offlineItems.map((o) => [o.stationId, o.size])),
+    [offlineItems]
+  );
+
+  const totalOfflineBytes = useMemo(
+    () => offlineItems.reduce((sum, item) => sum + (item.size || 0), 0),
+    [offlineItems]
+  );
+
+  const activeFilterCount =
+    (typeFilter !== "all" ? 1 : 0) + (readiness !== "any" ? 1 : 0) + (lengthFilter !== "any" ? 1 : 0);
+
+  const resetFilters = () => {
+    setQ("");
+    setTypeFilter("all");
+    setReadiness("any");
+    setLengthFilter("any");
+  };
+
+  const typeCounts = useMemo(
+    () => ({
+      all: playlists.length,
+      music: playlists.filter((pl) => matchPlaylistType(pl, "music")).length,
+      podcast: playlists.filter((pl) => matchPlaylistType(pl, "podcast")).length,
+      radio: playlists.filter((pl) => matchPlaylistType(pl, "radio")).length,
+      local: playlists.filter((pl) => matchPlaylistType(pl, "local")).length,
+      follow: playlists.filter((pl) => matchPlaylistType(pl, "follow")).length,
+    }),
+    [playlists]
+  );
+
+  const readinessCounts = useMemo(
+    () => ({
+      any: playlists.length,
+      has_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "has_offline", cachedIds)).length,
+      full_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "full_offline", cachedIds)).length,
+      pending_dl: playlists.filter((pl) => matchOfflineReadiness(pl, "pending_dl", cachedIds)).length,
+      empty: playlists.filter((pl) => matchOfflineReadiness(pl, "empty", cachedIds)).length,
+    }),
+    [playlists, cachedIds]
+  );
+
+  const visible = useMemo(() => {
+    const needle = normalizeMusicSearch(q);
+    const words = needle.split(" ").filter(Boolean);
+    const filtered = playlists.filter((pl) => {
+      if (!matchPlaylistType(pl, typeFilter)) return false;
+      if (!matchOfflineReadiness(pl, readiness, cachedIds)) return false;
+      if (!matchLength(pl, lengthFilter)) return false;
+      if (!words.length) return true;
+      const hay = normalizeMusicSearch(
+        [
+          pl.name,
+          pl.desc,
+          pl.follow?.name ?? "",
+          pl.follow?.artist ?? "",
+          ...pl.items.map((it) => `${it.title} ${it.subtitle ?? ""} ${it.album ?? ""}`),
+        ].join(" ")
+      );
+      return words.every((w) => hay.includes(w));
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sort === "name") return a.name.localeCompare(b.name, "ru");
+      if (sort === "tracks") return b.items.length - a.items.length || b.updatedAt - a.updatedAt;
+      if (sort === "duration") return playlistSeconds(b) - playlistSeconds(a) || b.items.length - a.items.length;
+      if (sort === "offline") return offlineCount(b, cachedIds) - offlineCount(a, cachedIds) || b.updatedAt - a.updatedAt;
+      if (sort === "created") return b.createdAt - a.createdAt;
+      return b.updatedAt - a.updatedAt;
+    });
+  }, [playlists, cachedIds, q, typeFilter, readiness, lengthFilter, sort]);
 
   const handleLocalAudioPick = async (files: FileList | null, targetPlaylistId?: string) => {
     if (!files || files.length === 0) return;
@@ -120,11 +286,11 @@ export function Playlists(p: PlaylistsProps) {
         const existing = playlists.find((x) => x.name === "Свои песни" && !x.follow);
         if (existing) {
           const added = await addItems(existing.id, items);
-          setOpenId(existing.id);
+          if (section === "playlists") setOpenId(existing.id);
           toast(`Добавлено в «Свои песни»: ${added}`, "ok");
         } else {
           const created = await createPlaylist("Свои песни", items, { desc: "Аудиофайлы с этого устройства" });
-          setOpenId(created.id);
+          if (section === "playlists") setOpenId(created.id);
           toast(`Создан плейлист «Свои песни» (${items.length})`, "ok");
         }
       }
@@ -144,6 +310,20 @@ export function Playlists(p: PlaylistsProps) {
     }
   };
 
+  const fileInput = (
+    <input
+      ref={audioInputRef}
+      type="file"
+      accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
+      multiple
+      className="hidden"
+      onChange={(e) => {
+        void handleLocalAudioPick(e.target.files);
+        e.currentTarget.value = "";
+      }}
+    />
+  );
+
   const editorModal = (
     <Modal
       open={!!editor}
@@ -152,7 +332,9 @@ export function Playlists(p: PlaylistsProps) {
       title={editor?.id ? "Изменить плейлист" : "Новый плейлист"}
       footer={
         <div className="flex justify-end gap-2">
-          <button className="btn btn-ghost" onClick={() => setEditor(null)}>Отмена</button>
+          <button className="btn btn-ghost" onClick={() => setEditor(null)}>
+            Отмена
+          </button>
           <button
             className="btn btn-ink"
             disabled={!editor?.name.trim()}
@@ -228,13 +410,18 @@ export function Playlists(p: PlaylistsProps) {
     </Modal>
   );
 
-  if (open) {
+  if (open && section === "playlists") {
     return (
       <>
         <PlaylistDetail
           {...p}
           pl={open}
+          offlineSizeByStationId={offlineSizeByStationId}
           onBack={() => setOpenId(null)}
+          onOpenOfflineHub={() => {
+            setOpenId(null);
+            setSection("offline");
+          }}
           onEdit={() => setEditor({ id: open.id, name: open.name, desc: open.desc, cover: open.cover })}
           onAddLocalFiles={(files) => handleLocalAudioPick(files, open.id)}
           importingLocal={importingLocal}
@@ -247,166 +434,1061 @@ export function Playlists(p: PlaylistsProps) {
 
   return (
     <div className="space-y-6">
-      <input
-        ref={audioInputRef}
-        type="file"
-        accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          void handleLocalAudioPick(e.target.files);
-          e.currentTarget.value = "";
-        }}
-      />
+      {fileInput}
 
       <PageHeader
-        eyebrow="Музыка, подкасты, свои файлы"
-        title="Плейлисты"
-        subtitle={`Подкасты, песни и свои файлы. ${playlists.length} ${plural(playlists.length, "плейлист", "плейлиста", "плейлистов")}`}
+        eyebrow={section === "offline" ? "Скачанная фонотека и хранилище" : "Музыка, подкасты, свои файлы"}
+        title={section === "offline" ? "Музыка офлайн" : "Плейлисты"}
+        subtitle={
+          section === "offline"
+            ? `${offlineTracks.length} ${plural(offlineTracks.length, "трек", "трека", "треков")} в памяти · ${fmtBytes(totalOfflineBytes)} без интернета`
+            : `Подкасты, песни и свои файлы. ${playlists.length} ${plural(playlists.length, "плейлист", "плейлиста", "плейлистов")}`
+        }
         actions={
           <>
+            <Segmented
+              value={section}
+              onChange={setSection}
+              ariaLabel="Раздел плейлистов"
+              options={[
+                { id: "playlists", label: `Плейлисты (${playlists.length})` },
+                { id: "offline", label: `Музыка офлайн (${offlineTracks.length})` },
+              ]}
+            />
             <button className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={() => audioInputRef.current?.click()}>
-              {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} <span className="hidden sm:inline">Свои песни</span>
+              {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}{" "}
+              <span className="hidden sm:inline">Свои файлы</span>
             </button>
-            <button className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
-              <Plus size={17} strokeWidth={2.4} /> Новый
-            </button>
+            {section === "playlists" && (
+              <button className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
+                <Plus size={17} strokeWidth={2.4} /> Новый
+              </button>
+            )}
           </>
         }
       />
 
-      <div className="grid grid-cols-3 gap-3">
-        {(
-          [
-            [Upload, "Свои песни", "Файлы с устройства, сразу офлайн", () => audioInputRef.current?.click()],
-            [Mic2, "Подкасты", "Серии и автоматические подписки", () => go("discover")],
-            [Disc3, "Музыка офлайн", "Шансон, джаз, эстрада и другое", () => go("discover")],
-          ] as const
-        ).map(([I, t, d, run], i) => (
-          <button key={t} onClick={run} className="card card-hover rise p-3.5 text-left md:p-4" style={{ ["--i" as string]: i }}>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-tint text-tint-ink">
-              <I size={19} />
-            </span>
-            <span className="mt-2.5 block text-sm font-bold">{t}</span>
-            <span className="mt-0.5 hidden text-xs leading-snug text-muted sm:block">{d}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 pr-1 no-scrollbar lg:ml-0 lg:pl-0">
-          {FILTERS.map(([id, l]) => (
-            <Chip key={id} active={filter === id} onClick={() => setFilter(id)}>
-              {l}
-            </Chip>
-          ))}
-        </div>
-        {playlists.length > 0 && (
-          <Segmented
-            value={view}
-            onChange={setView}
-            ariaLabel="Вид плейлистов"
-            className="shrink-0"
-            options={[
-              { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
-              { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
-              { id: "list", label: "", icon: List, title: "Список" },
-            ]}
-          />
-        )}
-      </div>
-
-      {playlists.length === 0 ? (
-        <EmptyState
-          icon={ListMusic}
-          title="Здесь будут ваши плейлисты"
-          text="Соберите серии любимых подкастов, подпишитесь на шоу или добавьте свои песни — всё это играет и без интернета."
-        >
-          <button className="btn btn-ink" onClick={() => setEditor({ name: "", desc: "" })}>
-            <FolderPlus size={17} /> Создать плейлист
-          </button>
-        </EmptyState>
-      ) : visible.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-muted">В этом фильтре пока пусто.</div>
-      ) : view === "grid" ? (
-        <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4">
-          {visible.map((pl, i) => (
-            <PlaylistCard
-              key={pl.id}
-              pl={pl}
-              i={i}
-              cachedIds={cachedIds}
-              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
-              onOpen={() => setOpenId(pl.id)}
-              onPlay={() => p.onPlayItem(pl, pl.items[0])}
-            />
-          ))}
-          <button
-            onClick={() => setEditor({ name: "", desc: "" })}
-            className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
-            style={{ ["--i" as string]: visible.length }}
-          >
-            <span className="flex flex-col items-center gap-2 text-sm font-semibold">
-              <Plus size={26} /> Новый плейлист
-            </span>
-          </button>
-        </div>
-      ) : view === "compact" ? (
-        <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-          {visible.map((pl, i) => (
-            <PlaylistCompactCard
-              key={pl.id}
-              pl={pl}
-              i={i}
-              cachedIds={cachedIds}
-              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
-              onOpen={() => setOpenId(pl.id)}
-              onPlay={() => p.onPlayItem(pl, pl.items[0])}
-            />
-          ))}
-          <button
-            onClick={() => setEditor({ name: "", desc: "" })}
-            className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
-            style={{ ["--i" as string]: visible.length }}
-          >
-            <span className="flex flex-col items-center gap-1 text-xs font-semibold">
-              <Plus size={20} /> Новый
-            </span>
-          </button>
-        </div>
+      {section === "offline" ? (
+        <OfflineHub
+          playlists={playlists}
+          offlineTracks={offlineTracks}
+          offlineItems={offlineItems}
+          offlineSizeByStationId={offlineSizeByStationId}
+          cachedIds={cachedIds}
+          online={p.online}
+          nowId={nowId ?? null}
+          nowPlaying={!!nowPlaying}
+          importingLocal={importingLocal}
+          onPickLocal={() => audioInputRef.current?.click()}
+          onOpenPlaylist={(plId) => {
+            setSection("playlists");
+            setOpenId(plId);
+          }}
+          onPlayPlaylist={(pl) => p.onPlayItem(pl)}
+          onGoDiscover={() => go("discover")}
+          onBackToPlaylists={() => setSection("playlists")}
+        />
       ) : (
-        <div className="card divide-y divide-line/60 p-1.5">
-          {visible.map((pl, i) => (
-            <PlaylistRow
-              key={pl.id}
-              pl={pl}
-              i={i}
-              cachedIds={cachedIds}
-              playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
-              onOpen={() => setOpenId(pl.id)}
-              onPlay={() => p.onPlayItem(pl, pl.items[0])}
-            />
-          ))}
-          <button
-            onClick={() => setEditor({ name: "", desc: "" })}
-            className="row-hover flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:text-ink"
-          >
-            <span className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line">
-              <Plus size={20} />
-            </span>
-            Создать новый плейлист
-          </button>
-        </div>
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => audioInputRef.current?.click()}
+              className="card card-hover rise flex items-center gap-3.5 p-3.5 text-left sm:block md:p-4"
+              style={{ ["--i" as string]: 0 }}
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tint text-tint-ink">
+                <Upload size={19} />
+              </span>
+              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
+                <span className="block text-sm font-bold">Свои песни</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted">
+                  Файлы с устройства — сразу доступны офлайн
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection("offline")}
+              className="card card-hover rise flex items-center gap-3.5 border-tint/40 p-3.5 text-left sm:block md:p-4"
+              style={{ ["--i" as string]: 1 }}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tint text-tint-ink">
+                  <Disc3 size={19} />
+                </span>
+                {offlineTracks.length > 0 && (
+                  <span className="hidden rounded-full bg-ok/15 px-2.5 py-0.5 text-[0.7rem] font-bold text-ok sm:inline-flex">
+                    {fmtBytes(totalOfflineBytes)}
+                  </span>
+                )}
+              </span>
+              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
+                <span className="block text-sm font-bold">Музыка офлайн</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted">
+                  {offlineTracks.length > 0
+                    ? `${offlineTracks.length} ${plural(offlineTracks.length, "файл", "файла", "файлов")} · статистика, память и управление`
+                    : "Все скачанные треки, статистика памяти и офлайн-готовность"}
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => go("discover")}
+              className="card card-hover rise flex items-center gap-3.5 p-3.5 text-left sm:block md:p-4"
+              style={{ ["--i" as string]: 2 }}
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
+                <Mic2 size={19} />
+              </span>
+              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
+                <span className="block text-sm font-bold">Подкасты и коллекции</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted">
+                  Найти новые шоу и альбомы в «Обзоре»
+                </span>
+              </span>
+            </button>
+          </div>
+
+          {playlists.length > 0 && (
+            <div className="sticky top-0 z-20 -mx-4 space-y-2.5 bg-bg/92 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10">
+              {/* Главная строка управления: поиск + кнопка фильтров + сортировка + вид */}
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchInput
+                  className="min-w-full flex-1 sm:min-w-[14rem]"
+                  value={q}
+                  onChange={setQ}
+                  placeholder="Найти плейлист или трек внутри…"
+                />
+                <button
+                  type="button"
+                  className={cn("btn btn-ghost shrink-0 px-3", (filtersOpen || activeFilterCount > 0) && "!border-ink")}
+                  onClick={() => setFiltersOpen(!filtersOpen)}
+                  aria-expanded={filtersOpen}
+                >
+                  <Filter size={16} />
+                  <span>Фильтры</span>
+                  {activeFilterCount > 0 && (
+                    <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+                <Select
+                  label="Сортировка плейлистов"
+                  value={sort}
+                  onChange={(v) => setSort(v as PlaylistSort)}
+                  className="min-w-0 flex-1 sm:w-[11.5rem] sm:flex-none"
+                >
+                  <option value="updated">Недавние</option>
+                  <option value="name">По названию (А–Я)</option>
+                  <option value="tracks">Больше треков</option>
+                  <option value="duration">По длительности</option>
+                  <option value="offline">Больше офлайн</option>
+                  <option value="created">Сначала новые</option>
+                </Select>
+                <Segmented
+                  value={view}
+                  onChange={setView}
+                  ariaLabel="Вид плейлистов"
+                  className="shrink-0"
+                  options={[
+                    { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
+                    { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
+                    { id: "list", label: "", icon: List, title: "Список" },
+                  ]}
+                />
+              </div>
+
+              {/* Быстрые чипы категорий — аккуратно переносятся, без обрезки */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", "Все", typeCounts.all],
+                    ["music", "Музыка", typeCounts.music],
+                    ["podcast", "Подкасты", typeCounts.podcast],
+                    ["local", "Свои файлы", typeCounts.local],
+                    ["radio", "Радиопотоки", typeCounts.radio],
+                    ["follow", "Подписки RSS", typeCounts.follow],
+                  ] as [TypeFilter, string, number][]
+                )
+                  .filter(([id, , cnt]) => id === "all" || id === "music" || id === "podcast" || cnt > 0 || typeFilter === id)
+                  .map(([id, label, cnt]) => (
+                    <Chip key={id} active={typeFilter === id} onClick={() => setTypeFilter(typeFilter === id && id !== "all" ? "all" : id)}>
+                      {label} <span className="opacity-60">{cnt}</span>
+                    </Chip>
+                  ))}
+
+                <Chip
+                  tint
+                  active={readiness === "has_offline"}
+                  onClick={() => setReadiness(readiness === "has_offline" ? "any" : "has_offline")}
+                >
+                  Есть офлайн <span className="opacity-60">{readinessCounts.has_offline}</span>
+                </Chip>
+
+                {(activeFilterCount > 0 || q.trim().length > 0) && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                  >
+                    <X size={13} /> Сбросить
+                  </button>
+                )}
+              </div>
+
+              {/* Раскрывающаяся панель детальных фильтров */}
+              <div
+                className="grid transition-[grid-template-rows,opacity] duration-500"
+                style={{
+                  gridTemplateRows: filtersOpen ? "1fr" : "0fr",
+                  opacity: filtersOpen ? 1 : 0,
+                  transitionTimingFunction: "var(--ease)",
+                }}
+              >
+                <div className="overflow-hidden">
+                  <div className="card space-y-3.5 p-4">
+                    <div className="grid gap-3.5 md:grid-cols-3">
+                      <div>
+                        <div className="eyebrow mb-2">Тип контента</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ["all", "Все", typeCounts.all],
+                              ["music", "Музыка", typeCounts.music],
+                              ["podcast", "Подкасты", typeCounts.podcast],
+                              ["local", "Файлы с устройства", typeCounts.local],
+                              ["radio", "Радиоэфиры", typeCounts.radio],
+                              ["follow", "Автоподписки", typeCounts.follow],
+                            ] as [TypeFilter, string, number][]
+                          ).map(([id, label, cnt]) => (
+                            <Chip key={id} active={typeFilter === id} onClick={() => setTypeFilter(id)}>
+                              {label} <span className="opacity-60">{cnt}</span>
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="eyebrow mb-2">Доступность без сети</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ["any", "Любая", readinessCounts.any],
+                              ["has_offline", "Есть скачанные", readinessCounts.has_offline],
+                              ["full_offline", "100% офлайн", readinessCounts.full_offline],
+                              ["pending_dl", "Можно докачать", readinessCounts.pending_dl],
+                              ["empty", "Пустые", readinessCounts.empty],
+                            ] as [OfflineReadiness, string, number][]
+                          ).map(([id, label, cnt]) => (
+                            <Chip key={id} tint={id !== "any"} active={readiness === id} onClick={() => setReadiness(id)}>
+                              {label} <span className="opacity-60">{cnt}</span>
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="eyebrow mb-2">Длительность плейлиста</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ["any", "Любая длина"],
+                              ["short", "До 30 мин"],
+                              ["medium", "30–120 мин"],
+                              ["long", "2+ часа"],
+                            ] as [LengthFilter, string][]
+                          ).map(([id, label]) => (
+                            <Chip key={id} active={lengthFilter === id} onClick={() => setLengthFilter(id)}>
+                              {label}
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2.5 text-xs text-muted">
+                      <span>
+                        Показано {visible.length} из {playlists.length} {plural(playlists.length, "плейлиста", "плейлистов", "плейлистов")}
+                      </span>
+                      {activeFilterCount > 0 && (
+                        <button type="button" className="font-semibold text-ink hover:underline" onClick={resetFilters}>
+                          Сбросить все фильтры
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {playlists.length === 0 ? (
+            <EmptyState
+              icon={ListMusic}
+              title="Здесь будут ваши плейлисты"
+              text="Соберите серии любимых подкастов, подпишитесь на шоу или добавьте свои песни — всё это играет и без интернета."
+            >
+              <button className="btn btn-ink" onClick={() => setEditor({ name: "", desc: "" })}>
+                <FolderPlus size={17} /> Создать плейлист
+              </button>
+            </EmptyState>
+          ) : visible.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title="По выбранным фильтрам ничего не найдено"
+              text="Попробуйте изменить запрос или сбросить фильтры типа, длительности и офлайн-статуса."
+            >
+              <button className="btn btn-ghost" onClick={resetFilters}>
+                Сбросить фильтры
+              </button>
+            </EmptyState>
+          ) : view === "grid" ? (
+            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4">
+              {visible.map((pl, i) => (
+                <PlaylistCard
+                  key={pl.id}
+                  pl={pl}
+                  i={i}
+                  cachedIds={cachedIds}
+                  playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+                  onOpen={() => setOpenId(pl.id)}
+                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                />
+              ))}
+              <button
+                onClick={() => setEditor({ name: "", desc: "" })}
+                className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
+                style={{ ["--i" as string]: visible.length }}
+              >
+                <span className="flex flex-col items-center gap-2 text-sm font-semibold">
+                  <Plus size={26} /> Новый плейлист
+                </span>
+              </button>
+            </div>
+          ) : view === "compact" ? (
+            <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+              {visible.map((pl, i) => (
+                <PlaylistCompactCard
+                  key={pl.id}
+                  pl={pl}
+                  i={i}
+                  cachedIds={cachedIds}
+                  playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+                  onOpen={() => setOpenId(pl.id)}
+                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                />
+              ))}
+              <button
+                onClick={() => setEditor({ name: "", desc: "" })}
+                className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
+                style={{ ["--i" as string]: visible.length }}
+              >
+                <span className="flex flex-col items-center gap-1 text-xs font-semibold">
+                  <Plus size={20} /> Новый
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="card divide-y divide-line/60 p-1.5">
+              {visible.map((pl, i) => (
+                <PlaylistRow
+                  key={pl.id}
+                  pl={pl}
+                  i={i}
+                  cachedIds={cachedIds}
+                  playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
+                  onOpen={() => setOpenId(pl.id)}
+                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                />
+              ))}
+              <button
+                onClick={() => setEditor({ name: "", desc: "" })}
+                className="row-hover flex w-full items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:text-ink"
+              >
+                <span className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line">
+                  <Plus size={20} />
+                </span>
+                Создать новый плейлист
+              </button>
+            </div>
+          )}
+        </>
       )}
-      <p className="text-sm text-muted">Больше музыки и подкастов — в «Обзоре»: подкасты по сериям, коллекции песен для скачивания.</p>
       {editorModal}
     </div>
   );
 }
 
+/* =========================== ВКЛАДКА «МУЗЫКА ОФЛАЙН» =========================== */
+
+type OfflineSourceChip = "all" | "downloaded" | "local" | "music" | "podcast";
+type OfflineTrackSort = "recent" | "size" | "duration" | "title" | "artist";
+
+function OfflineHub({
+  playlists,
+  offlineTracks,
+  offlineItems,
+  offlineSizeByStationId,
+  cachedIds,
+  online,
+  nowId,
+  nowPlaying,
+  importingLocal,
+  onPickLocal,
+  onOpenPlaylist,
+  onPlayPlaylist,
+  onGoDiscover,
+  onBackToPlaylists,
+}: {
+  playlists: Playlist[];
+  offlineTracks: OfflineTrack[];
+  offlineItems: OfflineItem[];
+  offlineSizeByStationId: Map<string, number>;
+  cachedIds: Set<string>;
+  online: boolean;
+  nowId: string | null;
+  nowPlaying: boolean;
+  importingLocal: boolean;
+  onPickLocal: () => void;
+  onOpenPlaylist: (plId: string) => void;
+  onPlayPlaylist: (pl: Playlist) => void;
+  onGoDiscover: () => void;
+  onBackToPlaylists: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<OfflineSourceChip>("all");
+  const [playlistFilter, setPlaylistFilter] = useState<string>("all");
+  const [sort, setSort] = useState<OfflineTrackSort>("recent");
+  const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const dl = useDownloads();
+
+  useEffect(() => {
+    let alive = true;
+    void storageEstimate().then((est) => {
+      if (alive) setQuota(est);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [offlineItems.length, dl.running]);
+
+  const totalBytes = useMemo(() => offlineItems.reduce((a, x) => a + (x.size || 0), 0), [offlineItems]);
+  const totalDuration = useMemo(() => offlineTracks.reduce((a, x) => a + (x.duration ?? 0), 0), [offlineTracks]);
+  const localCount = useMemo(() => offlineTracks.filter((x) => x.local).length, [offlineTracks]);
+  const downloadedCount = offlineTracks.length - localCount;
+  const localBytes = useMemo(() => offlineTracks.filter((x) => x.local).reduce((a, x) => a + x.size, 0), [offlineTracks]);
+  const downloadedBytes = Math.max(0, totalBytes - localBytes);
+  const largestTrack = useMemo(
+    () => (offlineTracks.length ? [...offlineTracks].sort((a, b) => b.size - a.size)[0] : null),
+    [offlineTracks]
+  );
+
+  // Статистика офлайн-готовности по каждому плейлисту
+  const playlistStats = useMemo(() => {
+    return playlists
+      .map((pl) => {
+        const offCount = offlineCount(pl, cachedIds);
+        const todo = downloadable(pl.items, cachedIds);
+        const bytes = pl.items.reduce((sum, it) => sum + (offlineSizeByStationId.get(itemStationId(it.id)) ?? 0), 0);
+        const dur = pl.items
+          .filter((it) => playableOffline(it, cachedIds))
+          .reduce((sum, it) => sum + (it.duration ?? 0), 0);
+        return {
+          pl,
+          offCount,
+          totalCount: pl.items.length,
+          todo,
+          bytes,
+          dur,
+          full: pl.items.length > 0 && offCount === pl.items.length,
+        };
+      })
+      .filter((entry) => entry.offCount > 0 || entry.todo.length > 0)
+      .sort((a, b) => b.bytes - a.bytes || b.offCount - a.offCount || b.todo.length - a.todo.length);
+  }, [playlists, cachedIds, offlineSizeByStationId]);
+
+  const fullOfflinePlaylists = playlistStats.filter((x) => x.full).length;
+  const partialOfflinePlaylists = playlistStats.filter((x) => !x.full && x.offCount > 0).length;
+
+  const isPodcastTrack = (t: OfflineTrack) => {
+    if (t.playlists.some((ref) => {
+      const found = playlists.find((pl) => pl.id === ref.id);
+      return found ? isPodcast(found) : false;
+    })) {
+      return true;
+    }
+    return /подкаст|podcast|выпуск|серия/i.test(`${t.station.genre} ${t.album}`);
+  };
+
+  const filteredTracks = useMemo(() => {
+    const needle = normalizeMusicSearch(q);
+    const words = needle.split(" ").filter(Boolean);
+    const rows = offlineTracks.filter((row) => {
+      if (sourceFilter === "local" && !row.local) return false;
+      if (sourceFilter === "downloaded" && row.local) return false;
+      if (sourceFilter === "podcast" && !isPodcastTrack(row)) return false;
+      if (sourceFilter === "music" && isPodcastTrack(row)) return false;
+      if (playlistFilter !== "all" && !row.playlists.some((pl) => pl.id === playlistFilter)) return false;
+      if (!words.length) return true;
+      const text = normalizeMusicSearch(
+        [row.station.name, row.station.city, row.station.genre, row.album, ...row.playlists.map((p) => p.name)].join(" ")
+      );
+      return words.every((w) => text.includes(w));
+    });
+
+    return [...rows].sort((a, b) => {
+      if (sort === "size") return b.size - a.size || b.downloadedAt - a.downloadedAt;
+      if (sort === "duration") return (b.duration ?? 0) - (a.duration ?? 0) || b.downloadedAt - a.downloadedAt;
+      if (sort === "title") return a.station.name.localeCompare(b.station.name, "ru");
+      if (sort === "artist") return (a.station.city || a.album).localeCompare(b.station.city || b.album, "ru");
+      return b.downloadedAt - a.downloadedAt;
+    });
+  }, [offlineTracks, q, sourceFilter, playlistFilter, sort, playlists]);
+
+  const playOfflineQueue = async (startTrack?: OfflineTrack, shuffleQueue = false) => {
+    const pool = filteredTracks.length > 0 ? filteredTracks : offlineTracks;
+    if (!pool.length) return;
+    let ordered = [...pool];
+    if (shuffleQueue) {
+      for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
+    }
+    const rawIds = ordered.map((t) => (t.station.id.startsWith("pli:") ? t.station.id.slice(4) : t.station.id));
+    const prog = await loadProgress(rawIds);
+    const stationsList = ordered.map((t) => {
+      const rawId = t.station.id.startsWith("pli:") ? t.station.id.slice(4) : t.station.id;
+      const savedPos = prog.get(rawId);
+      return savedPos ? { ...t.station, lastPosition: savedPos } : t.station;
+    });
+    const start = (startTrack && stationsList.find((s) => s.id === startTrack.station.id)) || stationsList[0];
+    player.pin(stationsList);
+    await player.play(start, stationsList.map((s) => s.id), {
+      sourceContext: { kind: "playlist", title: "Музыка офлайн" },
+    });
+  };
+
+  const handleRemoveSingleCached = async (t: OfflineTrack) => {
+    await removeVod({ id: t.station.id, url: t.station.url });
+    toast(`Освобождено ${fmtBytes(t.size)} — «${t.station.name}» удалён из памяти`, "info");
+  };
+
+  const handleClearAllDownloads = async () => {
+    const targets = offlineTracks.filter((t) => !t.local);
+    if (!targets.length) {
+      toast("Сетевых загрузок в кэше нет", "info");
+      return;
+    }
+    let freed = 0;
+    for (const t of targets) {
+      await removeVod({ id: t.station.id, url: t.station.url });
+      freed += t.size;
+    }
+    toast(`Очищено загрузок: ${targets.length} (${fmtBytes(freed)})`, "ok");
+  };
+
+  const quotaTotal = quota?.quota ?? 0;
+  const browserUsage = Math.max(totalBytes, quota?.usage ?? totalBytes);
+  const otherBrowserBytes = Math.max(0, browserUsage - totalBytes);
+  const audioQuotaPct = quotaTotal > 0 ? Math.min(100, (totalBytes / quotaTotal) * 100) : 0;
+  const otherQuotaPct = quotaTotal > 0 ? Math.min(100 - audioQuotaPct, (otherBrowserBytes / quotaTotal) * 100) : 0;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onBackToPlaylists}
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink"
+        >
+          <ArrowLeft size={17} /> Ко всем плейлистам
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {offlineTracks.length > 0 && (
+            <>
+              <button type="button" className="btn btn-ink btn-sm" onClick={() => void playOfflineQueue(undefined, false)}>
+                <Play size={15} fill="currentColor" strokeWidth={0} /> Слушать всё офлайн
+              </button>
+              {offlineTracks.length > 1 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void playOfflineQueue(undefined, true)}>
+                  <Shuffle size={15} /> Перемешать
+                </button>
+              )}
+            </>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onGoDiscover}>
+            <Compass size={15} /> Найти ещё для скачивания
+          </button>
+        </div>
+      </div>
+
+      {/* Активная очередь загрузки, если прямо сейчас что-то качается */}
+      {dl.running && (
+        <div className="card rise border-tint/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="eyebrow flex items-center gap-1.5 text-accent">
+                <Loader2 size={13} className="animate-spin" /> Идёт скачивание офлайн · {dl.label}
+              </div>
+              <div className="mt-1 truncate text-sm font-semibold">
+                {dl.current || "Подготовка файла…"} ({dl.done} из {dl.total})
+              </div>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={cancelDownloads}>
+              Остановить
+            </button>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2">
+            <i
+              className="block h-full rounded-full bg-tint-strong transition-[width]"
+              style={{ width: `${dl.total > 0 ? Math.round(((dl.done + dl.pct) / dl.total) * 100) : 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Сводная статистика офлайн-фонотеки */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card rise p-4" style={{ ["--i" as string]: 0 }}>
+          <div className="flex items-center justify-between text-muted">
+            <span className="eyebrow">Файлов в памяти</span>
+            <Download size={16} className="text-ok" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{offlineTracks.length}</div>
+          <p className="mt-1 text-xs text-muted">
+            Скачано из сети: <b className="text-ink tnum">{downloadedCount}</b> · С устройства: <b className="text-ink tnum">{localCount}</b>
+          </p>
+        </div>
+
+        <div className="card rise p-4" style={{ ["--i" as string]: 1 }}>
+          <div className="flex items-center justify-between text-muted">
+            <span className="eyebrow">Объём аудио</span>
+            <HardDrive size={16} className="text-accent" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{fmtBytes(totalBytes)}</div>
+          <p className="mt-1 truncate text-xs text-muted">
+            {offlineTracks.length > 0
+              ? `Средний файл: ${fmtBytes(Math.round(totalBytes / offlineTracks.length))}`
+              : "Память свободна"}
+          </p>
+        </div>
+
+        <div className="card rise p-4" style={{ ["--i" as string]: 2 }}>
+          <div className="flex items-center justify-between text-muted">
+            <span className="eyebrow">Запас звучания</span>
+            <Clock size={16} className="text-accent" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
+            {totalDuration > 0 ? fmtDuration(totalDuration, true) : offlineTracks.length ? `${offlineTracks.length} тр.` : "0 м"}
+          </div>
+          <p className="mt-1 truncate text-xs text-muted">
+            {largestTrack ? `Крупнейший: ${fmtBytes(largestTrack.size)}` : "Готово к прослушиванию без сети"}
+          </p>
+        </div>
+
+        <div className="card rise p-4" style={{ ["--i" as string]: 3 }}>
+          <div className="flex items-center justify-between text-muted">
+            <span className="eyebrow">Плейлисты офлайн</span>
+            <WifiOff size={16} className="text-ok" />
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
+            {fullOfflinePlaylists + partialOfflinePlaylists}
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Полностью: <b className="text-ink tnum">{fullOfflinePlaylists}</b> · Частично:{" "}
+            <b className="text-ink tnum">{partialOfflinePlaylists}</b>
+          </p>
+        </div>
+      </div>
+
+      {/* Детализация хранилища браузера и структуры памяти */}
+      <section className="card rise space-y-4 p-4 md:p-5" style={{ ["--i" as string]: 4 }}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="eyebrow flex items-center gap-1.5">
+              <Database size={13} /> Хранилище устройства и Cache API
+            </div>
+            <h3 className="mt-1 font-display text-lg font-bold tracking-tight">Распределение памяти</h3>
+            <p className="mt-0.5 text-xs text-muted">
+              Все скачанные выпуски и загруженные файлы лежат локально в изолированном кэше браузера и работают в авиарежиме.
+            </p>
+          </div>
+          {downloadedCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm text-bad hover:bg-bad/10"
+              onClick={() => setConfirmClearAll(true)}
+            >
+              <Trash2 size={15} /> Очистить сетевой кэш ({fmtBytes(downloadedBytes)})
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex h-3 overflow-hidden rounded-full bg-surface-2">
+            {totalBytes > 0 && (
+              <i
+                className="block h-full bg-tint-strong transition-[width]"
+                style={{ width: `${ quotaTotal > 0 ? Math.max(2, audioQuotaPct) : 45 }%` }}
+                title={`Офлайн-аудио: ${fmtBytes(totalBytes)}`}
+              />
+            )}
+            {otherBrowserBytes > 0 && quotaTotal > 0 && (
+              <i
+                className="block h-full bg-ink/25 transition-[width]"
+                style={{ width: `${Math.max(1, otherQuotaPct)}%` }}
+                title={`Обложки и база данных: ${fmtBytes(otherBrowserBytes)}`}
+              />
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-muted">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <i className="h-2.5 w-2.5 rounded-sm bg-tint-strong" />
+                Аудио офлайн: <b className="text-ink tnum">{fmtBytes(totalBytes)}</b>
+                {totalBytes > 0 && (
+                  <span>
+                    (кэш {fmtBytes(downloadedBytes)} · свои {fmtBytes(localBytes)})
+                  </span>
+                )}
+              </span>
+              {quota && (
+                <span className="inline-flex items-center gap-1.5">
+                  <i className="h-2.5 w-2.5 rounded-sm bg-ink/25" />
+                  База и обложки: <b className="text-ink tnum">{fmtBytes(otherBrowserBytes)}</b>
+                </span>
+              )}
+            </div>
+            {quota && quota.quota > 0 && (
+              <span className="tnum">
+                Доступно в квоте браузера: <b className="text-ink">{fmtBytes(Math.max(0, quota.quota - browserUsage))}</b> из{" "}
+                {fmtBytes(quota.quota)}
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Разбивка офлайн-готовности по плейлистам */}
+      {playlistStats.length > 0 && (
+        <section className="card rise space-y-3.5 p-4 md:p-5" style={{ ["--i" as string]: 5 }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold tracking-tight">По плейлистам</h3>
+              <p className="text-xs text-muted">Где именно хранятся скачанные треки и что ещё можно докачать в дорогу</p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-line/60">
+            {playlistStats.map(({ pl, offCount, totalCount, todo, bytes, dur, full }) => {
+              const pct = totalCount > 0 ? Math.round((offCount / totalCount) * 100) : 0;
+              const isDlThis = dl.running && dl.playlistId === pl.id;
+              return (
+                <div key={pl.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-1 last:pb-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlaylist(pl.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <PlCover pl={pl} size={48} className="shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-bold">{pl.name}</span>
+                        {full ? (
+                          <span className="tag tag-ok">100% офлайн</span>
+                        ) : offCount > 0 ? (
+                          <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[0.68rem] font-semibold text-muted tnum">
+                            {offCount}/{totalCount} офлайн
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted tnum">
+                        <span>{fmtBytes(bytes)}</span>
+                        {dur > 0 && <span>· {fmtDuration(dur, true)}</span>}
+                        {todo.length > 0 && <span>· ещё {todo.length} можно скачать</span>}
+                      </div>
+                      <div className="mt-1.5 h-1.5 max-w-xs overflow-hidden rounded-full bg-surface-2">
+                        <i className="block h-full rounded-full bg-ok transition-[width]" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {offCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => onPlayPlaylist(pl)}
+                        title="Слушать плейлист"
+                      >
+                        <Play size={14} fill="currentColor" strokeWidth={0} /> Слушать
+                      </button>
+                    )}
+                    {todo.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-tint btn-sm"
+                        disabled={!online && !isDlThis}
+                        onClick={() => (isDlThis ? cancelDownloads() : void downloadItems(pl.id, pl.items, pl.name))}
+                      >
+                        {isDlThis ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                        {isDlThis ? "Стоп" : `Докачать (${todo.length})`}
+                      </button>
+                    )}
+                    {offCount > 0 && pl.items.some((i) => !i.local && cachedIds.has(itemStationId(i.id))) && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon btn-sm text-muted hover:text-bad"
+                        title="Удалить сетевые загрузки этого плейлиста"
+                        aria-label={`Удалить загрузки «${pl.name}»`}
+                        onClick={() =>
+                          void removeOffline(pl.items, pl.id).then((n) =>
+                            toast(n ? `Удалено файлов из кэша: ${n}` : "Сетевых загрузок нет", "info")
+                          )
+                        }
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Полный список всех скачанных и локальных треков */}
+      <section className="space-y-3.5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg font-bold tracking-tight">Все скачанные файлы и треки</h3>
+            <p className="text-xs text-muted">
+              Полный реестр аудио в офлайн-памяти с размером каждого файла, источником и быстрым поиском
+            </p>
+          </div>
+          {offlineTracks.length > 0 && (
+            <span className="text-xs font-semibold text-muted tnum">
+              Показано {filteredTracks.length} из {offlineTracks.length}
+            </span>
+          )}
+        </div>
+
+        {offlineTracks.length === 0 ? (
+          <EmptyState
+            icon={Disc3}
+            title="В офлайн-памяти пока нет файлов"
+            text="Загрузите свои аудиофайлы с устройства или скачайте серии подкастов и музыкальные коллекции в плейлистах — здесь появится подробная статистика и каждый сохранённый трек."
+          >
+            <button type="button" className="btn btn-ink" disabled={importingLocal} onClick={onPickLocal}>
+              <Upload size={17} /> Загрузить свои файлы
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
+              <Compass size={17} /> Найти коллекции в «Обзоре»
+            </button>
+          </EmptyState>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput
+                className="min-w-full flex-1 sm:min-w-[14rem]"
+                value={q}
+                onChange={setQ}
+                placeholder="Найти скачанный трек, автора, альбом или плейлист…"
+              />
+              <Select
+                label="Сортировка офлайн-треков"
+                value={sort}
+                onChange={(v) => setSort(v as OfflineTrackSort)}
+                className="min-w-0 flex-1 sm:w-[12.5rem] sm:flex-none"
+              >
+                <option value="recent">Недавно скачанные</option>
+                <option value="size">По размеру (крупные)</option>
+                <option value="duration">По длительности</option>
+                <option value="title">По названию (А–Я)</option>
+                <option value="artist">По автору / шоу</option>
+              </Select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Все", offlineTracks.length],
+                  ["downloaded", "Из интернета", downloadedCount],
+                  ["local", "С устройства", localCount],
+                  ["music", "Музыка", offlineTracks.filter((t) => !isPodcastTrack(t)).length],
+                  ["podcast", "Подкасты", offlineTracks.filter((t) => isPodcastTrack(t)).length],
+                ] as [OfflineSourceChip, string, number][]
+              )
+                .filter(([id, , cnt]) => id === "all" || cnt > 0 || sourceFilter === id)
+                .map(([id, label, cnt]) => (
+                  <Chip key={id} active={sourceFilter === id} onClick={() => setSourceFilter(id)}>
+                    {label} <span className="opacity-60">{cnt}</span>
+                  </Chip>
+                ))}
+
+              {playlistStats.filter((x) => x.offCount > 0).length > 1 &&
+                playlistStats
+                  .filter((x) => x.offCount > 0)
+                  .slice(0, 6)
+                  .map(({ pl, offCount }) => (
+                    <Chip
+                      key={pl.id}
+                      tint
+                      active={playlistFilter === pl.id}
+                      onClick={() => setPlaylistFilter(playlistFilter === pl.id ? "all" : pl.id)}
+                    >
+                      {pl.name} <span className="opacity-60">{offCount}</span>
+                    </Chip>
+                  ))}
+
+              {(sourceFilter !== "all" || playlistFilter !== "all" || q.trim().length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQ("");
+                    setSourceFilter("all");
+                    setPlaylistFilter("all");
+                  }}
+                  className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                >
+                  <X size={13} /> Сбросить
+                </button>
+              )}
+            </div>
+
+            {filteredTracks.length === 0 ? (
+              <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте изменить запрос или фильтр источника.">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setQ("");
+                    setSourceFilter("all");
+                    setPlaylistFilter("all");
+                  }}
+                >
+                  Сбросить фильтр
+                </button>
+              </EmptyState>
+            ) : (
+              <ul className="card divide-y divide-line/60 p-1.5">
+                {filteredTracks.map((t, idx) => {
+                  const current = nowId === t.station.id;
+                  const playing = current && nowPlaying;
+                  const dlDate = t.downloadedAt
+                    ? new Date(t.downloadedAt).toLocaleDateString("ru", { day: "numeric", month: "short" })
+                    : "";
+                  return (
+                    <li
+                      key={t.station.id + idx}
+                      className={cn(
+                        "row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2 rise sm:gap-3",
+                        current && "bg-tint-soft"
+                      )}
+                      style={{ ["--i" as string]: Math.min(idx, 12) }}
+                    >
+                      <span className="hidden w-5 shrink-0 text-center text-xs font-semibold text-muted tnum sm:block">
+                        {current ? <Eq active={playing} className="text-accent" /> : idx + 1}
+                      </span>
+
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        onClick={() => void playOfflineQueue(t, false)}
+                      >
+                        <Cover
+                          s={{
+                            name: t.station.name,
+                            logo: t.station.logo,
+                            icon: t.local ? "g:headphones" : isPodcastTrack(t) ? "g:podcast" : "g:music2",
+                          }}
+                          size={46}
+                          radius={24}
+                          playing={playing}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[0.94rem] font-semibold">{t.station.name}</span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                            <span className="truncate">{t.station.city || t.album || "Без автора"}</span>
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full px-1.5 py-[1px] text-[0.65rem] font-semibold",
+                                t.local ? "bg-surface-2 text-ink" : "bg-ok/15 text-ok"
+                              )}
+                            >
+                              {t.local ? "С устройства" : "Скачано"}
+                            </span>
+                            {dlDate && <span className="hidden md:inline">· {dlDate}</span>}
+                          </span>
+                        </span>
+                      </button>
+
+                      {t.playlists.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPlaylist(t.playlists[0].id)}
+                          className="hidden max-w-[9rem] truncate rounded-full bg-surface-2 px-2.5 py-1 text-[0.7rem] font-semibold text-muted transition hover:text-ink lg:inline-block"
+                          title={`Открыть плейлист «${t.playlists[0].name}»`}
+                        >
+                          {t.playlists[0].name}
+                        </button>
+                      )}
+
+                      <div className="shrink-0 text-right text-xs tnum">
+                        <div className="font-semibold text-ink">{fmtBytes(t.size)}</div>
+                        {t.duration ? <div className="text-muted">{fmtClock(t.duration)}</div> : null}
+                      </div>
+
+                      {!t.local && (
+                        <button
+                          type="button"
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
+                          aria-label={`Удалить из кэша «${t.station.name}»`}
+                          title="Удалить скачанный файл из памяти (сам трек останется в плейлисте)"
+                          onClick={() => void handleRemoveSingleCached(t)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmClearAll}
+        onClose={() => setConfirmClearAll(false)}
+        title="Очистить все скачанные файлы?"
+        text={`Будет освобождено ${fmtBytes(downloadedBytes)} в кэше браузера. Сами плейлисты и загруженные с устройства файлы останутся на месте.`}
+        onConfirm={() => void handleClearAllDownloads()}
+      />
+    </div>
+  );
+}
+
+/* =========================== ДЕТАЛЬНАЯ СТРАНИЦА ПЛЕЙЛИСТА =========================== */
+
+type DetailFilter = "all" | "offline" | "not_offline" | "local" | "stream";
+type DetailSort = "manual" | "title" | "duration" | "date";
+
 function PlaylistDetail({
   pl,
+  offlineSizeByStationId,
   onBack,
+  onOpenOfflineHub,
   onEdit,
   onAddLocalFiles,
   importingLocal,
@@ -420,16 +1502,26 @@ function PlaylistDetail({
   online,
 }: PlaylistsProps & {
   pl: Playlist;
+  offlineSizeByStationId: Map<string, number>;
   onBack: () => void;
+  onOpenOfflineHub: () => void;
   onEdit: () => void;
   onAddLocalFiles: (files: FileList | null) => Promise<void>;
   importingLocal: boolean;
 }) {
   const [q, setQ] = useState("");
-  const [tracksView, setTracksViewState] = useState<TracksViewMode>(() => readSaved(TRACKS_VIEW_KEY, ["comfortable", "compact"] as const, "comfortable"));
+  const [itemFilter, setItemFilter] = useState<DetailFilter>("all");
+  const [itemSort, setItemSort] = useState<DetailSort>("manual");
+  const [tracksView, setTracksViewState] = useState<TracksViewMode>(() =>
+    readSaved(TRACKS_VIEW_KEY, ["comfortable", "compact"] as const, "comfortable")
+  );
   const setTracksView = (next: TracksViewMode) => {
     setTracksViewState(next);
-    try { localStorage.setItem(TRACKS_VIEW_KEY, next); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(TRACKS_VIEW_KEY, next);
+    } catch {
+      /* ignore */
+    }
   };
   const [actions, setActions] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -439,7 +1531,30 @@ function PlaylistDetail({
   const dl = useDownloads();
 
   const total = pl.items.reduce((a, i) => a + (i.duration ?? 0), 0);
-  const items = pl.items.filter((i) => !q || `${i.title} ${i.subtitle ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const plOfflineBytes = pl.items.reduce(
+    (sum, it) => sum + (offlineSizeByStationId.get(itemStationId(it.id)) ?? 0),
+    0
+  );
+
+  const items = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const filtered = pl.items.filter((i) => {
+      if (itemFilter === "offline" && !playableOffline(i, cachedIds)) return false;
+      if (itemFilter === "not_offline" && playableOffline(i, cachedIds)) return false;
+      if (itemFilter === "local" && !i.local) return false;
+      if (itemFilter === "stream" && (i.local || i.kind === "vod")) return false;
+      if (!needle) return true;
+      return `${i.title} ${i.subtitle ?? ""} ${i.album ?? ""}`.toLowerCase().includes(needle);
+    });
+    if (reorder || itemSort === "manual") return filtered;
+    return [...filtered].sort((a, b) => {
+      if (itemSort === "title") return a.title.localeCompare(b.title, "ru");
+      if (itemSort === "duration") return (b.duration ?? 0) - (a.duration ?? 0);
+      if (itemSort === "date") return (b.date ? Date.parse(b.date) || 0 : b.addedAt) - (a.date ? Date.parse(a.date) || 0 : a.addedAt);
+      return 0;
+    });
+  }, [pl.items, q, itemFilter, itemSort, cachedIds, reorder]);
+
   const off = offlineCount(pl, cachedIds);
   const todoDownload = downloadable(pl.items, cachedIds);
   const canDownloadAny = pl.items.some((i) => !i.local && i.kind === "vod");
@@ -500,9 +1615,20 @@ function PlaylistDetail({
         }}
       />
 
-      <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink">
-        <ArrowLeft size={17} /> Плейлисты
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink">
+          <ArrowLeft size={17} /> Плейлисты
+        </button>
+        {off > 0 && (
+          <button
+            type="button"
+            onClick={onOpenOfflineHub}
+            className="inline-flex items-center gap-1.5 rounded-full bg-ok/15 px-3 py-1 text-xs font-bold text-ok transition hover:bg-ok/25"
+          >
+            <HardDrive size={13} /> В памяти: {off} ({fmtBytes(plOfflineBytes)})
+          </button>
+        )}
+      </div>
 
       <section className="rise flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-7">
         <PlCover pl={pl} size={176} className="!size-36 shrink-0 shadow-[0_28px_50px_-24px_rgb(0_0_0/0.5)] sm:!size-44" />
@@ -516,6 +1642,7 @@ function PlaylistDetail({
             {off > 0 && (
               <span className="ml-2 inline-flex items-center gap-1 text-ok">
                 <Download size={13} /> {off === pl.items.length ? "всё офлайн" : `офлайн ${off}/${pl.items.length}`}
+                {plOfflineBytes > 0 ? ` · ${fmtBytes(plOfflineBytes)}` : ""}
               </span>
             )}
           </p>
@@ -541,7 +1668,13 @@ function PlaylistDetail({
               >
                 {dlPct != null && <i className="absolute inset-y-0 left-0 bg-tint/60 transition-[width]" style={{ width: `${dlPct}%` }} />}
                 <span className="relative inline-flex items-center gap-2">
-                  {allVodDownloaded ? <Check size={17} className="text-ok" /> : isDownloadingThis ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+                  {allVodDownloaded ? (
+                    <Check size={17} className="text-ok" />
+                  ) : isDownloadingThis ? (
+                    <Loader2 size={17} className="animate-spin" />
+                  ) : (
+                    <Download size={17} />
+                  )}
                   {allVodDownloaded ? "Всё скачано" : isDownloadingThis ? `Остановить (${dlPct ?? 0}%)` : "Скачать офлайн"}
                 </span>
               </button>
@@ -556,7 +1689,13 @@ function PlaylistDetail({
                 <RefreshCw size={17} className={cn(refreshing && "animate-spin")} />
               </button>
             )}
-            <button className="btn btn-ghost btn-lg btn-pill btn-icon" aria-label="Добавить файлы" title="Добавить файлы с устройства" disabled={importingLocal} onClick={() => localRef.current?.click()}>
+            <button
+              className="btn btn-ghost btn-lg btn-pill btn-icon"
+              aria-label="Добавить файлы"
+              title="Добавить файлы с устройства"
+              disabled={importingLocal}
+              onClick={() => localRef.current?.click()}
+            >
               {importingLocal ? <Loader2 size={17} className="animate-spin" /> : <Upload size={17} />}
             </button>
             <button className="btn btn-ghost btn-lg btn-pill btn-icon" aria-label="Действия" onClick={() => setActions(true)}>
@@ -567,96 +1706,173 @@ function PlaylistDetail({
       </section>
 
       {pl.items.length === 0 ? (
-        <EmptyState icon={ListX} title="Плейлист пуст" text="Добавляйте станции, серии и песни из плеера, «Обзора», каталога или загрузите свои файлы.">
+        <EmptyState
+          icon={ListX}
+          title="Плейлист пуст"
+          text="Добавляйте станции, серии и песни из плеера, «Обзора», каталога или загрузите свои файлы."
+        >
           <button className="btn btn-ink" onClick={() => localRef.current?.click()}>
             <Upload size={17} /> Выбрать файлы с устройства
           </button>
         </EmptyState>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2.5">
-            <SearchInput value={q} onChange={setQ} placeholder="Найти в плейлисте" className="min-w-0 flex-1 max-w-md" />
-            <Segmented
-              value={tracksView}
-              onChange={setTracksView}
-              ariaLabel="Вид треков"
-              className="shrink-0"
-              options={[
-                { id: "comfortable", label: "", icon: Rows3, title: "С обложками" },
-                { id: "compact", label: "", icon: List, title: "Компактный список" },
-              ]}
-            />
-          </div>
-          <ul className="card divide-y divide-line/60 p-1.5">
-            {items.map((it, n) => {
-              const current = it.id === nowItemId;
-              const playing = current && !!nowPlaying;
-              const itemOffline = playableOffline(it, cachedIds);
-              const itemVod = !it.local && it.kind === "vod";
-              const fallbackIcon = it.local ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
-              return (
-                <li
-                  key={it.id}
-                  className={cn(
-                    "row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
-                    tracksView === "compact" ? "py-1.5" : "py-2",
-                    current && "bg-tint-soft"
-                  )}
-                  style={{ ["--i" as string]: Math.min(n, 12) }}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SearchInput value={q} onChange={setQ} placeholder="Найти в плейлисте…" className="min-w-full flex-1 sm:min-w-[14rem]" />
+              {!reorder && (
+                <Select
+                  label="Сортировка треков"
+                  value={itemSort}
+                  onChange={(v) => setItemSort(v as DetailSort)}
+                  className="min-w-0 flex-1 sm:w-[11rem] sm:flex-none"
                 >
-                  <span className={cn("w-5 shrink-0 text-center text-xs font-semibold text-muted tnum", tracksView === "comfortable" && "hidden sm:block sm:text-sm")}>
-                    {current ? <Eq active={playing} className="text-accent" /> : n + 1}
-                  </span>
-                  <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onPlayItem(pl, it)}>
-                    {tracksView === "comfortable" && (
-                      <Cover s={{ name: it.title, logo: it.logo, icon: fallbackIcon }} size={48} radius={24} playing={playing} />
+                  <option value="manual">По порядку</option>
+                  <option value="title">По названию (А–Я)</option>
+                  <option value="duration">По длительности</option>
+                  <option value="date">Новые выпуски</option>
+                </Select>
+              )}
+              <Segmented
+                value={tracksView}
+                onChange={setTracksView}
+                ariaLabel="Вид треков"
+                className="shrink-0"
+                options={[
+                  { id: "comfortable", label: "", icon: Rows3, title: "С обложками" },
+                  { id: "compact", label: "", icon: List, title: "Компактный список" },
+                ]}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Все", pl.items.length],
+                  ["offline", "Офлайн", off],
+                  ["not_offline", "Не скачаны", pl.items.length - off],
+                  ["local", "С устройства", pl.items.filter((i) => i.local).length],
+                  ["stream", "Радиопотоки", pl.items.filter((i) => !i.local && i.kind !== "vod").length],
+                ] as [DetailFilter, string, number][]
+              )
+                .filter(([id, , cnt]) => id === "all" || cnt > 0 || itemFilter === id)
+                .map(([id, label, cnt]) => (
+                  <Chip key={id} active={itemFilter === id} onClick={() => setItemFilter(id)}>
+                    {label} <span className="opacity-60">{cnt}</span>
+                  </Chip>
+                ))}
+            </div>
+          </div>
+
+          {items.length === 0 ? (
+            <EmptyState icon={SearchX} title="В этом фильтре пусто" text="Сбросьте фильтр треков или поисковую строку.">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setQ("");
+                  setItemFilter("all");
+                }}
+              >
+                Показать все треки
+              </button>
+            </EmptyState>
+          ) : (
+            <ul className="card divide-y divide-line/60 p-1.5">
+              {items.map((it, n) => {
+                const current = it.id === nowItemId;
+                const playing = current && !!nowPlaying;
+                const itemOffline = playableOffline(it, cachedIds);
+                const itemVod = !it.local && it.kind === "vod";
+                const itemBytes = offlineSizeByStationId.get(itemStationId(it.id)) ?? 0;
+                const fallbackIcon = it.local ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
+                return (
+                  <li
+                    key={it.id}
+                    className={cn(
+                      "row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
+                      tracksView === "compact" ? "py-1.5" : "py-2",
+                      current && "bg-tint-soft"
                     )}
-                    <span className="min-w-0 flex-1">
-                      <span className={cn("block truncate font-semibold", tracksView === "compact" ? "text-[0.88rem]" : "text-[0.95rem]")}>{it.title}</span>
-                      <span className="block truncate text-xs text-muted">
-                        {[it.subtitle, it.date ? new Date(it.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ") || "—"}
-                      </span>
+                    style={{ ["--i" as string]: Math.min(n, 12) }}
+                  >
+                    <span
+                      className={cn(
+                        "w-5 shrink-0 text-center text-xs font-semibold text-muted tnum",
+                        tracksView === "comfortable" && "hidden sm:block sm:text-sm"
+                      )}
+                    >
+                      {current ? <Eq active={playing} className="text-accent" /> : n + 1}
                     </span>
-                  </button>
-                  {itemOffline && <Download size={14} className="shrink-0 text-ok" aria-label={it.local ? "Файл на устройстве" : "Скачано"} />}
-                  <span className={cn("shrink-0 text-right text-xs text-muted tnum", tracksView === "compact" ? "w-11" : "hidden w-14 sm:block")}>
-                    {it.duration ? fmtClock(it.duration) : ""}
-                  </span>
-                  <div className="flex items-center gap-0.5 sm:gap-1">
-                    {reorder ? (
-                      <>
-                        <button className="btn btn-ghost btn-icon btn-sm" disabled={n === 0} onClick={() => onMoveItem(pl.id, it.id, -1)} aria-label="Выше">
-                          <ArrowUp size={16} />
-                        </button>
-                        <button className="btn btn-ghost btn-icon btn-sm" disabled={n === items.length - 1} onClick={() => onMoveItem(pl.id, it.id, 1)} aria-label="Ниже">
-                          <ArrowDown size={16} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {itemVod && !itemOffline && online && (
+                    <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onPlayItem(pl, it)}>
+                      {tracksView === "comfortable" && (
+                        <Cover s={{ name: it.title, logo: it.logo, icon: fallbackIcon }} size={48} radius={24} playing={playing} />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block truncate font-semibold", tracksView === "compact" ? "text-[0.88rem]" : "text-[0.95rem]")}>
+                          {it.title}
+                        </span>
+                        <span className="block truncate text-xs text-muted">
+                          {[
+                            it.subtitle,
+                            it.date ? new Date(it.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : "",
+                            itemBytes > 0 ? fmtBytes(itemBytes) : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "—"}
+                        </span>
+                      </span>
+                    </button>
+                    {itemOffline && <Download size={14} className="shrink-0 text-ok" aria-label={it.local ? "Файл на устройстве" : "Скачано"} />}
+                    <span className={cn("shrink-0 text-right text-xs text-muted tnum", tracksView === "compact" ? "w-11" : "hidden w-14 sm:block")}>
+                      {it.duration ? fmtClock(it.duration) : ""}
+                    </span>
+                    <div className="flex items-center gap-0.5 sm:gap-1">
+                      {reorder ? (
+                        <>
                           <button
-                            className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
-                            aria-label="Скачать"
-                            onClick={() => void downloadItems(pl.id, [it], it.title)}
+                            className="btn btn-ghost btn-icon btn-sm"
+                            disabled={n === 0}
+                            onClick={() => onMoveItem(pl.id, it.id, -1)}
+                            aria-label="Выше"
                           >
-                            <Download size={15} />
+                            <ArrowUp size={16} />
                           </button>
-                        )}
-                        <button
-                          className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
-                          aria-label={`Убрать «${it.title}»`}
-                          onClick={() => onRemoveItem(pl.id, it.id)}
-                        >
-                          <X size={15} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                          <button
+                            className="btn btn-ghost btn-icon btn-sm"
+                            disabled={n === items.length - 1}
+                            onClick={() => onMoveItem(pl.id, it.id, 1)}
+                            aria-label="Ниже"
+                          >
+                            <ArrowDown size={16} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {itemVod && !itemOffline && online && (
+                            <button
+                              className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
+                              aria-label="Скачать"
+                              onClick={() => void downloadItems(pl.id, [it], it.title)}
+                            >
+                              <Download size={15} />
+                            </button>
+                          )}
+                          <button
+                            className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
+                            aria-label={`Убрать «${it.title}»`}
+                            onClick={() => onRemoveItem(pl.id, it.id)}
+                          >
+                            <X size={15} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {reorder && (
             <button className="btn btn-ink btn-sm" onClick={() => setReorder(false)}>
               <Check size={16} /> Закончить менять порядок
@@ -669,18 +1885,49 @@ function PlaylistDetail({
         <div className="space-y-1 p-3 pb-6">
           {(
             [
-              [Pencil, "Изменить название и обложку", () => { setActions(false); onEdit(); }],
-              [Upload, "Добавить файлы с устройства", () => { setActions(false); localRef.current?.click(); }],
-              [ArrowDown, reorder ? "Закончить менять порядок" : "Изменить порядок треков", () => { setReorder(!reorder); setActions(false); }],
+              [
+                Pencil,
+                "Изменить название и обложку",
+                () => {
+                  setActions(false);
+                  onEdit();
+                },
+              ],
+              [
+                Upload,
+                "Добавить файлы с устройства",
+                () => {
+                  setActions(false);
+                  localRef.current?.click();
+                },
+              ],
+              [
+                ArrowDown,
+                reorder ? "Закончить менять порядок" : "Изменить порядок треков",
+                () => {
+                  setReorder(!reorder);
+                  setActions(false);
+                },
+              ],
               [Headphones, "Удалить загрузки", () => void handleRemoveDownloads()],
               [Music2, "Экспорт в M3U", handleExportM3U],
             ] as const
           ).map(([I, l, run]) => (
-            <button key={l} onClick={run} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[0.95rem] font-semibold transition hover:bg-surface-2 active:scale-[0.98]">
+            <button
+              key={l}
+              onClick={run}
+              className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[0.95rem] font-semibold transition hover:bg-surface-2 active:scale-[0.98]"
+            >
               <I size={19} className="text-muted" /> {l}
             </button>
           ))}
-          <button onClick={() => { setActions(false); setConfirm(true); }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[0.95rem] font-semibold text-bad transition hover:bg-bad/10">
+          <button
+            onClick={() => {
+              setActions(false);
+              setConfirm(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[0.95rem] font-semibold text-bad transition hover:bg-bad/10"
+          >
             <Trash2 size={19} /> Удалить плейлист
           </button>
         </div>

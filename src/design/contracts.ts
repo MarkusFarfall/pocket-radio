@@ -57,6 +57,8 @@ export interface PlayerSnapshot {
   /** откуда запущено: «Каталог», «Плейлист «Дорога»» … */
   sourceLabel?: string;
   equalizerOn: boolean;
+  /** Активный живой буфер задержки эфира (MSE), если включён и поддержан потоком */
+  delay?: { ahead: number; target: number; priming: boolean } | null;
 }
 
 export interface PlayerActions {
