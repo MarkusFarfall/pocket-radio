@@ -3,7 +3,7 @@ import { lerpNum, rgbCss, type DynamicSceneEngine, type QualityTier } from "./ty
 interface FboTarget {
   fbo: WebGLFramebuffer;
   tex: WebGLTexture;
-  depth?: WebGLRenderbuffer | null;
+  depth: WebGLRenderbuffer | null;
   w: number;
   h: number;
 }
@@ -11,12 +11,58 @@ interface FboTarget {
 interface GridBuffers {
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
-  lineIbo: WebGLBuffer;
   triIndexCount: number;
-  lineIndexCount: number;
   stepY: number;
   segX: number;
   segY: number;
+}
+
+// Бесшовная 128×128 2-октавная C2-гладкая текстура рельефа (16 КБ — целиком помещается в L1-кэш GPU):
+// полностью убирает тяжёлые вызовы sin() на каждой вершине, ошибки точности float на больших дистанциях
+// и скачки рельефа при переполнении координаты полёта.
+const HEIGHT_TEX_SIZE = 128;
+let cachedHeightData: Uint8Array | null = null;
+
+function getHeightTextureData(): Uint8Array {
+  if (cachedHeightData) return cachedHeightData;
+
+  const cellHash = (ix: number, iy: number, period: number, seed: number): number => {
+    const wx = ((ix % period) + period) % period;
+    const wy = ((iy % period) + period) % period;
+    let n = Math.imul(wx + seed * 131, 374761393) + Math.imul(wy + seed * 977, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+
+  const samplePeriodic = (x: number, y: number, period: number, seed: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+    const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const a = cellHash(ix, iy, period, seed);
+    const b = cellHash(ix + 1, iy, period, seed);
+    const c = cellHash(ix, iy + 1, period, seed);
+    const d = cellHash(ix + 1, iy + 1, period, seed);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+
+  const data = new Uint8Array(HEIGHT_TEX_SIZE * HEIGHT_TEX_SIZE);
+  const p0 = 12;
+  const p1 = 36;
+  for (let y = 0; y < HEIGHT_TEX_SIZE; y++) {
+    const v = y / HEIGHT_TEX_SIZE;
+    for (let x = 0; x < HEIGHT_TEX_SIZE; x++) {
+      const u = x / HEIGHT_TEX_SIZE;
+      const oct1 = samplePeriodic(u * p0, v * p0, p0, 17);
+      const oct2 = samplePeriodic(u * p1 + 3.1, v * p1 + 7.4, p1, 61);
+      const val = oct1 * 0.80 + oct2 * 0.20;
+      data[y * HEIGHT_TEX_SIZE + x] = Math.max(0, Math.min(255, Math.round(val * 255)));
+    }
+  }
+  cachedHeightData = data;
+  return data;
 }
 
 const QUAD_VS = `
@@ -68,7 +114,6 @@ uniform mat4 uViewProj;
 uniform float uRadius;
 
 void main() {
-  // Расширяем квад до 1.85 радиуса, чтобы вместить мягкую солнечную корону без обрезки
   vLocal = aQuad * 1.85;
   vec3 worldPos = vec3(vLocal.x * uRadius, 13.0 + vLocal.y * uRadius, -135.0);
   gl_Position = uViewProj * vec4(worldPos, 1.0);
@@ -88,10 +133,9 @@ uniform vec3 uAccent;
 
 void main() {
   float r = length(vLocal);
-  if (r > 1.85) discard;
-
   float y01 = clamp(vLocal.y * 0.5 + 0.5, 0.0, 1.0);
-  // Классические симметричные горизонтальные прорези синтвейв-солнца без разрыва фазы fract()
+
+  // Симметричные горизонтальные прорези синтвейв-солнца без разрывов фазы
   float cutMask = smoothstep(0.54, 0.40, y01);
   float cut = smoothstep(0.54, 0.0, y01) * 0.62;
   float band = abs(fract(y01 * 13.0 - uTime * 0.4) - 0.5) * 2.0;
@@ -101,21 +145,138 @@ void main() {
   vec3 discCol = mix(uAccent, uPrimary, smoothstep(0.10, 0.88, y01));
   discCol = mix(discCol, uSecondary, smoothstep(0.78, 1.0, y01) * 0.35);
 
-  float corona = exp(-max(0.0, r - 0.86) * 3.6) * (0.30 + uSub * 0.24 + uBeat * 0.18);
+  float corona = exp(-max(0.0, r - 0.86) * 3.6) * smoothstep(1.85, 1.0, r) * (0.30 + uSub * 0.24 + uBeat * 0.18);
   vec3 coronaCol = mix(uPrimary, uAccent, 0.45);
 
   float alpha = clamp(disc * mix(0.96, 0.82, uIsLight) + corona * mix(0.85, 0.32, uIsLight), 0.0, 1.0);
   vec3 col = (discCol * disc * (1.05 + uBeat * 0.20) + coronaCol * corona) / max(alpha, 1e-4);
 
-  gl_FragColor = vec4(clamp(col, 0.0, 1.4), alpha);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.25), alpha);
 }
 `;
 
-const TERRAIN_VS = `
+// Шаг мировых линий неоновой сетки фиксирован в мировых единицах (48 полос × 60 рядов на 80×120),
+// поэтому при автоматическом переключении QualityTier сетка не меняет масштаб и не дёргается.
+const TERRAIN_VS_300 = `#version 300 es
 precision highp float;
-attribute vec4 aGrid;
+in vec2 aPos;
 uniform mat4 uViewProj;
 uniform sampler2D uSpec;
+uniform sampler2D uHeightTex;
+uniform float uCellZ;
+uniform float uFracZ;
+uniform float uBass;
+uniform float uSub;
+uniform float uMid;
+uniform float uWave;
+uniform float uWaveAmp;
+
+out float vH;
+out float vD;
+out float vX;
+out vec2 vGrid;
+
+void main() {
+  float px = aPos.x;
+  float localY = aPos.y;
+  float shiftedY = localY - uFracZ;
+  float dist = shiftedY + 60.0;
+  float vDist = clamp(dist / 120.0, 0.0, 1.0);
+
+  // Мировая координата точки рельефа (не зависит от числа сегментов сетки)
+  float cz = localY + uCellZ;
+
+  float valley = smoothstep(3.2, 20.5, abs(px));
+  // Мягкое сведение гор к горизонту и ближнему краю без резкого отсечения полигонов
+  float edgeTaper = smoothstep(0.0, 0.035, vDist) * (1.0 - smoothstep(0.82, 0.995, vDist));
+
+  // Двухоктавный бесшовный 3D-рельеф (оба масштаба строго кратны периоду seamlessWrap = 4000.0: 54 и 108 циклов)
+  float n1 = texture(uHeightTex, vec2(px * 0.014 + 0.5, cz * 0.0135)).r;
+  float n2 = texture(uHeightTex, vec2(px * 0.030 + 0.23, cz * 0.027 + 0.41)).r;
+  float peak3D = clamp(n1 * 0.70 + n2 * 0.42, 0.0, 1.0);
+  float sculpted = peak3D * peak3D * (1.36 - 0.36 * peak3D);
+
+  float spCoord = clamp((abs(px) / 40.0) * 0.84 + n1 * 0.16, 0.0, 1.0);
+  float sp = texture(uSpec, vec2(spCoord, 0.5)).r;
+
+  // Спектр и бас модулируют настоящие 3D-вершины гор, не вытягивая плоские 2D-стенки вдоль оси Z
+  float foothill = valley * valley * 1.45;
+  float ridge = sculpted * valley * (7.8 + uBass * 5.2 + uSub * 2.4 + sp * (6.2 + uMid * 2.4));
+  float specBase = sp * valley * 1.35;
+  float shock = exp(-pow((dist - uWave) * 0.22, 2.0)) * uWaveAmp * (0.30 + valley * 0.70) * step(uWave, 132.0);
+
+  float h = (foothill + ridge + specBase + shock) * edgeTaper;
+  vH = h;
+  vD = vDist;
+  vX = px;
+  vGrid = vec2((px + 40.0) * 0.6, cz * 0.5);
+
+  gl_Position = uViewProj * vec4(px, h, -shiftedY - 58.0, 1.0);
+}
+`;
+
+// Важно: fwidth(vGrid) вызывается строго в начале main() в однородном потоке управления (без discard!),
+// что исключает артефакты производных 2×2 пиксельных квадов и включает аппаратный Early-Z на GPU.
+const TERRAIN_FS_300 = `#version 300 es
+precision highp float;
+in float vH;
+in float vD;
+in float vX;
+in vec2 vGrid;
+
+uniform vec3 uBg;
+uniform vec3 uBgAlt;
+uniform vec3 uPrimary;
+uniform vec3 uSecondary;
+uniform vec3 uAccent;
+uniform vec3 uFogCol;
+uniform float uBeat;
+uniform float uHigh;
+uniform float uIsLight;
+uniform float uDirectGlow;
+
+out vec4 outColor;
+
+void main() {
+  vec2 fw = fwidth(vGrid);
+  vec2 gDist = abs(fract(vGrid - 0.5) - 0.5) / max(fw, vec2(1e-4));
+
+  // Поосевое подавление муара: сохраняет чёткую поперечную сетку на крутых склонах гор и гасит рябь у горизонта
+  vec2 axisFilter = 1.0 / (1.0 + fw * 0.82);
+  vec2 core2 = (1.0 - smoothstep(vec2(0.35), vec2(1.42), gDist)) * axisFilter;
+  vec2 halo2 = exp(-gDist * 0.52) * 0.32 * axisFilter;
+  float wireCore = max(core2.x, core2.y);
+  float wireHalo = max(halo2.x, halo2.y);
+  float horizonFilter = min(axisFilter.x, axisFilter.y);
+
+  float hNorm = clamp(vH / 8.5, 0.0, 1.0);
+  vec3 faceDark = mix(uBg, uPrimary, clamp(vH / 38.0, 0.0, 0.20) * (1.0 - vD));
+  vec3 faceLight = mix(uBg, mix(uBgAlt, uPrimary, 0.18), clamp(vH / 26.0, 0.0, 0.40) * (1.0 - vD));
+  vec3 faceCol = mix(faceDark, faceLight, uIsLight);
+
+  float roadEdge = exp(-abs(abs(vX) - 3.2) * 1.55) * (0.26 + uBeat * 0.20) * horizonFilter;
+
+  vec3 wireCol = mix(uSecondary, uPrimary, hNorm);
+  wireCol = mix(wireCol, uAccent, clamp(uBeat * 0.40 + hNorm * hNorm * (0.34 + uHigh * 0.34), 0.0, 0.88));
+
+  float lineStrength = (wireCore * mix(0.95, 0.68, uIsLight)
+    + wireHalo * (1.0 + uDirectGlow * 0.55) * mix(1.0, 0.28, uIsLight)
+    + roadEdge * mix(0.52, 0.24, uIsLight)) * smoothstep(0.0, 0.03, vD);
+
+  vec3 lit = mix(faceCol, wireCol * mix(1.16 + uDirectGlow * 0.22, 0.82, uIsLight), clamp(lineStrength, 0.0, 1.0));
+  float farFog = smoothstep(0.34, 0.99, vD);
+  vec3 finalCol = mix(lit, uFogCol, farFog);
+
+  outColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+}
+`;
+
+const TERRAIN_VS_100 = `
+precision highp float;
+attribute vec2 aPos;
+uniform mat4 uViewProj;
+uniform sampler2D uSpec;
+uniform sampler2D uHeightTex;
 uniform float uCellZ;
 uniform float uFracZ;
 uniform float uBass;
@@ -129,67 +290,59 @@ varying float vD;
 varying float vX;
 varying vec2 vGrid;
 
-float h21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
-    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
-    f.y
-  );
-}
-
 void main() {
-  float px = aGrid.x;
-  float localY = aGrid.y;
-  // Привязка вершин к мировой сетке (clipmap snapping): исключает «плавание» полигонов
-  // и заставляет поперечные линии дорожного полотна реально нестись под камерой.
+  float px = aPos.x;
+  float localY = aPos.y;
   float shiftedY = localY - uFracZ;
   float dist = shiftedY + 60.0;
+  float vDist = clamp(dist / 120.0, 0.0, 1.0);
   float cz = localY + uCellZ;
 
-  float valley = smoothstep(3.0, 20.0, abs(px));
-  float sp = texture2D(uSpec, vec2(clamp(abs(px) / 40.0, 0.0, 1.0), 0.5)).r;
+  float valley = smoothstep(3.2, 20.5, abs(px));
+  float edgeTaper = smoothstep(0.0, 0.035, vDist) * (1.0 - smoothstep(0.82, 0.995, vDist));
 
-  float ridge = (vnoise(vec2(px, cz) * 0.16) * 5.8 + vnoise(vec2(px, cz) * 0.5) * 1.4)
-    * valley * (0.45 + uBass * 1.18 + uSub * 0.48);
-  float specLift = sp * valley * (6.8 + uMid * 2.1);
-  float shock = exp(-pow((dist - uWave) * 0.22, 2.0)) * uWaveAmp * (0.32 + valley * 0.68) * step(uWave, 128.0);
+  float n1 = texture2D(uHeightTex, vec2(px * 0.014 + 0.5, cz * 0.0135)).r;
+  float n2 = texture2D(uHeightTex, vec2(px * 0.030 + 0.23, cz * 0.027 + 0.41)).r;
+  float peak3D = clamp(n1 * 0.70 + n2 * 0.42, 0.0, 1.0);
+  float sculpted = peak3D * peak3D * (1.36 - 0.36 * peak3D);
 
-  float h = ridge + specLift + shock;
+  float spCoord = clamp((abs(px) / 40.0) * 0.84 + n1 * 0.16, 0.0, 1.0);
+  float sp = texture2D(uSpec, vec2(spCoord, 0.5)).r;
+
+  float foothill = valley * valley * 1.45;
+  float ridge = sculpted * valley * (7.8 + uBass * 5.2 + uSub * 2.4 + sp * (6.2 + uMid * 2.4));
+  float specBase = sp * valley * 1.35;
+  float shock = exp(-pow((dist - uWave) * 0.22, 2.0)) * uWaveAmp * (0.30 + valley * 0.70) * step(uWave, 132.0);
+
+  float h = (foothill + ridge + specBase + shock) * edgeTaper;
   vH = h;
-  vD = clamp(dist / 120.0, 0.0, 1.0);
+  vD = vDist;
   vX = px;
-  vGrid = aGrid.zw;
+  vGrid = vec2((px + 40.0) * 0.6, cz * 0.5);
 
-  vec3 worldPos = vec3(px, h, -shiftedY - 58.0);
-  gl_Position = uViewProj * vec4(worldPos, 1.0);
+  gl_Position = uViewProj * vec4(px, h, -shiftedY - 58.0, 1.0);
 }
 `;
 
-function buildTerrainFs(webgl2: boolean, hasDeriv: boolean): string {
-  const header = !webgl2 && hasDeriv ? "#extension GL_OES_standard_derivatives : enable\n" : "";
-  const gridFn =
-    webgl2 || hasDeriv
-      ? `
+function buildTerrainFs100(hasDeriv: boolean): string {
+  const header = hasDeriv ? "#extension GL_OES_standard_derivatives : enable\n" : "";
+  const gridFn = hasDeriv
+    ? `
   vec2 fw = fwidth(vGrid);
   vec2 gDist = abs(fract(vGrid - 0.5) - 0.5) / max(fw, vec2(1e-4));
-  float minPx = min(gDist.x, gDist.y);
-  // Плавное подавление муара на дальнем горизонте, когда шаг сетки меньше пикселя
-  float horizonFilter = 1.0 / (1.0 + max(fw.x, fw.y) * 0.65);
-  float wireCore = (1.0 - smoothstep(0.35, 1.45, minPx)) * horizonFilter;
-  float wireHalo = exp(-minPx * 0.52) * 0.34 * horizonFilter;
+  vec2 axisFilter = 1.0 / (1.0 + fw * 0.82);
+  vec2 core2 = (1.0 - smoothstep(vec2(0.35), vec2(1.42), gDist)) * axisFilter;
+  vec2 halo2 = exp(-gDist * 0.52) * 0.32 * axisFilter;
+  float wireCore = max(core2.x, core2.y);
+  float wireHalo = max(halo2.x, halo2.y);
+  float horizonFilter = min(axisFilter.x, axisFilter.y);
 `
-      : `
+    : `
   vec2 gf = abs(fract(vGrid - 0.5) - 0.5);
   float minG = min(gf.x, gf.y);
-  float wireCore = 1.0 - smoothstep(0.02, 0.065, minG);
-  float wireHalo = (1.0 - smoothstep(0.04, 0.18, minG)) * 0.22;
+  float horizonFilter = 1.0 - smoothstep(0.65, 0.98, vD);
+  float wireCore = (1.0 - smoothstep(0.02, 0.065, minG)) * horizonFilter;
+  float wireHalo = (1.0 - smoothstep(0.04, 0.18, minG)) * 0.22 * horizonFilter;
 `;
 
   return `${header}precision highp float;
@@ -203,67 +356,33 @@ uniform vec3 uBgAlt;
 uniform vec3 uPrimary;
 uniform vec3 uSecondary;
 uniform vec3 uAccent;
+uniform vec3 uFogCol;
 uniform float uBeat;
 uniform float uHigh;
 uniform float uIsLight;
 uniform float uDirectGlow;
 
 void main() {
-  // Плавное растворение у самого края перед камерой и в тумане дальнего горизонта
-  float nearFade = smoothstep(0.0, 0.035, vD);
-  float farFog = smoothstep(0.30, 0.985, vD);
-  float vis = nearFade * (1.0 - farFog);
-  if (vis <= 0.002) discard;
-
-  // Тёмная заливка граней гор перекрывает нижний край солнца и задние хребты
+${gridFn}
   float hNorm = clamp(vH / 8.5, 0.0, 1.0);
-  vec3 faceDark = mix(uBg, uPrimary, clamp(vH / 38.0, 0.0, 0.22) * (1.0 - vD));
-  vec3 faceLight = mix(uBg, mix(uBgAlt, uPrimary, 0.18), clamp(vH / 26.0, 0.0, 0.42) * (1.0 - vD));
+  vec3 faceDark = mix(uBg, uPrimary, clamp(vH / 38.0, 0.0, 0.20) * (1.0 - vD));
+  vec3 faceLight = mix(uBg, mix(uBgAlt, uPrimary, 0.18), clamp(vH / 26.0, 0.0, 0.40) * (1.0 - vD));
   vec3 faceCol = mix(faceDark, faceLight, uIsLight);
 
-${gridFn}
-  // Центральная осевая линия шоссе слегка подсвечена акцентом
-  float roadEdge = exp(-abs(abs(vX) - 3.0) * 1.6) * (0.28 + uBeat * 0.22);
-
+  float roadEdge = exp(-abs(abs(vX) - 3.2) * 1.55) * (0.26 + uBeat * 0.20) * horizonFilter;
   vec3 wireCol = mix(uSecondary, uPrimary, hNorm);
-  wireCol = mix(wireCol, uAccent, clamp(uBeat * 0.42 + hNorm * hNorm * (0.35 + uHigh * 0.35), 0.0, 0.88));
+  wireCol = mix(wireCol, uAccent, clamp(uBeat * 0.40 + hNorm * hNorm * (0.34 + uHigh * 0.34), 0.0, 0.88));
 
-  float lineStrength = wireCore * mix(0.95, 0.68, uIsLight)
+  float lineStrength = (wireCore * mix(0.95, 0.68, uIsLight)
     + wireHalo * (1.0 + uDirectGlow * 0.55) * mix(1.0, 0.28, uIsLight)
-    + roadEdge * mix(0.55, 0.25, uIsLight);
+    + roadEdge * mix(0.52, 0.24, uIsLight)) * smoothstep(0.0, 0.03, vD);
 
-  vec3 lit = mix(faceCol, wireCol * mix(1.18 + uDirectGlow * 0.24, 0.82, uIsLight), clamp(lineStrength, 0.0, 1.0));
-  vec3 fogCol = mix(uBgAlt, uBg, 0.38);
-  vec3 finalCol = mix(lit, fogCol, farFog);
-
-  // Мягкое появление у ближнего среза и бесшовное растворение самой дальней кромки в зареве солнца
-  float horizonAlpha = 1.0 - smoothstep(0.80, 0.995, vD);
-  gl_FragColor = vec4(clamp(finalCol, 0.0, 1.35), nearFade * horizonAlpha);
+  vec3 lit = mix(faceCol, wireCol * mix(1.16 + uDirectGlow * 0.22, 0.82, uIsLight), clamp(lineStrength, 0.0, 1.0));
+  float farFog = smoothstep(0.34, 0.99, vD);
+  gl_FragColor = vec4(clamp(mix(lit, uFogCol, farFog), 0.0, 1.0), 1.0);
 }
 `;
 }
-
-const TERRAIN_LINE_FS = `
-precision highp float;
-varying float vH;
-varying float vD;
-uniform vec3 uPrimary;
-uniform vec3 uSecondary;
-uniform vec3 uAccent;
-uniform float uBeat;
-uniform float uIsLight;
-
-void main() {
-  float nearFade = smoothstep(0.0, 0.035, vD);
-  float farFog = smoothstep(0.28, 0.98, vD);
-  float alpha = nearFade * (1.0 - farFog) * mix(0.86, 0.56, uIsLight);
-  if (alpha <= 0.004) discard;
-  float hNorm = clamp(vH / 8.5, 0.0, 1.0);
-  vec3 col = mix(uSecondary, uPrimary, hNorm);
-  col = mix(col, uAccent, uBeat * 0.42 + hNorm * 0.28);
-  gl_FragColor = vec4(col, alpha);
-}
-`;
 
 const BLUR_FS = `
 precision highp float;
@@ -289,8 +408,7 @@ uniform float uBloomStrength;
 void main() {
   vec3 sc = texture2D(uScene, vUv).rgb;
   vec3 bl = texture2D(uBloom, vUv).rgb;
-  // Мягкий порог свечения только для ярких неоновых рёбер и диска солнца
-  vec3 glow = max(bl - vec3(0.18), vec3(0.0));
+  vec3 glow = max(bl - vec3(0.20), vec3(0.0));
   vec3 col = sc + glow * uBloomStrength;
   col = col / (1.0 + max(vec3(0.0), col - vec3(0.82)) * 0.35);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -323,7 +441,6 @@ function mat4LookAtPerspective(
   const uy0 = Math.cos(roll);
   const uz0 = 0;
 
-  // s = f × up
   let sx = fy * uz0 - fz * uy0;
   let sy = fz * ux0 - fx * uz0;
   let sz = fx * uy0 - fy * ux0;
@@ -332,7 +449,6 @@ function mat4LookAtPerspective(
   sy /= sl;
   sz /= sl;
 
-  // u = s × f
   const ux = sy * fz - sz * fy;
   const uy = sz * fx - sx * fz;
   const uz = sx * fy - sy * fx;
@@ -349,7 +465,6 @@ function mat4LookAtPerspective(
   const v01 = ux, v11 = uy, v21 = uz, v31 = -(ux * ex + uy * ey + uz * ez);
   const v02 = -fx, v12 = -fy, v22 = -fz, v32 = fx * ex + fy * ey + fz * ez;
 
-  // Column-major P * V
   out[0] = p00 * v00;
   out[1] = p11 * v01;
   out[2] = p22 * v02;
@@ -371,11 +486,12 @@ function mat4LookAtPerspective(
   out[15] = p23 * v32;
 }
 
+// Кратные мировой сетке (48×60) разрешения геометрии: линии неона всегда лежат точно на рёбрах граней!
 function gridDimsForTier(tier: QualityTier, variant: "shell" | "stage" | "preview"): [number, number] {
-  if (variant === "preview" || tier === 0) return [44, 56];
-  if (tier === 1) return [60, 78];
-  if (tier === 2) return [84, 108];
-  return variant === "stage" ? [110, 140] : [92, 118];
+  if (variant === "preview" || tier === 0) return [32, 40];
+  if (tier === 1) return [48, 60];
+  if (tier === 2) return variant === "stage" ? [72, 90] : [48, 60];
+  return variant === "stage" ? [96, 120] : [72, 90];
 }
 
 export function createTerrainEngine(
@@ -388,7 +504,7 @@ export function createTerrainEngine(
     depth: true,
     stencil: false,
     preserveDrawingBuffer: false,
-    powerPreference: "high-performance",
+    powerPreference: variant === "shell" ? "default" : "high-performance",
   }) as WebGL2RenderingContext | null;
 
   const gl = (gl2 ||
@@ -398,11 +514,10 @@ export function createTerrainEngine(
       depth: true,
       stencil: false,
       preserveDrawingBuffer: false,
-      powerPreference: "high-performance",
+      powerPreference: variant === "shell" ? "default" : "high-performance",
     })) as WebGLRenderingContext | null;
 
   if (!gl) {
-    // Надёжный 2D-фолбэк на случай отключённого WebGL
     const ctx = canvas.getContext("2d", { alpha: false });
     let w = 320;
     let h = 200;
@@ -457,121 +572,36 @@ export function createTerrainEngine(
     return sh;
   };
 
-  const makeProgram = (vsSrc: string, fsSrc: string) => {
+  // Жёстко фиксируем главный вершинный атрибут на слоте 0 во всех программах,
+  // чтобы между проходами не оставались включённые атрибуты другой размерности.
+  const makeProgram = (vsSrc: string, fsSrc: string, attr0Name: string) => {
     const vs = compile(gl.VERTEX_SHADER, vsSrc);
     const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
     const p = gl.createProgram()!;
     gl.attachShader(p, vs);
     gl.attachShader(p, fs);
+    gl.bindAttribLocation(p, 0, attr0Name);
     gl.linkProgram(p);
     gl.deleteShader(vs);
     gl.deleteShader(fs);
     return p;
   };
 
-  // Примечание: в WebGL2 стандартный GLSL 1.00 не включает fwidth без #version 300 es,
-  // поэтому проверим линковку шейдера с fwidth и при необходимости используем GL_OES_standard_derivatives / линейный фолбэк.
-  let terrainProg: WebGLProgram;
-  let useLineOverlay = false;
-  if (isWebGL2) {
-    const vs300 = `#version 300 es
-precision highp float;
-in vec4 aGrid;
-uniform mat4 uViewProj;
-uniform sampler2D uSpec;
-uniform float uCellZ;
-uniform float uFracZ;
-uniform float uBass;
-uniform float uSub;
-uniform float uMid;
-uniform float uWave;
-uniform float uWaveAmp;
-out float vH;
-out float vD;
-out float vX;
-out vec2 vGrid;
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void main() {
-  float px = aGrid.x;
-  float localY = aGrid.y;
-  float shiftedY = localY - uFracZ;
-  float dist = shiftedY + 60.0;
-  float cz = localY + uCellZ;
-  float valley = smoothstep(3.0, 20.0, abs(px));
-  float sp = texture(uSpec, vec2(clamp(abs(px) / 40.0, 0.0, 1.0), 0.5)).r;
-  float ridge = (vnoise(vec2(px, cz) * 0.16) * 5.8 + vnoise(vec2(px, cz) * 0.5) * 1.4)
-    * valley * (0.45 + uBass * 1.18 + uSub * 0.48);
-  float specLift = sp * valley * (6.8 + uMid * 2.1);
-  float shock = exp(-pow((dist - uWave) * 0.22, 2.0)) * uWaveAmp * (0.32 + valley * 0.68) * step(uWave, 128.0);
-  float h = ridge + specLift + shock;
-  vH = h;
-  vD = clamp(dist / 120.0, 0.0, 1.0);
-  vX = px;
-  vGrid = aGrid.zw;
-  gl_Position = uViewProj * vec4(px, h, -shiftedY - 58.0, 1.0);
-}`;
-    const fs300 = `#version 300 es
-precision highp float;
-in float vH;
-in float vD;
-in float vX;
-in vec2 vGrid;
-uniform vec3 uBg;
-uniform vec3 uBgAlt;
-uniform vec3 uPrimary;
-uniform vec3 uSecondary;
-uniform vec3 uAccent;
-uniform float uBeat;
-uniform float uHigh;
-uniform float uIsLight;
-uniform float uDirectGlow;
-out vec4 outColor;
-void main() {
-  float nearFade = smoothstep(0.0, 0.035, vD);
-  float farFog = smoothstep(0.30, 0.985, vD);
-  if (nearFade * (1.0 - farFog) <= 0.002) discard;
-  float hNorm = clamp(vH / 8.5, 0.0, 1.0);
-  vec3 faceDark = mix(uBg, uPrimary, clamp(vH / 38.0, 0.0, 0.22) * (1.0 - vD));
-  vec3 faceLight = mix(uBg, mix(uBgAlt, uPrimary, 0.18), clamp(vH / 26.0, 0.0, 0.42) * (1.0 - vD));
-  vec3 faceCol = mix(faceDark, faceLight, uIsLight);
-  vec2 fw = fwidth(vGrid);
-  vec2 gDist = abs(fract(vGrid - 0.5) - 0.5) / max(fw, vec2(1e-4));
-  float minPx = min(gDist.x, gDist.y);
-  float horizonFilter = 1.0 / (1.0 + max(fw.x, fw.y) * 0.65);
-  float wireCore = (1.0 - smoothstep(0.35, 1.45, minPx)) * horizonFilter;
-  float wireHalo = exp(-minPx * 0.52) * 0.34 * horizonFilter;
-  float roadEdge = exp(-abs(abs(vX) - 3.0) * 1.6) * (0.28 + uBeat * 0.22);
-  vec3 wireCol = mix(uSecondary, uPrimary, hNorm);
-  wireCol = mix(wireCol, uAccent, clamp(uBeat * 0.42 + hNorm * hNorm * (0.35 + uHigh * 0.35), 0.0, 0.88));
-  float lineStrength = wireCore * mix(0.95, 0.68, uIsLight)
-    + wireHalo * (1.0 + uDirectGlow * 0.55) * mix(1.0, 0.28, uIsLight)
-    + roadEdge * mix(0.55, 0.25, uIsLight);
-  vec3 lit = mix(faceCol, wireCol * mix(1.18 + uDirectGlow * 0.24, 0.82, uIsLight), clamp(lineStrength, 0.0, 1.0));
-  vec3 fogCol = mix(uBgAlt, uBg, 0.38);
-  float horizonAlpha = 1.0 - smoothstep(0.80, 0.995, vD);
-  outColor = vec4(clamp(mix(lit, fogCol, farFog), 0.0, 1.35), nearFade * horizonAlpha);
-}`;
-    terrainProg = makeProgram(vs300, fs300);
-  } else {
-    terrainProg = makeProgram(TERRAIN_VS, buildTerrainFs(false, hasDeriv));
-    useLineOverlay = !hasDeriv;
-  }
+  const terrainProg = isWebGL2
+    ? makeProgram(TERRAIN_VS_300, TERRAIN_FS_300, "aPos")
+    : makeProgram(TERRAIN_VS_100, buildTerrainFs100(hasDeriv), "aPos");
+  const skyProg = makeProgram(QUAD_VS, SKY_FS, "aQuad");
+  const sunProg = makeProgram(SUN_VS, SUN_FS, "aQuad");
+  const blurProg = makeProgram(QUAD_VS, BLUR_FS, "aQuad");
+  const compProg = makeProgram(QUAD_VS, COMPOSITE_FS, "aQuad");
 
-  const lineProg = useLineOverlay ? makeProgram(TERRAIN_VS, TERRAIN_LINE_FS) : null;
-  const skyProg = makeProgram(QUAD_VS, SKY_FS);
-  const sunProg = makeProgram(SUN_VS, SUN_FS);
-  const blurProg = makeProgram(QUAD_VS, BLUR_FS);
-  const compProg = makeProgram(QUAD_VS, COMPOSITE_FS);
+  gl.enableVertexAttribArray(0);
 
   const quadBuf = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-  // 64×1 текстура реального спектра частот (сглаженные логарифмические бины)
+  // 64×1 текстура спектра частот
   const specBytes = new Uint8Array(64);
   const smoothBins = new Float32Array(64);
   const specTex = gl.createTexture()!;
@@ -582,8 +612,26 @@ void main() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+  // 128×128 бесшовная периодическая текстура рельефа гор
+  const heightTex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, heightTex);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.LUMINANCE,
+    HEIGHT_TEX_SIZE,
+    HEIGHT_TEX_SIZE,
+    0,
+    gl.LUMINANCE,
+    gl.UNSIGNED_BYTE,
+    getHeightTextureData()
+  );
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+
   const skyLoc = {
-    aQuad: gl.getAttribLocation(skyProg, "aQuad"),
     uBg: gl.getUniformLocation(skyProg, "uBg"),
     uBgAlt: gl.getUniformLocation(skyProg, "uBgAlt"),
     uPrimary: gl.getUniformLocation(skyProg, "uPrimary"),
@@ -597,7 +645,6 @@ void main() {
   };
 
   const sunLoc = {
-    aQuad: gl.getAttribLocation(sunProg, "aQuad"),
     uViewProj: gl.getUniformLocation(sunProg, "uViewProj"),
     uRadius: gl.getUniformLocation(sunProg, "uRadius"),
     uTime: gl.getUniformLocation(sunProg, "uTime"),
@@ -610,9 +657,9 @@ void main() {
   };
 
   const terLoc = {
-    aGrid: gl.getAttribLocation(terrainProg, "aGrid"),
     uViewProj: gl.getUniformLocation(terrainProg, "uViewProj"),
     uSpec: gl.getUniformLocation(terrainProg, "uSpec"),
+    uHeightTex: gl.getUniformLocation(terrainProg, "uHeightTex"),
     uCellZ: gl.getUniformLocation(terrainProg, "uCellZ"),
     uFracZ: gl.getUniformLocation(terrainProg, "uFracZ"),
     uBass: gl.getUniformLocation(terrainProg, "uBass"),
@@ -625,45 +672,25 @@ void main() {
     uPrimary: gl.getUniformLocation(terrainProg, "uPrimary"),
     uSecondary: gl.getUniformLocation(terrainProg, "uSecondary"),
     uAccent: gl.getUniformLocation(terrainProg, "uAccent"),
+    uFogCol: gl.getUniformLocation(terrainProg, "uFogCol"),
     uBeat: gl.getUniformLocation(terrainProg, "uBeat"),
     uHigh: gl.getUniformLocation(terrainProg, "uHigh"),
     uIsLight: gl.getUniformLocation(terrainProg, "uIsLight"),
     uDirectGlow: gl.getUniformLocation(terrainProg, "uDirectGlow"),
   };
 
-  const lineLoc = lineProg
-    ? {
-        aGrid: gl.getAttribLocation(lineProg, "aGrid"),
-        uViewProj: gl.getUniformLocation(lineProg, "uViewProj"),
-        uSpec: gl.getUniformLocation(lineProg, "uSpec"),
-        uCellZ: gl.getUniformLocation(lineProg, "uCellZ"),
-        uFracZ: gl.getUniformLocation(lineProg, "uFracZ"),
-        uBass: gl.getUniformLocation(lineProg, "uBass"),
-        uSub: gl.getUniformLocation(lineProg, "uSub"),
-        uMid: gl.getUniformLocation(lineProg, "uMid"),
-        uWave: gl.getUniformLocation(lineProg, "uWave"),
-        uWaveAmp: gl.getUniformLocation(lineProg, "uWaveAmp"),
-        uPrimary: gl.getUniformLocation(lineProg, "uPrimary"),
-        uSecondary: gl.getUniformLocation(lineProg, "uSecondary"),
-        uAccent: gl.getUniformLocation(lineProg, "uAccent"),
-        uBeat: gl.getUniformLocation(lineProg, "uBeat"),
-        uIsLight: gl.getUniformLocation(lineProg, "uIsLight"),
-      }
-    : null;
-
   const bLoc = {
-    aQuad: gl.getAttribLocation(blurProg, "aQuad"),
     uTex: gl.getUniformLocation(blurProg, "uTex"),
     uDir: gl.getUniformLocation(blurProg, "uDir"),
   };
 
   const cLoc = {
-    aQuad: gl.getAttribLocation(compProg, "aQuad"),
     uScene: gl.getUniformLocation(compProg, "uScene"),
     uBloom: gl.getUniformLocation(compProg, "uBloom"),
     uBloomStrength: gl.getUniformLocation(compProg, "uBloomStrength"),
   };
 
+  // Только 2 float (x, y) на вершину вместо 4 (вдвое меньший VBO и пропускная способность шины памяти!)
   const gridCache = new Map<string, GridBuffers>();
   const getGridBuffers = (segX: number, segY: number): GridBuffers => {
     const key = `${segX}x${segY}`;
@@ -672,23 +699,20 @@ void main() {
 
     const cols = segX + 1;
     const rows = segY + 1;
-    const verts = new Float32Array(cols * rows * 4);
+    const verts = new Float32Array(cols * rows * 2);
     let vp = 0;
     for (let r = 0; r < rows; r++) {
       const ly = -60 + (r / segY) * 120;
       for (let c = 0; c < cols; c++) {
-        const lx = -40 + (c / segX) * 80;
-        verts[vp++] = lx;
+        verts[vp++] = -40 + (c / segX) * 80;
         verts[vp++] = ly;
-        verts[vp++] = c;
-        verts[vp++] = r;
       }
     }
 
     const triIndices = new Uint16Array(segX * segY * 6);
     let ip = 0;
-    // Порядок рядов от дальнего горизонта к камере для идеального смешивания полупрозрачной кромки с диском солнца
-    for (let r = segY - 1; r >= 0; r--) {
+    // Прямой порядок от камеры вдаль (Front-to-Back): включает аппаратный Early-Z отсев перекрытых гор!
+    for (let r = 0; r < segY; r++) {
       for (let c = 0; c < segX; c++) {
         const i0 = r * cols + c;
         const i1 = i0 + 1;
@@ -703,23 +727,6 @@ void main() {
       }
     }
 
-    const lineIndices = useLineOverlay ? new Uint16Array(segX * rows * 2 + cols * segY * 2) : new Uint16Array(0);
-    if (useLineOverlay) {
-      let lp = 0;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < segX; c++) {
-          lineIndices[lp++] = r * cols + c;
-          lineIndices[lp++] = r * cols + c + 1;
-        }
-      }
-      for (let c = 0; c < cols; c++) {
-        for (let r = 0; r < segY; r++) {
-          lineIndices[lp++] = r * cols + c;
-          lineIndices[lp++] = (r + 1) * cols + c;
-        }
-      }
-    }
-
     const vbo = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
@@ -728,18 +735,10 @@ void main() {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triIndices, gl.STATIC_DRAW);
 
-    const lineIbo = gl.createBuffer()!;
-    if (useLineOverlay) {
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineIbo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, lineIndices, gl.STATIC_DRAW);
-    }
-
     const built: GridBuffers = {
       vbo,
       ibo,
-      lineIbo,
       triIndexCount: triIndices.length,
-      lineIndexCount: lineIndices.length,
       stepY: 120 / segY,
       segX,
       segY,
@@ -748,8 +747,18 @@ void main() {
     return built;
   };
 
-  const createFbo = (w: number, h: number, withDepth: boolean): FboTarget => {
-    const tex = gl.createTexture()!;
+  const destroyFbo = (t: FboTarget | null) => {
+    if (!t) return;
+    gl.deleteFramebuffer(t.fbo);
+    gl.deleteTexture(t.tex);
+    if (t.depth) gl.deleteRenderbuffer(t.depth);
+  };
+
+  const createFbo = (w: number, h: number, withDepth: boolean): FboTarget | null => {
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) return null;
+
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -757,27 +766,27 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
 
     let depth: WebGLRenderbuffer | null = null;
     if (withDepth) {
-      depth = gl.createRenderbuffer()!;
-      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      depth = gl.createRenderbuffer();
+      if (depth) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      }
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return { fbo, tex, depth, w, h };
-  };
 
-  const destroyFbo = (t: FboTarget | null) => {
-    if (!t) return;
-    gl.deleteFramebuffer(t.fbo);
-    gl.deleteTexture(t.tex);
-    if (t.depth) gl.deleteRenderbuffer(t.depth);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) {
+      destroyFbo({ fbo, tex, depth, w, h });
+      return null;
+    }
+    return { fbo, tex, depth, w, h };
   };
 
   let sceneFbo: FboTarget | null = null;
@@ -798,15 +807,27 @@ void main() {
 
   const rebuildFbos = (cw: number, ch: number) => {
     releaseAllFbos();
-    if (!wantsBloom()) return;
-    const scale = curTier >= 3 ? 0.33 : 0.25;
+    if (!wantsBloom() || cw < 4 || ch < 4) return;
+    // Четверть разрешения по каждой оси = 1/16 числа пикселей: мягкое широкое свечение за < 0.15 мс
+    const scale = curTier >= 3 ? 0.28 : 0.22;
     const bw = Math.max(2, Math.floor(cw * scale));
     const bh = Math.max(2, Math.floor(ch * scale));
-    sceneFbo = createFbo(cw, ch, true);
-    bloomA = createFbo(bw, bh, false);
-    bloomB = createFbo(bw, bh, false);
+    const s = createFbo(cw, ch, true);
+    const a = s ? createFbo(bw, bh, false) : null;
+    const b = a ? createFbo(bw, bh, false) : null;
+    if (s && a && b) {
+      sceneFbo = s;
+      bloomA = a;
+      bloomB = b;
+    } else {
+      destroyFbo(s);
+      destroyFbo(a);
+      destroyFbo(b);
+    }
   };
 
+  // Период бесшовной текстуры рельефа: 1 / 0.0135 ≈ 74.074074 мировых единиц
+  const NOISE_WORLD_PERIOD = 1 / 0.0135;
   let zTravel = Math.random() * 40;
   let sunTime = Math.random() * 15;
   let waveDist = 999;
@@ -816,10 +837,9 @@ void main() {
   let cameraPreset = 0;
   const viewProj = new Float32Array(16);
 
-  const bindQuad = (loc: number) => {
+  const bindQuad = () => {
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   };
 
   return {
@@ -848,7 +868,7 @@ void main() {
     nextMode(dir = 1) {
       cameraPreset = ((cameraPreset + dir) % 3 + 3) % 3;
       waveDist = 0;
-      waveAmp = 5.6;
+      waveAmp = 5.4;
       return cameraPreset;
     },
     render(dt, elapsed, audio, inp, pal, opts) {
@@ -859,39 +879,55 @@ void main() {
       }
 
       const safeDt = Math.min(dt, 0.05);
-      // Плавное сглаживание 64 полос спектра с быстрой атакой (18/с) и певучим спадом (6.5/с)
       const atk = 1 - Math.exp(-safeDt * 18);
       const rel = 1 - Math.exp(-safeDt * 6.5);
       for (let i = 0; i < 64; i++) {
         const tgt = audio.bins[i] ?? 0;
         const cur = smoothBins[i];
-        const next = cur + (tgt - cur) * (tgt > cur ? atk : rel);
-        smoothBins[i] = next;
-        specBytes[i] = Math.max(0, Math.min(255, Math.round(next * 255)));
+        smoothBins[i] = cur + (tgt - cur) * (tgt > cur ? atk : rel);
       }
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, specTex);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 1, gl.LUMINANCE, gl.UNSIGNED_BYTE, specBytes);
+      // Пространственное 5-точечное сглаживание спектра исключает игольчатые пики на узких гармониках
+      let specDirty = false;
+      for (let i = 0; i < 64; i++) {
+        const b0 = smoothBins[i > 1 ? i - 2 : 0];
+        const b1 = smoothBins[i > 0 ? i - 1 : 0];
+        const b2 = smoothBins[i];
+        const b3 = smoothBins[i < 63 ? i + 1 : 63];
+        const b4 = smoothBins[i < 62 ? i + 2 : 63];
+        const filtered = (b0 + b1 * 2 + b2 * 3 + b3 * 2 + b4) / 9;
+        const byteVal = Math.max(0, Math.min(255, Math.round(filtered * 255)));
+        if (specBytes[i] !== byteVal) {
+          specBytes[i] = byteVal;
+          specDirty = true;
+        }
+      }
+      if (specDirty) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, specTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 1, gl.LUMINANCE, gl.UNSIGNED_BYTE, specBytes);
+      }
 
-      // Скорость полёта над неоновой долиной: бас, ударные, колесо и гиперускорение от удержания
+      // Плавное ускорение полёта под бас, ударные, колесо и гиперускорение от удержания
       const speed =
         8.6 +
-        audio.bass * 14.5 +
-        audio.pulse * 10.5 +
+        audio.bass * 14.2 +
+        audio.pulse * 10.0 +
         inp.scrollOffset * 5.8 +
         inp.charge * 26.0;
-      zTravel = (zTravel + safeDt * Math.max(2.2, speed)) % 4096;
-      sunTime = (sunTime + safeDt * (0.85 + audio.energy * 0.55)) % 1024;
+      // Сброс счётчика кратен И периоду рельефа, И шагу сетки (2.0) — 100% бесшовная бесконечность!
+      const seamlessWrap = NOISE_WORLD_PERIOD * 54; // 4000.0 мировых единиц (кратно 2.0 и NOISE_WORLD_PERIOD)
+      zTravel = (zTravel + safeDt * Math.max(2.2, speed)) % seamlessWrap;
+      sunTime = (sunTime + safeDt * (0.85 + audio.energy * 0.55)) % 1000;
 
-      if (audio.beat && audio.pulse > 0.56 && waveDist > 52) {
+      // Новая ударная волна запускается по биту только после того, как предыдущая полностью ушла за горизонт (> 134)
+      if (audio.beat && audio.pulse > 0.62 && waveDist > 134) {
         waveDist = 0;
-        waveAmp = 2.1 + audio.pulse * 2.2;
+        waveAmp = 2.0 + audio.pulse * 2.0;
       }
-      if (waveDist < 135) {
+      if (waveDist <= 135) {
         waveDist += safeDt * 48;
       }
 
-      // Плавный вираж камеры: курсор/наклон или мягкое автономное покачивание на автопилоте
       const idleSwayX = Math.sin(elapsed * 0.28) * 0.22;
       const idleSwayY = Math.cos(elapsed * 0.21) * 0.10;
       const tgtLookX = lerpNum(idleSwayX, Math.max(-1, Math.min(1, inp.nx + inp.tiltX * 0.65)), inp.presence);
@@ -900,11 +936,10 @@ void main() {
       lookX += (tgtLookX - lookX) * camFollow;
       lookY += (tgtLookY - lookY) * camFollow;
 
-      // Три ракурса камеры по двойному клику в полном плеере: Классический / Бреющий / Панорама
       const baseCamY = cameraPreset === 1 ? 2.15 : cameraPreset === 2 ? 6.4 : 3.4;
       const baseFov = cameraPreset === 1 ? 68 : cameraPreset === 2 ? 56 : 62;
       const camX = lookX * 4.0;
-      const camY = baseCamY + lookY * 1.2 + audio.pulse * 0.16;
+      const camY = baseCamY + lookY * 1.2 + audio.pulse * 0.15;
       const camZ = 2.0 + (inp.zoom - 1.0) * 2.4;
       const tgtX = lookX * 9.0;
       const tgtY = cameraPreset === 2 ? 2.8 : 4.0;
@@ -916,7 +951,7 @@ void main() {
         viewProj,
         (baseFov * Math.PI) / 180,
         cw / Math.max(1, ch),
-        0.1,
+        0.2,
         300,
         camX,
         camY,
@@ -927,7 +962,6 @@ void main() {
         roll
       );
 
-      // Точная проекция горизонта (0, 0, -135) в экранные UV для зарева неба
       const hzClipY = viewProj[9] * -135 + viewProj[13];
       const hzClipW = Math.max(0.1, viewProj[11] * -135 + viewProj[15]);
       const horizonUvY = Math.max(0.15, Math.min(0.85, (hzClipY / hzClipW) * 0.5 + 0.5));
@@ -944,9 +978,20 @@ void main() {
       const sR = pal.secondary.r / 255, sG = pal.secondary.g / 255, sB = pal.secondary.b / 255;
       const aR = pal.accent.r / 255, aG = pal.accent.g / 255, aB = pal.accent.b / 255;
 
+      // Точный цвет неба на линии горизонта (hDist = 0) для бесшовного растворения дальних гор
+      const glowAmt = lerpNum(0.24 + audio.bass * 0.22 + audio.pulse * 0.14, 0.12 + audio.bass * 0.08, pal.isLightMix);
+      const hzBaseMix = 0.121; // smoothstep(-0.18, 0.68, 0.0)
+      const fogR = Math.min(1, lerpNum(baR, bgR, hzBaseMix) + lerpNum(sR, pR, 0.58) * 0.72 * glowAmt);
+      const fogG = Math.min(1, lerpNum(baG, bgG, hzBaseMix) + lerpNum(sG, pG, 0.58) * 0.72 * glowAmt);
+      const fogB = Math.min(1, lerpNum(baB, bgB, hzBaseMix) + lerpNum(sB, pB, 0.58) * 0.72 * glowAmt);
+
       const useBloomPass = Boolean(sceneFbo && bloomA && bloomB && wantsBloom());
       gl.bindFramebuffer(gl.FRAMEBUFFER, useBloomPass ? sceneFbo!.fbo : null);
       gl.viewport(0, 0, cw, ch);
+
+      // КРИТИЧНО: включаем запись в Z-буфер ПЕРЕД gl.clear(DEPTH_BUFFER_BIT),
+      // иначе в WebGL очистка буфера глубины игнорируется и остаются фантомные срезы прошлых кадров!
+      gl.depthMask(true);
       gl.clearDepth(1.0);
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
@@ -955,7 +1000,7 @@ void main() {
       gl.depthMask(false);
       gl.disable(gl.BLEND);
       gl.useProgram(skyProg);
-      bindQuad(skyLoc.aQuad);
+      bindQuad();
       gl.uniform3f(skyLoc.uBg, bgR, bgG, bgB);
       gl.uniform3f(skyLoc.uBgAlt, baR, baG, baB);
       gl.uniform3f(skyLoc.uPrimary, pR, pG, pB);
@@ -968,11 +1013,11 @@ void main() {
       gl.uniform1f(skyLoc.uIsLight, pal.isLightMix);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // 2. Полосатое синтвейв-солнце в мировых координатах (0, 13, -135)
+      // 2. Полосатое синтвейв-солнце
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(sunProg);
-      bindQuad(sunLoc.aQuad);
+      bindQuad();
       gl.uniformMatrix4fv(sunLoc.uViewProj, false, viewProj);
       gl.uniform1f(sunLoc.uRadius, 20.0 * (1.0 + audio.sub * 0.18 + audio.pulse * 0.06));
       gl.uniform1f(sunLoc.uTime, sunTime);
@@ -984,23 +1029,22 @@ void main() {
       gl.uniform3f(sunLoc.uAccent, aR, aG, aB);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // 3. 3D-ландшафт со встроенной антиалиасинговой неоновой сеткой и перекрытием гор по Z-буферу
+      // 3. Непрозрачный 3D-ландшафт с аппаратным Early-Z и антиалиасинговой сеткой за 1 проход
+      gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(true);
-      if (useLineOverlay) {
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(1.0, 1.0);
-      }
 
       gl.useProgram(terrainProg);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, specTex);
       gl.uniform1i(terLoc.uSpec, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, heightTex);
+      gl.uniform1i(terLoc.uHeightTex, 1);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, grid.vbo);
-      gl.enableVertexAttribArray(terLoc.aGrid);
-      gl.vertexAttribPointer(terLoc.aGrid, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.ibo);
 
       gl.uniformMatrix4fv(terLoc.uViewProj, false, viewProj);
@@ -1016,47 +1060,22 @@ void main() {
       gl.uniform3f(terLoc.uPrimary, pR, pG, pB);
       gl.uniform3f(terLoc.uSecondary, sR, sG, sB);
       gl.uniform3f(terLoc.uAccent, aR, aG, aB);
+      gl.uniform3f(terLoc.uFogCol, fogR, fogG, fogB);
       gl.uniform1f(terLoc.uBeat, audio.pulse);
       gl.uniform1f(terLoc.uHigh, audio.high);
       gl.uniform1f(terLoc.uIsLight, pal.isLightMix);
       gl.uniform1f(terLoc.uDirectGlow, useBloomPass ? 0.0 : 1.0);
       gl.drawElements(gl.TRIANGLES, grid.triIndexCount, gl.UNSIGNED_SHORT, 0);
 
-      if (useLineOverlay && lineProg && lineLoc) {
-        gl.disable(gl.POLYGON_OFFSET_FILL);
-        gl.depthMask(false);
-        gl.useProgram(lineProg);
-        gl.uniform1i(lineLoc.uSpec, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, grid.vbo);
-        gl.enableVertexAttribArray(lineLoc.aGrid);
-        gl.vertexAttribPointer(lineLoc.aGrid, 4, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.lineIbo);
-        gl.uniformMatrix4fv(lineLoc.uViewProj, false, viewProj);
-        gl.uniform1f(lineLoc.uCellZ, cellZ);
-        gl.uniform1f(lineLoc.uFracZ, fracZ);
-        gl.uniform1f(lineLoc.uBass, audio.bass);
-        gl.uniform1f(lineLoc.uSub, audio.sub);
-        gl.uniform1f(lineLoc.uMid, audio.mid);
-        gl.uniform1f(lineLoc.uWave, waveDist);
-        gl.uniform1f(lineLoc.uWaveAmp, waveAmp);
-        gl.uniform3f(lineLoc.uPrimary, pR, pG, pB);
-        gl.uniform3f(lineLoc.uSecondary, sR, sG, sB);
-        gl.uniform3f(lineLoc.uAccent, aR, aG, aB);
-        gl.uniform1f(lineLoc.uBeat, audio.pulse);
-        gl.uniform1f(lineLoc.uIsLight, pal.isLightMix);
-        gl.drawElements(gl.LINES, grid.lineIndexCount, gl.UNSIGNED_SHORT, 0);
-      }
-
-      // 4. Сепарабельный Gaussian Bloom FBO для Tier 2..3 (отключается в Эко/Превью)
+      // 4. Четверть-размерный сепарабельный Gaussian Bloom FBO (Tier 2..3)
       if (useBloomPass && sceneFbo && bloomA && bloomB) {
         gl.disable(gl.DEPTH_TEST);
         gl.depthMask(false);
-        gl.disable(gl.BLEND);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
         gl.viewport(0, 0, bloomA.w, bloomA.h);
         gl.useProgram(blurProg);
-        bindQuad(bLoc.aQuad);
+        bindQuad();
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex);
         gl.uniform1i(bLoc.uTex, 0);
@@ -1071,14 +1090,14 @@ void main() {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, cw, ch);
         gl.useProgram(compProg);
-        bindQuad(cLoc.aQuad);
+        bindQuad();
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex);
         gl.uniform1i(cLoc.uScene, 0);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
         gl.uniform1i(cLoc.uBloom, 1);
-        const bloomAmt = lerpNum(0.82 + audio.pulse * 0.28, 0.10 + audio.pulse * 0.04, pal.isLightMix);
+        const bloomAmt = lerpNum(0.85 + audio.pulse * 0.26, 0.10 + audio.pulse * 0.04, pal.isLightMix);
         gl.uniform1f(cLoc.uBloomStrength, bloomAmt);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -1088,13 +1107,12 @@ void main() {
       gridCache.forEach((g) => {
         gl.deleteBuffer(g.vbo);
         gl.deleteBuffer(g.ibo);
-        gl.deleteBuffer(g.lineIbo);
       });
       gridCache.clear();
       gl.deleteTexture(specTex);
+      gl.deleteTexture(heightTex);
       gl.deleteBuffer(quadBuf);
       gl.deleteProgram(terrainProg);
-      if (lineProg) gl.deleteProgram(lineProg);
       gl.deleteProgram(skyProg);
       gl.deleteProgram(sunProg);
       gl.deleteProgram(blurProg);

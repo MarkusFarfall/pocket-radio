@@ -623,23 +623,25 @@ export function DynamicBackground({
       const idleSec = (now - ptrState.lastAt) / 1000;
       const blurredForMs = !windowFocused ? now - windowBlurAt : 0;
       const isEcoBackgroundWindow = variant !== "preview" && blurredForMs > 2500;
+      const playingNow = isAudioActive() || demo;
 
-      // Умный пейсинг кадров в зависимости от контекста, фокуса окна и уровня качества:
-      // - Неактивное окно на втором плане (при играющей музыке в Среднем/Высоком): 12 FPS (экономия ~80% GPU)
-      // - Preview в настройках: 28 FPS
-      // - Ультра-Эко (tier 0): 30 FPS; Эко (tier 1): 45 FPS Stage / 30 FPS Shell
-      // - Stage и активный Shell (tier 2–3): честные 60 FPS (спокойный Shell без мыши — 36 FPS)
+      // Синхронизированный с VSync пейсинг кадров без микрофризов (28.5 мс даёт ровный делитель 1/2 от 60 Гц = 30 FPS
+      // с запасом под джиттер таймера браузера, исключая рваный ритм 33–50–33 мс и ложные срабатывания Auto-FPS):
+      // - Неактивное окно на втором плане: ~12 FPS (экономия ~80% GPU)
+      // - Preview в настройках, Ультра-Эко (tier 0) и Shell в Эко (tier 1): ровные 30 FPS
+      // - Спокойный Shell на паузе без мыши (> 2.5 с): ровные 30 FPS (при играющей музыке держим честные 60 FPS!)
+      // - Stage (tier 1–3) и активный/играющий Shell (tier 2–3): полные аппаратные 60+ FPS (minFrameMs = 0)
       let minFrameMs = 0;
+      let targetFps = 60;
       if (isEcoBackgroundWindow) {
-        minFrameMs = 82; // ~12 FPS
-      } else if (variant === "preview") {
-        minFrameMs = 34; // ~29 FPS
-      } else if (tier === 0) {
-        minFrameMs = 32; // ~30 FPS
-      } else if (tier === 1) {
-        minFrameMs = variant === "stage" ? 21 : 32; // ~45 / 30 FPS
-      } else if (variant === "shell" && !smoothPal.transitioning && idleSec > 2.2) {
-        minFrameMs = tier === 2 ? 31 : 25; // ~32 / 40 FPS
+        minFrameMs = 78;
+        targetFps = 12;
+      } else if (variant === "preview" || tier === 0 || (variant === "shell" && tier === 1)) {
+        minFrameMs = 28.5;
+        targetFps = 30;
+      } else if (variant === "shell" && !playingNow && !smoothPal.transitioning && idleSec > 2.5) {
+        minFrameMs = 28.5;
+        targetFps = 30;
       }
 
       const sinceLastMs = now - lastRenderTs;
@@ -698,7 +700,7 @@ export function DynamicBackground({
 
         if (fpsWindowElapsed >= 0.85) {
           const measuredFps = fpsWindowFrames / fpsWindowElapsed;
-          const expectedFps = minFrameMs > 0 ? Math.min(60, 1000 / minFrameMs) : 60;
+          const expectedFps = targetFps;
           fpsWindowElapsed = 0;
           fpsWindowFrames = 0;
 
@@ -746,7 +748,7 @@ export function DynamicBackground({
                 lagStreak = 0;
                 publishTelemetry({ tier, fps: Math.round(measuredFps) });
               }
-            } else if (ratio >= 0.94 && tier < ceilingTier) {
+            } else if (ratio >= 0.94 && minFrameMs === 0 && tier < ceilingTier) {
               lagStreak = 0;
               // Повышаем качество только после ~12 секунд абсолютно стабильной работы и не выше зафиксированного потолка
               if (++solidStreak >= 14) {
