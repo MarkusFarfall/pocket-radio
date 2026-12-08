@@ -36,6 +36,7 @@ class PocketEqualizerOutput extends AudioWorkletProcessor {
     this.blockIndex = 0;
     this.blocks = 0;
     this.blockSamples = 0;
+    this.postTick = 0;
     this.drySum = 0;
     this.wetSum = 0;
     // Exclude filter/gain transitions from the comparison measurement.
@@ -104,19 +105,24 @@ class PocketEqualizerOutput extends AudioWorkletProcessor {
         this.dryBlocks[this.blockIndex] = this.drySum / this.blockSamples;
         this.wetBlocks[this.blockIndex] = this.wetSum / this.blockSamples;
         this.blockIndex = (this.blockIndex + 1) % 10;
+        const prevBlocks = this.blocks;
         this.blocks = Math.min(10, this.blocks + 1);
-        let dryPower = 0;
-        let wetPower = 0;
-        for (let j = 0; j < 10; j++) {
-          dryPower += this.dryBlocks[j];
-          wetPower += this.wetBlocks[j];
+        this.postTick = (this.postTick + 1) % 5;
+        // Send immediately until the 1s window completes, then refresh every 500ms (80% fewer main-thread wakeups in background).
+        if (this.blocks < 10 || prevBlocks < 10 || this.postTick === 0) {
+          let dryPower = 0;
+          let wetPower = 0;
+          for (let j = 0; j < 10; j++) {
+            dryPower += this.dryBlocks[j];
+            wetPower += this.wetBlocks[j];
+          }
+          this.port.postMessage({
+            revision: this.revision,
+            complete: this.blocks === 10,
+            dryPower: dryPower / this.blocks,
+            wetPower: wetPower / this.blocks,
+          });
         }
-        this.port.postMessage({
-          revision: this.revision,
-          complete: this.blocks === 10,
-          dryPower: dryPower / this.blocks,
-          wetPower: wetPower / this.blocks,
-        });
         this.blockSamples = 0;
         this.drySum = 0;
         this.wetSum = 0;
