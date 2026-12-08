@@ -569,8 +569,16 @@ export function Stage(props: StageProps) {
               <div className="stage-in flex justify-center lg:justify-end">
                 <div className="w-[min(68vw,30dvh)] sm:w-[min(64vw,32dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
                   <div className="relative">
-                    <Cover s={s} size="fill" radius={12} motion playing={playing} className="shadow-[0_40px_80px_-30px_color-mix(in_oklab,var(--st-fg)_55%,transparent)] transition-transform duration-700" />
-                    {p.fromCache && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
+                    <Cover
+                      s={s}
+                      size="fill"
+                      radius={12}
+                      motion
+                      glass
+                      playing={playing}
+                      className="transition-transform duration-700"
+                    />
+                    {p.fromCache && <span className="absolute left-3 top-3 z-10 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
                   </div>
                 </div>
               </div>

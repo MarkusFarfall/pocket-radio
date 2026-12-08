@@ -47,6 +47,7 @@ export const Cover = memo(function Cover({
   radius,
   playing,
   motion = false,
+  glass = false,
 }: {
   s: CoverSource;
   size?: number | "fill";
@@ -56,6 +57,8 @@ export const Cover = memo(function Cover({
   playing?: boolean;
   /** кольца/блики, как в плеере */
   motion?: boolean;
+  /** полупрозрачное матовое стекло для полноэкранной сцены */
+  glass?: boolean;
 }) {
   const cleanLogo = artworkUrl(s.logo);
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
@@ -110,7 +113,13 @@ export const Cover = memo(function Cover({
   }
 
   return (
-    <div className={cn("art", className)} style={style} data-playing={playing ? "true" : "false"} data-lowres={logo && !big ? "true" : undefined}>
+    <div
+      className={cn("art", glass && "art-glass", className)}
+      style={style}
+      data-playing={playing ? "true" : "false"}
+      data-lowres={logo && !big ? "true" : undefined}
+      data-has-full={logo && big ? "true" : undefined}
+    >
       {motion && <Motion />}
       {logo && big && (
         <img
@@ -152,7 +161,7 @@ export const Cover = memo(function Cover({
           {Icon ? (
             <Icon strokeWidth={1.7} style={{ width: "46%", height: "46%" }} />
           ) : (
-            <span className="font-display font-bold uppercase leading-none tracking-tight" style={{ fontSize: "38cqw" }}>
+            <span className="art-monogram font-display font-bold uppercase leading-none tracking-tight" style={{ fontSize: "38cqw" }}>
               {initials(s.name)}
             </span>
           )}
