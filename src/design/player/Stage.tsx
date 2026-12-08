@@ -11,18 +11,56 @@ import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import {
   DYNAMIC_BG_PALETTES,
   DYNAMIC_BG_SCENES,
+  type DynamicBgQuality,
   type PulsarShapeMode,
   setAppearance,
   useAppearance,
   useDynamicPalette,
 } from "../theme";
 import { Cover } from "../ui/Cover";
-import { DynamicBackground } from "../ui/DynamicBackground";
+import { DynamicBackground, useDynamicBgStatus } from "../ui/DynamicBackground";
 import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { KIND_LABEL, fmtClock, plural } from "../util";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
+
+function StageQualityRow({ quality }: { quality: DynamicBgQuality }) {
+  const status = useDynamicBgStatus();
+  const label =
+    status.state === "frozen"
+      ? "0% GPU"
+      : quality === "auto"
+        ? `Авто: ${status.tierLabel} · ${status.fps} FPS`
+        : `${status.tierLabel} · ${status.fps} FPS`;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="eyebrow">Качество</span>
+        <span className="text-[0.65rem] font-semibold text-muted tnum">{label}</span>
+      </div>
+      <div className="grid grid-cols-4 gap-1">
+        {(
+          [
+            ["auto", "Авто"],
+            ["high", "Высок."],
+            ["medium", "Средн."],
+            ["low", "Эко"],
+          ] as [DynamicBgQuality, string][]
+        ).map(([id, text]) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => setAppearance({ dynamicBgQuality: id })}
+            className={cn("chip justify-center !h-7 !px-1.5 !text-[0.7rem]", quality === id && "is-on")}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export interface StageProps {
   open: boolean;
@@ -448,6 +486,8 @@ export function Stage(props: StageProps) {
                           ))}
                         </div>
                       </div>
+
+                      <StageQualityRow quality={ap.dynamicBgQuality} />
                     </div>
                   )}
                 </div>

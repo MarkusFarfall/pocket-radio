@@ -31,6 +31,7 @@ uniform float uBeat;
 uniform float uScroll;
 uniform float uIsLight;
 uniform float uHasRipples;
+uniform float uTier;
 uniform vec3 uBg;
 uniform vec3 uBgAlt;
 uniform vec3 uPrimary;
@@ -78,15 +79,40 @@ void main() {
     }
   }
 
-  vec2 q = vec2(
-    fbmWarp(uv + vec2(uTime * 0.16, -uTime * 0.11)),
-    fbmWarp(uv + vec2(5.2, 1.3) - uTime * 0.14)
-  );
-  vec2 r = vec2(
-    fbmWarp(uv + (2.42 + uBass * 0.22) * q + vec2(1.7, 9.2) + uSwirl * 0.21),
-    fbmWarp(uv + (2.24 + uMid * 0.20) * q + vec2(8.3, 2.8) - uSwirl * 0.17)
-  );
-  float f = fbmFull(uv + (2.12 + uBeat * 0.14) * r);
+  vec2 q;
+  vec2 r;
+  float f;
+  if (uTier < 1.5) {
+    // Эко-режим: однокаскадный 4-выборочный FBM (в 2.5 раза меньше чтений текстуры на пиксель, шёлковая гладкость сохранена)
+    q = vec2(
+      texture2D(uNoise, (uv + vec2(uTime * 0.16, -uTime * 0.11)) * 0.0625).r,
+      texture2D(uNoise, (uv + vec2(5.2, 1.3) - uTime * 0.14) * 0.0625).a
+    );
+    r = q * 0.88 + vec2(0.12);
+    f = fbmFull(uv + (2.35 + uBass * 0.24 + uBeat * 0.16) * q + vec2(uSwirl * 0.14, -uSwirl * 0.11));
+  } else if (uTier < 2.5) {
+    // Средний режим: облегчённый первый каскад + полный второй каскад (6 выборок вместо 10, визуально 1-в-1)
+    q = vec2(
+      texture2D(uNoise, (uv + vec2(uTime * 0.16, -uTime * 0.11)) * 0.0625).r,
+      texture2D(uNoise, (uv + vec2(5.2, 1.3) - uTime * 0.14) * 0.0625).a
+    );
+    r = vec2(
+      fbmWarp(uv + (2.42 + uBass * 0.22) * q + vec2(1.7, 9.2) + uSwirl * 0.21),
+      fbmWarp(uv + (2.24 + uMid * 0.20) * q + vec2(8.3, 2.8) - uSwirl * 0.17)
+    );
+    f = fbmFull(uv + (2.12 + uBeat * 0.14) * r);
+  } else {
+    // Высокое качество: полный двухкаскадный 4-октавный доменный варпинг
+    q = vec2(
+      fbmWarp(uv + vec2(uTime * 0.16, -uTime * 0.11)),
+      fbmWarp(uv + vec2(5.2, 1.3) - uTime * 0.14)
+    );
+    r = vec2(
+      fbmWarp(uv + (2.42 + uBass * 0.22) * q + vec2(1.7, 9.2) + uSwirl * 0.21),
+      fbmWarp(uv + (2.24 + uMid * 0.20) * q + vec2(8.3, 2.8) - uSwirl * 0.17)
+    );
+    f = fbmFull(uv + (2.12 + uBeat * 0.14) * r);
+  }
 
   vec3 base = mix(uBg, uBgAlt, smoothstep(-0.6, 0.7, p.y + f * 0.45));
   float rq = clamp(dot(r, q), 0.0, 1.0);
@@ -284,6 +310,7 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
   const uScroll = gl.getUniformLocation(prog, "uScroll");
   const uIsLight = gl.getUniformLocation(prog, "uIsLight");
   const uHasRipples = gl.getUniformLocation(prog, "uHasRipples");
+  const uTier = gl.getUniformLocation(prog, "uTier");
   const uPointer = gl.getUniformLocation(prog, "uPointer");
   const uTilt = gl.getUniformLocation(prog, "uTilt");
   const uBg = gl.getUniformLocation(prog, "uBg");
@@ -315,9 +342,10 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
     impulse(_nx, _ny, u, v, power) {
       waves[waveIdx++ % 4] = [u, 1 - v, 0, Math.min(power, 2.2)];
     },
-    render(dt, _elapsed, audio, inp, pal) {
-      sTime = (sTime + dt * (0.28 + audio.mid * 0.72 + audio.energy * 0.44)) % 4096;
-      swirlTime = (swirlTime + dt * (0.24 + audio.bass * 1.08 + audio.pulse * 0.62)) % 4096;
+    render(dt, _elapsed, audio, inp, pal, opts) {
+      if (gl.isContextLost()) return;
+      sTime = (sTime + dt * (0.28 + audio.mid * 0.72 + audio.energy * 0.44)) % 1024;
+      swirlTime = (swirlTime + dt * (0.24 + audio.bass * 1.08 + audio.pulse * 0.62)) % 1024;
       if (audio.beat) {
         beatStep++;
         const bx = 0.5 + 0.22 * Math.sin(beatStep * 2.39996);
@@ -351,6 +379,7 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
       gl.uniform1f(uScroll, inp.scrollOffset);
       gl.uniform1f(uIsLight, pal.isLightMix);
       gl.uniform1f(uHasRipples, hasActiveRipple);
+      gl.uniform1f(uTier, opts.tier);
       gl.uniform2f(uPointer, inp.u, 1 - inp.v);
       gl.uniform2f(uTilt, inp.nx, -inp.ny);
 

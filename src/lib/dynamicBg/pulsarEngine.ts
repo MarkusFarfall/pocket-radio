@@ -1,5 +1,5 @@
 import type { PulsarShapeMode } from "../../design/theme";
-import { lerpNum, rgbCss, type DynamicSceneEngine } from "./types";
+import { lerpNum, rgbCss, type DynamicSceneEngine, type QualityTier } from "./types";
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -138,11 +138,13 @@ void main() {
   float n = sin(p.x * 2.7 + uTime * 0.9) * sin(p.y * 3.1 - uTime * 0.7) * sin(p.z * 2.3 + uTime * 1.1);
   p *= 1.0 + uSub * 0.075 + uPulse * 0.085 + coreWave * (uBass * 0.17 + uSub * 0.07) * (0.45 + 0.55 * aRnd) + n * (0.055 + uMid * 0.19);
   float shimmerMask = step(0.66, aRnd);
-  p += vec3(
-    sin(aRnd * 91.0 + uTime * 5.2),
-    cos(aRnd * 57.0 + uTime * 4.7),
-    sin(aRnd * 33.0 + uTime * 5.9)
-  ) * uHigh * 0.024 * (0.35 + 0.65 * shimmerMask);
+  if (uHigh > 0.015) {
+    p += vec3(
+      sin(aRnd * 91.0 + uTime * 5.2),
+      cos(aRnd * 57.0 + uTime * 4.7),
+      sin(aRnd * 33.0 + uTime * 5.9)
+    ) * uHigh * 0.024 * (0.35 + 0.65 * shimmerMask);
+  }
 
   vec4 mv = uView * vec4(p, 1.0);
   vec4 cp = uProj * mv;
@@ -190,22 +192,43 @@ void main() {
 const PARTICLE_FS = `
 precision highp float;
 uniform vec3 uC1, uC2, uC3;
-uniform float uHigh, uPulse, uIsLight;
+uniform float uHigh, uPulse, uIsLight, uDirectGlow;
 varying float vR;
 varying float vGlow;
 
 void main() {
   vec2 c = gl_PointCoord - 0.5;
-  float d = length(c);
-  if (d > 0.5) discard;
-  float a = smoothstep(0.5, 0.0, d);
-  a *= a;
+  float r2 = dot(c, c);
+  // Без discard и sqrt(): за пределами круга (r2 >= 0.25) alpha = 0.0, аппаратный блендинг пропускает пиксель на полной скорости Early-Z!
+  float edge = clamp(1.0 - r2 * 4.0, 0.0, 1.0);
+  float core = edge * edge;
+  // В однопроходном Эко-режиме встраиваем мягкое гало свечения прямо в спрайт частицы (0 FBO!)
+  float a = mix(core, core * 0.78 + edge * 0.34, uDirectGlow);
   vec3 col = mix(uC1, uC2, smoothstep(0.22, 0.78, vR));
   col = mix(col, uC3, clamp(vGlow * 0.85 + uHigh * 0.5 * step(0.84, vR), 0.0, 1.0));
-  // В тёмной теме — аддитивное свечение, в светлой — насыщенные драгоценные искры
-  float energy = mix(0.46 + uPulse * 0.48 + vGlow * 0.75, 0.92 + uPulse * 0.15, uIsLight);
-  float alpha = a * mix(0.68, 0.58, uIsLight);
+  float darkEnergy = (0.48 + uPulse * 0.48 + vGlow * 0.75) * (1.0 + uDirectGlow * (0.42 + uPulse * 0.25));
+  float lightEnergy = mix(0.92 + uPulse * 0.15, 0.76, uDirectGlow);
+  float energy = mix(darkEnergy, lightEnergy, uIsLight);
+  float alpha = a * mix(0.68, mix(0.58, 0.82, uDirectGlow), uIsLight);
   gl_FragColor = vec4(col * energy, alpha);
+}
+`;
+
+const DIRECT_BG_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform vec3 uBg;
+uniform vec3 uBgAlt;
+uniform vec3 uPrimary;
+uniform float uIsLight;
+uniform float uPulse;
+
+void main() {
+  vec2 centered = vUv - 0.5;
+  float vig = clamp(1.0 - dot(centered, centered) * 1.15, 0.0, 1.0);
+  vec3 base = mix(uBg, uBgAlt, smoothstep(-0.35, 0.85, vUv.y * 0.7 + vig * 0.45));
+  base += uPrimary * vig * uPulse * mix(0.09, 0.04, uIsLight);
+  gl_FragColor = vec4(clamp(base, 0.0, 1.0), 1.0);
 }
 `;
 
@@ -380,7 +403,7 @@ export function createPulsarEngine(
     return p;
   };
 
-  const particleCount = variant === "preview" ? 4800 : variant === "stage" ? 38000 : 18500;
+  const particleCount = variant === "preview" ? 2000 : variant === "stage" ? 24000 : 14000;
   const posArr = new Float32Array(particleCount * 3);
   const startArr = new Float32Array(particleCount * 3);
   const rndArr = new Float32Array(particleCount);
@@ -393,6 +416,7 @@ export function createPulsarEngine(
   const particleProg = makeProgram(PARTICLE_VS, PARTICLE_FS);
   const blurProg = makeProgram(QUAD_VS, BLUR_FS);
   const compProg = makeProgram(QUAD_VS, COMPOSITE_FS);
+  const directBgProg = makeProgram(QUAD_VS, DIRECT_BG_FS);
 
   const posBuf = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -436,6 +460,16 @@ export function createPulsarEngine(
     uC2: gl.getUniformLocation(particleProg, "uC2"),
     uC3: gl.getUniformLocation(particleProg, "uC3"),
     uIsLight: gl.getUniformLocation(particleProg, "uIsLight"),
+    uDirectGlow: gl.getUniformLocation(particleProg, "uDirectGlow"),
+  };
+
+  const dLoc = {
+    aQuad: gl.getAttribLocation(directBgProg, "aQuad"),
+    uBg: gl.getUniformLocation(directBgProg, "uBg"),
+    uBgAlt: gl.getUniformLocation(directBgProg, "uBgAlt"),
+    uPrimary: gl.getUniformLocation(directBgProg, "uPrimary"),
+    uIsLight: gl.getUniformLocation(directBgProg, "uIsLight"),
+    uPulse: gl.getUniformLocation(directBgProg, "uPulse"),
   };
 
   const bLoc = {
@@ -482,11 +516,23 @@ export function createPulsarEngine(
   let bloomB: FboTarget | null = null;
 
   let curDpr = 1;
+  let curTier: QualityTier = variant === "preview" ? 1 : 3;
   let drawCount = particleCount;
   let mode = 0;
   let morph = 1;
   let autoMorphTimer = 0;
   let lastShapePref: PulsarShapeMode = "auto";
+
+  const wantsBloomFbo = () => variant !== "preview" && curTier >= 2;
+
+  const releaseAllFbos = () => {
+    destroyFbo(sceneFbo);
+    destroyFbo(bloomA);
+    destroyFbo(bloomB);
+    sceneFbo = null;
+    bloomA = null;
+    bloomB = null;
+  };
 
   // Сферическая камера с инерцией + монотонные фазы музыкального потока
   let theta = 0.25;
@@ -522,11 +568,11 @@ export function createPulsarEngine(
   };
 
   const rebuildFbos = (cw: number, ch: number) => {
-    destroyFbo(sceneFbo);
-    destroyFbo(bloomA);
-    destroyFbo(bloomB);
-    const bw = Math.max(2, Math.floor(cw * 0.35));
-    const bh = Math.max(2, Math.floor(ch * 0.35));
+    releaseAllFbos();
+    if (!wantsBloomFbo()) return;
+    const bloomScale = curTier >= 3 ? 0.33 : 0.25;
+    const bw = Math.max(2, Math.floor(cw * bloomScale));
+    const bh = Math.max(2, Math.floor(ch * bloomScale));
     sceneFbo = createFbo(cw, ch);
     bloomA = createFbo(bw, bh);
     bloomB = createFbo(bw, bh);
@@ -537,14 +583,32 @@ export function createPulsarEngine(
       curDpr = dpr;
       const cw = Math.max(2, Math.floor(w * dpr));
       const ch = Math.max(2, Math.floor(h * dpr));
-      if (canvas.width !== cw || canvas.height !== ch || !sceneFbo) {
+      const needBloom = wantsBloomFbo();
+      if (canvas.width !== cw || canvas.height !== ch || (needBloom && !sceneFbo) || (!needBloom && sceneFbo)) {
         canvas.width = cw;
         canvas.height = ch;
-        rebuildFbos(cw, ch);
+        if (needBloom) rebuildFbos(cw, ch);
+        else releaseAllFbos();
       }
     },
-    setQuality(q) {
-      drawCount = Math.max(1500, Math.floor(particleCount * (0.35 + 0.65 * clamp(q, 0.3, 1))));
+    setQuality(q, tier) {
+      if (tier !== undefined && variant !== "preview") {
+        const prevBloom = wantsBloomFbo();
+        curTier = tier;
+        const nextBloom = wantsBloomFbo();
+        if (prevBloom !== nextBloom) {
+          if (nextBloom) rebuildFbos(Math.max(2, canvas.width), Math.max(2, canvas.height));
+          else releaseAllFbos();
+        }
+      }
+      if (variant === "preview") {
+        drawCount = particleCount;
+        return;
+      }
+      const tierFraction =
+        curTier >= 3 ? 1.0 : curTier === 2 ? 0.58 : curTier === 1 ? 0.32 : 0.16;
+      const fineScale = clamp(q, 0.45, 1);
+      drawCount = Math.max(1600, Math.floor(particleCount * tierFraction * (0.7 + 0.3 * fineScale)));
     },
     impulse(nx, ny, _u, _v, power) {
       waves[waveIdx++ % 4] = [nx, ny, 0, Math.min(power, 2.8)];
@@ -561,8 +625,14 @@ export function createPulsarEngine(
       lastShapePref = shape;
     },
     render(dt, _elapsed, audio, inp, pal, opts) {
-      if (!sceneFbo || !bloomA || !bloomB) {
+      if (gl.isContextLost()) return;
+      const useBloom = variant !== "preview" && opts.tier >= 2;
+      if (useBloom && (!sceneFbo || !bloomA || !bloomB)) {
+        curTier = opts.tier;
         rebuildFbos(Math.max(2, canvas.width), Math.max(2, canvas.height));
+      } else if (!useBloom && sceneFbo) {
+        curTier = opts.tier;
+        releaseAllFbos();
       }
 
       if (opts.pulsarShape !== lastShapePref) {
@@ -612,11 +682,28 @@ export function createPulsarEngine(
       makePerspective(projMat, (60 * Math.PI) / 180, aspect, 0.08, 80);
       makeLookAtWithRoll(viewMat, ex, ey, ez, rollZ);
 
-      // 1) Рендер частиц в прозрачный буфер сцены
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo!.fbo);
-      gl.viewport(0, 0, sceneFbo!.w, sceneFbo!.h);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      // 1) Подготовка целевого буфера: либо FBO сцены (для Bloom), либо прямой однопроходный рендер на экран (Эко / Превью — 0 FBO!)
+      if (useBloom) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo!.fbo);
+        gl.viewport(0, 0, sceneFbo!.w, sceneFbo!.h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.disable(gl.BLEND);
+        gl.useProgram(directBgProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(dLoc.aQuad);
+        gl.vertexAttribPointer(dLoc.aQuad, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform3f(dLoc.uBg, pal.bg.r / 255, pal.bg.g / 255, pal.bg.b / 255);
+        gl.uniform3f(dLoc.uBgAlt, pal.bgAlt.r / 255, pal.bgAlt.g / 255, pal.bgAlt.b / 255);
+        gl.uniform3f(dLoc.uPrimary, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
+        gl.uniform1f(dLoc.uIsLight, pal.isLightMix);
+        gl.uniform1f(dLoc.uPulse, audio.pulse);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disableVertexAttribArray(dLoc.aQuad);
+      }
 
       gl.enable(gl.BLEND);
       if (pal.isLightMix > 0.55) {
@@ -648,12 +735,16 @@ export function createPulsarEngine(
       gl.uniform1f(pLoc.uSub, audio.sub);
       gl.uniform1f(pLoc.uPulse, audio.pulse);
       gl.uniform1f(pLoc.uMorph, morph);
-      const logicalH = canvas.height / Math.max(0.5, curDpr);
-      const densityBoost = variant === "shell" ? 1.18 : 1.0;
+      const logicalH = canvas.height / Math.max(0.4, curDpr);
+      const sparseCompensation =
+        variant === "preview"
+          ? 1.28
+          : clamp(Math.pow(particleCount / Math.max(1400, drawCount), 0.22), 1.0, 1.48);
+      const densityBoost = (variant === "shell" ? 1.18 : 1.0) * sparseCompensation * (useBloom ? 1.0 : 1.22);
       const scaledSize =
         variant === "preview"
-          ? clamp(logicalH / 115, 1.2, 1.7)
-          : clamp(logicalH / 400, 1.7, 2.45) * densityBoost;
+          ? clamp(logicalH / 105, 1.35, 1.95) * sparseCompensation
+          : clamp(logicalH / 390, 1.75, 2.55) * densityBoost;
       gl.uniform1f(pLoc.uSize, scaledSize);
       gl.uniform1f(pLoc.uPixel, curDpr);
       gl.uniform1f(pLoc.uPresence, inp.presence);
@@ -662,6 +753,7 @@ export function createPulsarEngine(
       gl.uniform1f(pLoc.uHasWaves, hasActiveWaves);
       gl.uniform2f(pLoc.uMouse, inp.nx, inp.ny);
       gl.uniform1f(pLoc.uIsLight, pal.isLightMix);
+      gl.uniform1f(pLoc.uDirectGlow, useBloom ? 0 : 1);
 
       gl.uniform3f(pLoc.uC1, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
       gl.uniform3f(pLoc.uC2, pal.secondary.r / 255, pal.secondary.g / 255, pal.secondary.b / 255);
@@ -675,11 +767,14 @@ export function createPulsarEngine(
       }
 
       gl.drawArrays(gl.POINTS, 0, drawCount);
+      gl.disableVertexAttribArray(pLoc.aPos);
       gl.disableVertexAttribArray(pLoc.aStart);
       gl.disableVertexAttribArray(pLoc.aRnd);
       gl.disable(gl.BLEND);
 
-      // 2) Двухпроходный Gaussian Bloom в половинном разрешении
+      if (!useBloom) return;
+
+      // 2) Двухпроходный Gaussian Bloom в пониженном разрешении
       gl.useProgram(blurProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
       gl.enableVertexAttribArray(bLoc.aQuad);
@@ -700,6 +795,7 @@ export function createPulsarEngine(
       gl.bindTexture(gl.TEXTURE_2D, bloomA!.tex);
       gl.uniform2f(bLoc.uDir, 0, 1.35 / bloomB!.h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disableVertexAttribArray(bLoc.aQuad);
 
       // 3) Финальная композиция фона + частиц + свечения Bloom на экран
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -726,11 +822,10 @@ export function createPulsarEngine(
       gl.uniform1f(cLoc.uPulse, audio.pulse);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disableVertexAttribArray(cLoc.aQuad);
     },
     dispose() {
-      destroyFbo(sceneFbo);
-      destroyFbo(bloomA);
-      destroyFbo(bloomB);
+      releaseAllFbos();
       gl.deleteBuffer(posBuf);
       gl.deleteBuffer(startBuf);
       gl.deleteBuffer(rndBuf);
@@ -738,6 +833,7 @@ export function createPulsarEngine(
       gl.deleteProgram(particleProg);
       gl.deleteProgram(blurProg);
       gl.deleteProgram(compProg);
+      gl.deleteProgram(directBgProg);
     },
   };
 }

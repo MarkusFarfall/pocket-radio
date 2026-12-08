@@ -18,6 +18,7 @@ export type ThemeMode = "light" | "dark" | "system";
 export type ArtMotion = "rings" | "drift" | "still";
 export type DynamicBgSceneId = "aurora" | "pulsar";
 export type DynamicBgScope = "everywhere" | "stage";
+export type DynamicBgQuality = "auto" | "high" | "medium" | "low";
 export type PulsarShapeMode = "auto" | "sphere" | "galaxy" | "torus";
 
 export interface DynamicBgPalette {
@@ -58,6 +59,8 @@ export interface Appearance {
   dynamicBgIntensity: number;
   /** Чувствительность реакции на звук и биты (0.3..2.2) */
   dynamicBgReactivity: number;
+  /** Режим качества рендера: автооптимизация по FPS или ручной уровень */
+  dynamicBgQuality: DynamicBgQuality;
   /** Форма 3D-облака в сцене «Пульсар» */
   dynamicBgPulsarShape: PulsarShapeMode;
 }
@@ -212,6 +215,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   dynamicBgScope: "everywhere",
   dynamicBgIntensity: 0.72,
   dynamicBgReactivity: 1.15,
+  dynamicBgQuality: "auto",
   dynamicBgPulsarShape: "auto",
 };
 
@@ -289,6 +293,13 @@ export function normalizeAppearance(raw: unknown): Appearance {
     typeof v.dynamicBgReactivity === "number" && Number.isFinite(v.dynamicBgReactivity)
       ? clampNum(Math.round(v.dynamicBgReactivity * 100) / 100, 0.3, 2.2)
       : DEFAULT_APPEARANCE.dynamicBgReactivity;
+  const dynamicBgQuality: DynamicBgQuality =
+    v.dynamicBgQuality === "auto" ||
+    v.dynamicBgQuality === "high" ||
+    v.dynamicBgQuality === "medium" ||
+    v.dynamicBgQuality === "low"
+      ? v.dynamicBgQuality
+      : DEFAULT_APPEARANCE.dynamicBgQuality;
   const dynamicBgPulsarShape: PulsarShapeMode =
     v.dynamicBgPulsarShape === "auto" ||
     v.dynamicBgPulsarShape === "sphere" ||
@@ -312,6 +323,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
     dynamicBgScope,
     dynamicBgIntensity,
     dynamicBgReactivity,
+    dynamicBgQuality,
     dynamicBgPulsarShape,
   };
 }

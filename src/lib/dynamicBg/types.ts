@@ -63,9 +63,14 @@ export interface SmoothPaletteState {
   isLightMix: number;
 }
 
+/** Уровень детализации движка: 0 = Ультра-Эко, 1 = Эко, 2 = Среднее, 3 = Высокое */
+export type QualityTier = 0 | 1 | 2 | 3;
+
 export interface SceneRenderOptions {
-  /** Множитель качества 0.4..1.0 (автоматически адаптируется под FPS) */
+  /** Множитель качества 0.35..1.0 */
   quality: number;
+  /** Уровень детализации шейдеров и постобработки (0..3) */
+  tier: QualityTier;
   /** Режим: "shell" — деликатный фон под интерфейсом, "stage" — полноэкранный плеер, "preview" — миниатюра в настройках */
   variant: "shell" | "stage" | "preview";
   pulsarShape: PulsarShapeMode;
@@ -73,7 +78,7 @@ export interface SceneRenderOptions {
 
 export interface DynamicSceneEngine {
   resize(width: number, height: number, dpr: number): void;
-  setQuality?(quality: number): void;
+  setQuality?(quality: number, tier?: QualityTier): void;
   impulse?(nx: number, ny: number, u: number, v: number, power: number): void;
   nextMode?(dir?: number): number;
   setShapeMode?(shape: PulsarShapeMode): void;

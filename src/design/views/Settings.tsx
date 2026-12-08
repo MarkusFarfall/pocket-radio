@@ -23,6 +23,7 @@ import {
   DEFAULT_APPEARANCE,
   DYNAMIC_BG_PALETTES,
   DYNAMIC_BG_SCENES,
+  type DynamicBgQuality,
   type DynamicBgScope,
   type PulsarShapeMode,
   setAppearance,
@@ -30,7 +31,7 @@ import {
   useDynamicPalette,
 } from "../theme";
 import { Cover } from "../ui/Cover";
-import { DynamicBackground } from "../ui/DynamicBackground";
+import { DynamicBackground, useDynamicBgStatus } from "../ui/DynamicBackground";
 import { ConfirmDialog, toast } from "../ui/Modal";
 import { Avatar, Chip, Eq, Field, Segmented, Select, SettingGroup, SettingRow, Slider, Toggle } from "../ui/primitives";
 import { fmtBytes } from "../util";
@@ -60,6 +61,7 @@ const INDEX: [Section, string, string][] = [
   ["profile", "Полная синхронизация", "облако устройства плейлисты история"],
   ["appearance", "Светлая или тёмная", "тема режим ночной тёмная светлая"],
   ["appearance", "Динамический фон", "живой фон шейдер аврора пульсар частицы космос визуализация полный экран"],
+  ["appearance", "Качество и оптимизация фона", "фпс fps качество эко батарея оптимизация заморозка вкладка фон"],
   ["appearance", "Палитра динамического фона", "переход цветов палитра киберпанк винил аврора стекло синхронизация темы"],
   ["appearance", "Цвет интерфейса", "палитра акцент оттенок цвет"],
   ["appearance", "Скругления", "форма углы радиус"],
@@ -386,6 +388,16 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
 function Appearance() {
   const ap = useAppearance();
   const activeDynPal = useDynamicPalette();
+  const dynStatus = useDynamicBgStatus();
+
+  const statusBadgeText =
+    dynStatus.state === "frozen"
+      ? "Заморожен в фоне · 0% GPU"
+      : dynStatus.state === "eco-bg"
+        ? `Эко-фон · ${dynStatus.fps} FPS`
+        : ap.dynamicBgQuality === "auto"
+          ? `Авто: ${dynStatus.tierLabel} · ${dynStatus.fps} FPS`
+          : `${dynStatus.tierLabel} · ${dynStatus.fps} FPS`;
 
   return (
     <>
@@ -550,6 +562,30 @@ function Appearance() {
 
         {ap.dynamicBg && (
           <>
+            <SettingRow
+              title="Качество и энергосбережение"
+              desc="В режиме «Авто» движок отслеживает реальный FPS и подбирает разрешение, число частиц и Bloom без рывков. Когда вкладка уходит в фон или сворачивается, рендер полностью замерзает (0 FPS, 0% GPU)."
+              stack
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <Segmented
+                  className="w-full sm:w-auto"
+                  value={ap.dynamicBgQuality}
+                  onChange={(v) => setAppearance({ dynamicBgQuality: v as DynamicBgQuality })}
+                  options={[
+                    { id: "auto", label: "Авто (по FPS)" },
+                    { id: "high", label: "Высокое" },
+                    { id: "medium", label: "Среднее" },
+                    { id: "low", label: "Эко" },
+                  ]}
+                />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1 text-xs font-semibold text-muted tnum">
+                  <Activity size={13} className="text-accent" />
+                  {statusBadgeText}
+                </span>
+              </div>
+            </SettingRow>
+
             <SettingRow
               title="Где показывать"
               desc="В полноэкранном плеере также доступны кнопки «Режим погружения» (H) и «Во весь экран» (F)"
