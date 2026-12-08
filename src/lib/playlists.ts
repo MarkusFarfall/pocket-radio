@@ -265,10 +265,47 @@ export function stationToItem(s: Station): PlaylistItem {
   };
 }
 
+/** Адрес-заглушка локального файла устройства (`https://local.pocket-radio.invalid/...`). */
+export const isLocalDeviceUrl = (url?: string | null): boolean =>
+  /^https?:\/\/local\.pocket-radio\.invalid\//i.test(url ?? "");
+
+export const isLocalItem = (i: Pick<PlaylistItem, "local" | "url">): boolean =>
+  Boolean(i.local || isLocalDeviceUrl(i.url));
+
+/** Локальный трек, добавленный на другом устройстве и ещё не привязанный в кэше этого браузера. */
+export function isMissingLocalItem(i: Pick<PlaylistItem, "id" | "local" | "url">, off: Set<string>): boolean {
+  return isLocalItem(i) && !off.has(itemStationId(i.id));
+}
+
+/** Обновляет недостающие метаданные трека во всех плейлистах после привязки файла на новом устройстве. */
+export async function enrichLinkedItemMeta(
+  itemId: string,
+  patch: { duration?: number; logo?: string; subtitle?: string; album?: string }
+): Promise<void> {
+  if (!patch.duration && !patch.logo && !patch.subtitle && !patch.album) return;
+  const all = await loadAll();
+  for (const pl of all) {
+    if (!pl.items.some((x) => x.id === itemId)) continue;
+    await mutate(pl.id, (cur) => {
+      cur.items = cur.items.map((it) => {
+        if (it.id !== itemId) return it;
+        return {
+          ...it,
+          duration: it.duration ?? patch.duration,
+          logo: it.logo || usableArtwork(patch.logo),
+          subtitle: it.subtitle || (patch.subtitle ? fixText(patch.subtitle) : undefined),
+          album: it.album || (patch.album ? fixText(patch.album) : undefined),
+        };
+      });
+      if (!cur.cover && patch.logo) cur.cover = usableArtwork(patch.logo);
+    });
+  }
+}
+
 /** Можно ли включить трек без интернета. */
 export function playableOffline(i: PlaylistItem, off: Set<string>): boolean {
   // И свои файлы, и скачанные эпизоды лежат в Cache API; признак local сам по себе кэша не гарантирует.
-  if (i.local || i.kind === "vod") return off.has(itemStationId(i.id));
+  if (isLocalItem(i) || i.kind === "vod") return off.has(itemStationId(i.id));
   return i.kind === "lan" || isLanUrl(i.url);
 }
 
@@ -277,7 +314,7 @@ export function playlistSeconds(p: Pick<Playlist, "items">): number {
 }
 
 export function exportPlaylistM3U(p: Playlist): string {
-  return exportM3U(p.items.filter((i) => !i.local).map((i) => itemToStation(i)));
+  return exportM3U(p.items.filter((i) => !isLocalItem(i)).map((i) => itemToStation(i)));
 }
 
 /* -------------------------------------- воспроизведение -------------------------------------- */
@@ -291,16 +328,36 @@ const shuffled = <T,>(a: T[]): T[] => {
   return r;
 };
 
-/** Включает плейлист как очередь: треки идут друг за другом, без сети — только скачанные. */
+/** Включает плейлист как очередь: треки идут друг за другом, файлы с чужого устройства мягко пропускаются без ошибок. */
 export async function playPlaylist(pl: Playlist, o: { startId?: string; shuffle?: boolean; fallback?: FallbackInfo } = {}): Promise<void> {
   const off = new Set((await db.offline.toArray()).map((x) => x.stationId));
   const online = connectivity.isOnline();
-  let items = online ? pl.items : pl.items.filter((i) => playableOffline(i, off));
+  const missingLocal = pl.items.filter((i) => isMissingLocalItem(i, off));
+  const availableOnDevice = pl.items.filter((i) => !isMissingLocalItem(i, off));
+  let items = online ? availableOnDevice : availableOnDevice.filter((i) => playableOffline(i, off));
+
   if (!items.length) {
+    if (missingLocal.length > 0 && missingLocal.length === pl.items.length) {
+      toast("Файлы этого плейлиста добавлены на другом устройстве — привяжите их на этом устройстве", "info");
+      return;
+    }
+    if (!online && missingLocal.length > 0) {
+      toast("Нет сети, а локальные файлы этого плейлиста остались на другом устройстве", "info");
+      return;
+    }
     toast(pl.items.length ? "Нет сети, а в плейлисте нет скачанных треков. Скачайте их заранее" : "В плейлисте пока пусто", "info");
     return;
   }
-  if (items.length < pl.items.length) toast(`Без сети доступно ${items.length} из ${pl.items.length} треков`, "info");
+
+  const requestedMissing = o.startId ? missingLocal.find((i) => i.id === o.startId) : undefined;
+  if (requestedMissing) {
+    toast(`«${requestedMissing.title}» на другом устройстве — пропускаем`, "info");
+  } else if (!online && items.length < availableOnDevice.length) {
+    toast(`Без сети доступно ${items.length} из ${pl.items.length} треков`, "info");
+  } else if (missingLocal.length > 0 && !o.startId) {
+    toast(`Пропущено файлов с другого устройства: ${missingLocal.length}`, "info");
+  }
+
   if (o.shuffle) items = shuffled(items);
   const prog = await loadProgress(items.map((i) => i.id));
   const stations = items.map((i) => itemToStation({ ...i, logo: artworkUrl(i.logo) || artworkUrl(pl.cover) || artworkUrl(pl.follow?.art) }, prog.get(i.id)));
@@ -351,7 +408,7 @@ export function cancelDownloads() {
 
 /** Сколько треков из списка ещё можно скачать. */
 export function downloadable(items: PlaylistItem[], off: Set<string>): PlaylistItem[] {
-  return items.filter((i) => !i.local && i.kind === "vod" && !off.has(itemStationId(i.id)));
+  return items.filter((i) => !isLocalItem(i) && i.kind === "vod" && !off.has(itemStationId(i.id)));
 }
 
 /** Скачивает треки в офлайн-хранилище по одному. Работает в фоне, пока приложение открыто. */

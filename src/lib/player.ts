@@ -1298,6 +1298,35 @@ class Engine {
         this.blobUrl = blob;
         url = blob;
         this.set({ fromCache: true });
+      } else if (/^https?:\/\/local\.pocket-radio\.invalid\//i.test(st.url)) {
+        // Локальный файл добавлен на другом устройстве и отсутствует в кэше этого браузера:
+        // не обращаемся к несуществующему домену и не пишем ложную ошибку потока.
+        this.clearConnectTimer();
+        const curQueue = this.state.queue;
+        const idx = curQueue.indexOf(st.id);
+        const orderedRest =
+          idx >= 0
+            ? [...curQueue.slice(idx + 1), ...curQueue.slice(0, idx)].filter((id) => id !== st.id)
+            : curQueue.filter((id) => id !== st.id);
+        const nextSt = orderedRest.map((id) => this.lookup(id)).find((cand): cand is Station => Boolean(cand));
+        if (nextSt) {
+          toast(`«${st.name}» на другом устройстве — пропускаем`, "info");
+          const filteredQueue = curQueue.filter((id) => id !== st.id);
+          queueMicrotask(() => {
+            if (my === this.token) {
+              void this.play(nextSt, filteredQueue, {
+                sourcePlaylistId: this.state.sourcePlaylistId,
+                sourceContext: this.state.sourceContext,
+                autoSkipped: true,
+              });
+            }
+          });
+        } else {
+          this.wantsPlayback = false;
+          this.set({ status: "idle", error: null, station: null, queue: [] });
+          toast(`Файл «${st.name}» хранится на другом устройстве — привяжите его в плейлисте`, "info");
+        }
+        throw new DOMException("Missing local device file", "AbortError");
       } else if (parseCddaTrackUrl(st.url)) {
         const controller = new AbortController();
         this.loadAbort = controller;

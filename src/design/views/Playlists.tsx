@@ -17,6 +17,7 @@ import {
   Headphones,
   ImagePlus,
   LayoutGrid,
+  Link2,
   List,
   ListMusic,
   ListX,
@@ -31,6 +32,7 @@ import {
   Rows3,
   SearchX,
   Shuffle,
+  Smartphone,
   Trash2,
   Upload,
   WifiOff,
@@ -41,7 +43,7 @@ import type { ViewProps } from "../contracts";
 import type { OfflineItem, Playlist, PlaylistItem } from "../types";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import { imageFileToDataUrl } from "../../lib/images";
-import { addLocalFiles } from "../../lib/localFiles";
+import { addLocalFiles, relinkLocalFile, relinkLocalFilesBatch } from "../../lib/localFiles";
 import { download as downloadFile } from "../../lib/m3u";
 import { removeVod, storageEstimate } from "../../lib/offline";
 import { offlineLibrary, normalizeMusicSearch, type OfflineTrack } from "../../lib/offlineLibrary";
@@ -53,6 +55,8 @@ import {
   downloadable,
   downloadItems,
   exportPlaylistM3U,
+  isLocalItem,
+  isMissingLocalItem,
   itemStationId,
   loadProgress,
   playableOffline,
@@ -63,7 +67,7 @@ import {
 } from "../../lib/playlists";
 import { Cover } from "../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../ui/Modal";
-import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, offlineCount } from "../ui/Playlist";
+import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, missingLocalCount, offlineCount } from "../ui/Playlist";
 import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { fmtBytes, fmtClock, fmtDuration, plural } from "../util";
 
@@ -99,16 +103,16 @@ export interface PlaylistsProps extends ViewProps {
 }
 
 type TypeFilter = "all" | "music" | "podcast" | "radio" | "local" | "follow";
-type OfflineReadiness = "any" | "has_offline" | "full_offline" | "pending_dl" | "empty";
+type OfflineReadiness = "any" | "has_offline" | "full_offline" | "pending_dl" | "other_device" | "empty";
 type LengthFilter = "any" | "short" | "medium" | "long";
 type PlaylistSort = "updated" | "name" | "tracks" | "duration" | "offline" | "created";
 
-const hasLocalItems = (pl: Playlist) => pl.items.some((i) => i.local);
-const hasRadioStreams = (pl: Playlist) => pl.items.some((i) => !i.local && i.kind !== "vod");
+const hasLocalItems = (pl: Playlist) => pl.items.some((i) => isLocalItem(i));
+const hasRadioStreams = (pl: Playlist) => pl.items.some((i) => !isLocalItem(i) && i.kind !== "vod");
 
 function matchPlaylistType(pl: Playlist, f: TypeFilter): boolean {
   if (f === "all") return true;
-  if (f === "music") return !isPodcast(pl) && (pl.items.length === 0 || pl.items.some((i) => i.kind === "vod" || i.local));
+  if (f === "music") return !isPodcast(pl) && (pl.items.length === 0 || pl.items.some((i) => i.kind === "vod" || isLocalItem(i)));
   if (f === "podcast") return isPodcast(pl);
   if (f === "radio") return hasRadioStreams(pl);
   if (f === "local") return hasLocalItems(pl);
@@ -122,6 +126,7 @@ function matchOfflineReadiness(pl: Playlist, r: OfflineReadiness, cachedIds: Set
   if (r === "has_offline") return off > 0;
   if (r === "full_offline") return pl.items.length > 0 && off === pl.items.length;
   if (r === "pending_dl") return downloadable(pl.items, cachedIds).length > 0;
+  if (r === "other_device") return missingLocalCount(pl, cachedIds) > 0;
   if (r === "empty") return pl.items.length === 0;
   return true;
 }
@@ -238,6 +243,7 @@ export function Playlists(p: PlaylistsProps) {
       has_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "has_offline", cachedIds)).length,
       full_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "full_offline", cachedIds)).length,
       pending_dl: playlists.filter((pl) => matchOfflineReadiness(pl, "pending_dl", cachedIds)).length,
+      other_device: playlists.filter((pl) => matchOfflineReadiness(pl, "other_device", cachedIds)).length,
       empty: playlists.filter((pl) => matchOfflineReadiness(pl, "empty", cachedIds)).length,
     }),
     [playlists, cachedIds]
@@ -681,6 +687,13 @@ export function Playlists(p: PlaylistsProps) {
                               ["has_offline", "Есть скачанные", readinessCounts.has_offline],
                               ["full_offline", "100% офлайн", readinessCounts.full_offline],
                               ["pending_dl", "Можно докачать", readinessCounts.pending_dl],
+                              ...(readinessCounts.other_device > 0 || readiness === "other_device"
+                                ? ([["other_device", "На др. устройстве", readinessCounts.other_device]] as [
+                                    OfflineReadiness,
+                                    string,
+                                    number,
+                                  ][])
+                                : []),
                               ["empty", "Пустые", readinessCounts.empty],
                             ] as [OfflineReadiness, string, number][]
                           ).map(([id, label, cnt]) => (
@@ -756,7 +769,7 @@ export function Playlists(p: PlaylistsProps) {
                   cachedIds={cachedIds}
                   playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
                   onOpen={() => setOpenId(pl.id)}
-                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                  onPlay={() => p.onPlayItem(pl)}
                 />
               ))}
               <button
@@ -779,7 +792,7 @@ export function Playlists(p: PlaylistsProps) {
                   cachedIds={cachedIds}
                   playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
                   onOpen={() => setOpenId(pl.id)}
-                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                  onPlay={() => p.onPlayItem(pl)}
                 />
               ))}
               <button
@@ -802,7 +815,7 @@ export function Playlists(p: PlaylistsProps) {
                   cachedIds={cachedIds}
                   playing={!!nowPlaying && pl.items.some((it) => it.id === nowItemId)}
                   onOpen={() => setOpenId(pl.id)}
-                  onPlay={() => p.onPlayItem(pl, pl.items[0])}
+                  onPlay={() => p.onPlayItem(pl)}
                 />
               ))}
               <button
@@ -865,7 +878,63 @@ function OfflineHub({
   const [sort, setSort] = useState<OfflineTrackSort>("recent");
   const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [relinking, setRelinking] = useState(false);
+  const singleRelinkRef = useRef<HTMLInputElement>(null);
+  const batchRelinkRef = useRef<HTMLInputElement>(null);
+  const pendingRelinkItemRef = useRef<PlaylistItem | null>(null);
   const dl = useDownloads();
+
+  // Файлы с других устройств, которые синхронизированы в плейлистах, но ещё не привязаны локально на этом устройстве
+  const unlinkedEntries = useMemo(() => {
+    const map = new Map<string, { item: PlaylistItem; playlists: { id: string; name: string }[] }>();
+    for (const pl of playlists) {
+      for (const it of pl.items) {
+        if (!isMissingLocalItem(it, cachedIds)) continue;
+        const ex = map.get(it.id);
+        if (ex) {
+          if (!ex.playlists.some((x) => x.id === pl.id)) ex.playlists.push({ id: pl.id, name: pl.name });
+        } else {
+          map.set(it.id, { item: it, playlists: [{ id: pl.id, name: pl.name }] });
+        }
+      }
+    }
+    return [...map.values()];
+  }, [playlists, cachedIds]);
+
+  const handleSingleRelinkChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    const target = pendingRelinkItemRef.current;
+    pendingRelinkItemRef.current = null;
+    if (!file || !target) return;
+    setRelinking(true);
+    try {
+      const ok = await relinkLocalFile(target, file);
+      if (ok) toast(`Файл привязан к «${target.title}»`, "ok");
+    } finally {
+      setRelinking(false);
+    }
+  };
+
+  const handleBatchRelinkChange = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !unlinkedEntries.length) return;
+    setRelinking(true);
+    try {
+      const { linked, unmatched } = await relinkLocalFilesBatch(
+        unlinkedEntries.map((x) => x.item),
+        Array.from(files)
+      );
+      if (linked > 0) {
+        toast(
+          `Привязано на этом устройстве: ${linked}${unmatched ? ` (не совпало: ${unmatched})` : ""}`,
+          "ok"
+        );
+      } else {
+        toast("Не удалось сопоставить выбранные файлы по названию — привяжите нужный трек точечно кнопкой «Привязать»", "info");
+      }
+    } finally {
+      setRelinking(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -1177,6 +1246,94 @@ function OfflineHub({
         </div>
       </section>
 
+      {/* Секция треков, добавленных на других устройствах и ожидающих локальной привязки */}
+      <input
+        ref={singleRelinkRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
+        className="hidden"
+        onChange={(e) => {
+          void handleSingleRelinkChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={batchRelinkRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void handleBatchRelinkChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+
+      {unlinkedEntries.length > 0 && (
+        <section className="card rise space-y-3.5 border-warn/40 p-4 md:p-5" style={{ ["--i" as string]: 4.5 }}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="eyebrow flex items-center gap-1.5 text-warn">
+                <Smartphone size={13} className="shrink-0" /> Синхронизировано с другого устройства · {unlinkedEntries.length}
+              </div>
+              <h3 className="mt-1 font-display text-lg font-bold tracking-tight">Ожидают привязки файла на этом устройстве</h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                Личные аудиофайлы не загружаются в облако, поэтому при игре плейлиста они автоматически пропускаются без ошибок. Выберите эти файлы с текущего устройства, чтобы они заиграли и здесь.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-tint btn-sm shrink-0"
+              disabled={relinking}
+              onClick={() => batchRelinkRef.current?.click()}
+            >
+              {relinking ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />}
+              {unlinkedEntries.length > 1 ? `Привязать списком (${unlinkedEntries.length})` : "Выбрать файл"}
+            </button>
+          </div>
+
+          <ul className="divide-y divide-line/60">
+            {unlinkedEntries.map(({ item, playlists: plRefs }) => (
+              <li key={item.id} className="flex flex-wrap items-center gap-3 py-2.5 first:pt-1 last:pb-0.5">
+                <Cover
+                  s={{ name: item.title, logo: item.logo, icon: "g:headphones" }}
+                  size={42}
+                  radius={24}
+                  className="opacity-65"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold">{item.title}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                    {item.subtitle && <span className="truncate">{item.subtitle}</span>}
+                    {plRefs[0] && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPlaylist(plRefs[0].id)}
+                        className="font-semibold text-ink/80 hover:underline"
+                      >
+                        Плейлист «{plRefs[0].name}»
+                      </button>
+                    )}
+                    {item.duration ? <span className="tnum">· {fmtClock(item.duration)}</span> : null}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={relinking}
+                  onClick={() => {
+                    pendingRelinkItemRef.current = item;
+                    singleRelinkRef.current?.click();
+                  }}
+                  className="btn btn-ghost btn-sm shrink-0"
+                >
+                  <Link2 size={14} /> Привязать файл
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Разбивка офлайн-готовности по плейлистам */}
       {playlistStats.length > 0 && (
         <section className="card rise space-y-3.5 p-4 md:p-5" style={{ ["--i" as string]: 5 }}>
@@ -1243,7 +1400,7 @@ function OfflineHub({
                         {isDlThis ? "Стоп" : `Докачать (${todo.length})`}
                       </button>
                     )}
-                    {offCount > 0 && pl.items.some((i) => !i.local && cachedIds.has(itemStationId(i.id))) && (
+                    {offCount > 0 && pl.items.some((i) => !isLocalItem(i) && cachedIds.has(itemStationId(i.id))) && (
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon btn-sm text-muted hover:text-bad"
@@ -1481,7 +1638,7 @@ function OfflineHub({
 
 /* =========================== ДЕТАЛЬНАЯ СТРАНИЦА ПЛЕЙЛИСТА =========================== */
 
-type DetailFilter = "all" | "offline" | "not_offline" | "local" | "stream";
+type DetailFilter = "all" | "offline" | "not_offline" | "local" | "other_device" | "stream";
 type DetailSort = "manual" | "title" | "duration" | "date";
 
 function PlaylistDetail({
@@ -1527,7 +1684,11 @@ function PlaylistDetail({
   const [confirm, setConfirm] = useState(false);
   const [reorder, setReorder] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [relinking, setRelinking] = useState(false);
   const localRef = useRef<HTMLInputElement>(null);
+  const relinkOneRef = useRef<HTMLInputElement>(null);
+  const relinkManyRef = useRef<HTMLInputElement>(null);
+  const targetRelinkItemRef = useRef<PlaylistItem | null>(null);
   const dl = useDownloads();
 
   const total = pl.items.reduce((a, i) => a + (i.duration ?? 0), 0);
@@ -1535,14 +1696,19 @@ function PlaylistDetail({
     (sum, it) => sum + (offlineSizeByStationId.get(itemStationId(it.id)) ?? 0),
     0
   );
+  const missingLocals = useMemo(
+    () => pl.items.filter((i) => isMissingLocalItem(i, cachedIds)),
+    [pl.items, cachedIds]
+  );
 
   const items = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const filtered = pl.items.filter((i) => {
       if (itemFilter === "offline" && !playableOffline(i, cachedIds)) return false;
       if (itemFilter === "not_offline" && playableOffline(i, cachedIds)) return false;
-      if (itemFilter === "local" && !i.local) return false;
-      if (itemFilter === "stream" && (i.local || i.kind === "vod")) return false;
+      if (itemFilter === "local" && !isLocalItem(i)) return false;
+      if (itemFilter === "other_device" && !isMissingLocalItem(i, cachedIds)) return false;
+      if (itemFilter === "stream" && (isLocalItem(i) || i.kind === "vod")) return false;
       if (!needle) return true;
       return `${i.title} ${i.subtitle ?? ""} ${i.album ?? ""}`.toLowerCase().includes(needle);
     });
@@ -1555,9 +1721,41 @@ function PlaylistDetail({
     });
   }, [pl.items, q, itemFilter, itemSort, cachedIds, reorder]);
 
+  const handleRelinkOne = async (files: FileList | null) => {
+    const file = files?.[0];
+    const target = targetRelinkItemRef.current;
+    targetRelinkItemRef.current = null;
+    if (!file || !target) return;
+    setRelinking(true);
+    try {
+      const ok = await relinkLocalFile(target, file);
+      if (ok) toast(`Файл привязан к «${target.title}» — теперь играет офлайн`, "ok");
+    } finally {
+      setRelinking(false);
+    }
+  };
+
+  const handleRelinkMany = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !missingLocals.length) return;
+    setRelinking(true);
+    try {
+      const { linked, unmatched } = await relinkLocalFilesBatch(missingLocals, Array.from(files));
+      if (linked > 0) {
+        toast(
+          `Привязано треков: ${linked} из ${missingLocals.length}${unmatched ? ` (не совпало файлов: ${unmatched})` : ""}`,
+          "ok"
+        );
+      } else {
+        toast("Автосопоставление не нашло совпадений — нажмите «Привязать» напротив нужного трека", "info");
+      }
+    } finally {
+      setRelinking(false);
+    }
+  };
+
   const off = offlineCount(pl, cachedIds);
   const todoDownload = downloadable(pl.items, cachedIds);
-  const canDownloadAny = pl.items.some((i) => !i.local && i.kind === "vod");
+  const canDownloadAny = pl.items.some((i) => !isLocalItem(i) && i.kind === "vod");
   const allVodDownloaded = canDownloadAny && todoDownload.length === 0;
   const isDownloadingThis = dl.running && dl.playlistId === pl.id;
   const dlPct = isDownloadingThis && dl.total > 0 ? Math.round(((dl.done + dl.pct) / dl.total) * 100) : null;
@@ -1614,6 +1812,27 @@ function PlaylistDetail({
           e.currentTarget.value = "";
         }}
       />
+      <input
+        ref={relinkOneRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
+        className="hidden"
+        onChange={(e) => {
+          void handleRelinkOne(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={relinkManyRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void handleRelinkMany(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink">
@@ -1649,15 +1868,38 @@ function PlaylistDetail({
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               className="btn btn-ink btn-lg btn-pill"
-              disabled={!pl.items.length}
-              onClick={() => onPlayItem(pl, pl.items.find((i) => i.id === nowItemId) ?? pl.items[0])}
+              disabled={!pl.items.length || missingLocals.length === pl.items.length}
+              onClick={() =>
+                onPlayItem(
+                  pl,
+                  pl.items.find((i) => i.id === nowItemId && !isMissingLocalItem(i, cachedIds))
+                )
+              }
             >
               {inListPlaying ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} />}
               {inListPlaying ? "Пауза" : "Слушать"}
             </button>
-            {pl.items.length > 1 && (
+            {pl.items.length - missingLocals.length > 1 && (
               <button className="btn btn-ghost btn-lg btn-pill" onClick={() => onPlayItem(pl, undefined, true)}>
                 <Shuffle size={17} /> Перемешать
+              </button>
+            )}
+            {missingLocals.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-tint btn-lg btn-pill"
+                disabled={relinking}
+                onClick={() => {
+                  if (missingLocals.length === 1) {
+                    targetRelinkItemRef.current = missingLocals[0];
+                    relinkOneRef.current?.click();
+                  } else {
+                    relinkManyRef.current?.click();
+                  }
+                }}
+              >
+                {relinking ? <Loader2 size={17} className="animate-spin" /> : <Link2 size={17} />}
+                Привязать на этом устройстве ({missingLocals.length})
               </button>
             )}
             {canDownloadAny && (
@@ -1717,6 +1959,35 @@ function PlaylistDetail({
         </EmptyState>
       ) : (
         <>
+          {missingLocals.length > 0 && (
+            <div className="card rise flex flex-wrap items-center justify-between gap-3 border-warn/40 p-3.5 sm:p-4">
+              <div className="min-w-0 flex-1">
+                <div className="eyebrow flex items-center gap-1.5 text-warn">
+                  <Smartphone size={13} className="shrink-0" /> Добавлено на другом устройстве · {missingLocals.length}
+                </div>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                  Аудиофайлы с устройств не хранятся в облаке, поэтому при воспроизведении плейлиста они автоматически пропускаются без ошибок. Выберите эти файлы с текущего устройства, чтобы они заиграли офлайн и здесь.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-tint btn-sm shrink-0"
+                disabled={relinking}
+                onClick={() => {
+                  if (missingLocals.length === 1) {
+                    targetRelinkItemRef.current = missingLocals[0];
+                    relinkOneRef.current?.click();
+                  } else {
+                    relinkManyRef.current?.click();
+                  }
+                }}
+              >
+                {relinking ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
+                {missingLocals.length === 1 ? "Выбрать файл" : `Привязать файлы (${missingLocals.length})`}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <SearchInput value={q} onChange={setQ} placeholder="Найти в плейлисте…" className="min-w-full flex-1 sm:min-w-[14rem]" />
@@ -1750,9 +2021,10 @@ function PlaylistDetail({
                 [
                   ["all", "Все", pl.items.length],
                   ["offline", "Офлайн", off],
-                  ["not_offline", "Не скачаны", pl.items.length - off],
-                  ["local", "С устройства", pl.items.filter((i) => i.local).length],
-                  ["stream", "Радиопотоки", pl.items.filter((i) => !i.local && i.kind !== "vod").length],
+                  ["not_offline", "Не скачаны", pl.items.length - off - missingLocals.length],
+                  ["local", "С устройства", pl.items.filter((i) => isLocalItem(i)).length],
+                  ["other_device", "На др. устройстве", missingLocals.length],
+                  ["stream", "Радиопотоки", pl.items.filter((i) => !isLocalItem(i) && i.kind !== "vod").length],
                 ] as [DetailFilter, string, number][]
               )
                 .filter(([id, , cnt]) => id === "all" || cnt > 0 || itemFilter === id)
@@ -1783,9 +2055,10 @@ function PlaylistDetail({
                 const current = it.id === nowItemId;
                 const playing = current && !!nowPlaying;
                 const itemOffline = playableOffline(it, cachedIds);
-                const itemVod = !it.local && it.kind === "vod";
+                const itemMissingLocal = isMissingLocalItem(it, cachedIds);
+                const itemVod = !isLocalItem(it) && it.kind === "vod";
                 const itemBytes = offlineSizeByStationId.get(itemStationId(it.id)) ?? 0;
-                const fallbackIcon = it.local ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
+                const fallbackIcon = isLocalItem(it) ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
                 return (
                   <li
                     key={it.id}
@@ -1804,26 +2077,56 @@ function PlaylistDetail({
                     >
                       {current ? <Eq active={playing} className="text-accent" /> : n + 1}
                     </span>
-                    <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onPlayItem(pl, it)}>
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      onClick={() => {
+                        if (itemMissingLocal) {
+                          targetRelinkItemRef.current = it;
+                          relinkOneRef.current?.click();
+                          return;
+                        }
+                        onPlayItem(pl, it);
+                      }}
+                    >
                       {tracksView === "comfortable" && (
-                        <Cover s={{ name: it.title, logo: it.logo, icon: fallbackIcon }} size={48} radius={24} playing={playing} />
+                        <Cover
+                          s={{ name: it.title, logo: it.logo, icon: fallbackIcon }}
+                          size={48}
+                          radius={24}
+                          playing={playing}
+                          className={cn(itemMissingLocal && "opacity-60")}
+                        />
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className={cn("block truncate font-semibold", tracksView === "compact" ? "text-[0.88rem]" : "text-[0.95rem]")}>
+                        <span
+                          className={cn(
+                            "block truncate font-semibold",
+                            tracksView === "compact" ? "text-[0.88rem]" : "text-[0.95rem]",
+                            itemMissingLocal && "text-ink/75"
+                          )}
+                        >
                           {it.title}
                         </span>
-                        <span className="block truncate text-xs text-muted">
-                          {[
-                            it.subtitle,
-                            it.date ? new Date(it.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : "",
-                            itemBytes > 0 ? fmtBytes(itemBytes) : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "—"}
+                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+                          {itemMissingLocal && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-warn/15 px-1.5 py-0.5 text-[0.68rem] font-semibold text-warn">
+                              <Smartphone size={11} className="shrink-0" /> На другом устройстве · автопропуск
+                            </span>
+                          )}
+                          <span className="truncate">
+                            {[
+                              it.subtitle,
+                              it.date ? new Date(it.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : "",
+                              itemBytes > 0 ? fmtBytes(itemBytes) : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || (itemMissingLocal ? "" : "—")}
+                          </span>
                         </span>
                       </span>
                     </button>
-                    {itemOffline && <Download size={14} className="shrink-0 text-ok" aria-label={it.local ? "Файл на устройстве" : "Скачано"} />}
+                    {itemOffline && <Download size={14} className="shrink-0 text-ok" aria-label={isLocalItem(it) ? "Файл на устройстве" : "Скачано"} />}
                     <span className={cn("shrink-0 text-right text-xs text-muted tnum", tracksView === "compact" ? "w-11" : "hidden w-14 sm:block")}>
                       {it.duration ? fmtClock(it.duration) : ""}
                     </span>
@@ -1849,6 +2152,20 @@ function PlaylistDetail({
                         </>
                       ) : (
                         <>
+                          {itemMissingLocal && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm text-xs"
+                              disabled={relinking}
+                              title="Выбрать этот аудиофайл с текущего устройства"
+                              onClick={() => {
+                                targetRelinkItemRef.current = it;
+                                relinkOneRef.current?.click();
+                              }}
+                            >
+                              <Link2 size={14} /> <span className="hidden sm:inline">Привязать</span>
+                            </button>
+                          )}
                           {itemVod && !itemOffline && online && (
                             <button
                               className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"

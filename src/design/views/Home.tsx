@@ -365,7 +365,7 @@ export function Home(props: HomeProps) {
               .filter((p) => p.items.length)
               .map((pl, i) => (
                 <div key={pl.id} className="w-[9.4rem] shrink-0 md:w-[11rem]">
-                  <PlaylistCard pl={pl} i={i} onOpen={() => props.onOpenPlaylist(pl.id)} onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined} />
+                  <PlaylistCard pl={pl} i={i} cachedIds={props.cachedIds} onOpen={() => props.onOpenPlaylist(pl.id)} onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined} />
                 </div>
               ))}
           </Rail>

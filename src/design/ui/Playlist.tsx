@@ -1,6 +1,6 @@
-import { ChevronRight, Download, Pause, Play, Podcast } from "lucide-react";
+import { ChevronRight, Download, Pause, Play, Podcast, Smartphone } from "lucide-react";
 import { artworkUrl } from "../../lib/artwork";
-import { playableOffline } from "../../lib/playlists";
+import { isLocalItem, isMissingLocalItem, playableOffline } from "../../lib/playlists";
 import { cn } from "../../utils/cn";
 import type { Playlist } from "../types";
 import { fmtDuration, plural } from "../util";
@@ -8,7 +8,11 @@ import { Cover } from "./Cover";
 
 export const isPodcast = (p: Playlist) => !!p.follow || (p.items.length > 0 && p.items.every((i) => i.genre === "Подкасты"));
 export const offlineCount = (p: Playlist, cachedIds?: Set<string>) =>
-  p.items.filter((i) => (cachedIds ? playableOffline(i, cachedIds) : Boolean((i as { offline?: boolean }).offline || i.local))).length;
+  p.items.filter((i) => (cachedIds ? playableOffline(i, cachedIds) : Boolean((i as { offline?: boolean }).offline))).length;
+export const missingLocalCount = (p: Playlist, cachedIds?: Set<string>) =>
+  p.items.filter((i) =>
+    cachedIds ? isMissingLocalItem(i, cachedIds) : isLocalItem(i) && !Boolean((i as { offline?: boolean }).offline)
+  ).length;
 
 /** Обложка плейлиста: своя картинка → мозаика 2×2 из логотипов → одна плашка → значок. */
 export function PlCover({ pl, size = "fill", className }: { pl: Pick<Playlist, "name" | "items" | "cover" | "follow">; size?: number | "fill"; className?: string }) {
@@ -47,6 +51,7 @@ export function PlaylistCard({
 }) {
   const total = pl.items.reduce((a, x) => a + (x.duration ?? 0), 0);
   const off = offlineCount(pl, cachedIds);
+  const missingLocal = missingLocalCount(pl, cachedIds);
   return (
     <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 12) }}>
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
@@ -66,12 +71,19 @@ export function PlaylistCard({
         </div>
         <div className="mt-2.5 min-w-0 px-0.5">
           <div className="truncate text-[0.95rem] font-semibold">{pl.name}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted">
-            {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
-            {total ? ` · ${fmtDuration(total, true)}` : ""}
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+            <span className="truncate">
+              {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
+              {total ? ` · ${fmtDuration(total, true)}` : ""}
+            </span>
             {off > 0 && (
               <span className="inline-flex items-center gap-0.5 text-ok">
                 <Download size={11} /> {off === pl.items.length ? "всё офлайн" : `${off}/${pl.items.length}`}
+              </span>
+            )}
+            {missingLocal > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-warn" title="Файлы были добавлены на другом устройстве">
+                <Smartphone size={11} /> на др. устр. {missingLocal}
               </span>
             )}
           </div>
@@ -81,7 +93,7 @@ export function PlaylistCard({
         <button
           type="button"
           onClick={onPlay}
-          aria-label={playing ? "Пауза" : "Слушать"}
+          aria-label={playing ? "Пауза" : `Слушать ${pl.name}`}
           className="absolute right-2 top-[calc(100%-5.6rem)] grid h-11 w-11 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 max-lg:hidden"
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
@@ -164,6 +176,7 @@ export function PlaylistRow({
 }) {
   const total = pl.items.reduce((a, x) => a + (x.duration ?? 0), 0);
   const off = offlineCount(pl, cachedIds);
+  const missingLocal = missingLocalCount(pl, cachedIds);
   return (
     <div
       className={cn("row-hover group flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", playing && "bg-tint-soft")}
@@ -184,6 +197,11 @@ export function PlaylistRow({
             {off > 0 && (
               <span className="inline-flex items-center gap-0.5 text-ok">
                 · <Download size={11} /> {off === pl.items.length ? "всё офлайн" : `${off}/${pl.items.length}`}
+              </span>
+            )}
+            {missingLocal > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-warn">
+                · <Smartphone size={11} /> на др. устройстве: {missingLocal}
               </span>
             )}
           </div>
