@@ -11,6 +11,7 @@ import { markSyncKey } from "./syncBus";
 import { eventDocKey, eventFingerprint, sessionDocKey, stationDocKey, prefDocKey } from "./syncKeys";
 import { fetchCddaWav, parseCddaTrackUrl } from "./cdda";
 import { connectivity } from "./connectivity";
+import { isHardwareVolumeDevice, onHardwareVolumeModeChange } from "./deviceVolume";
 import { isLanUrl, mixedContentRisk, uid } from "./templates";
 import { artworkUrl, isPlaceholderArtwork } from "./artwork";
 import {
@@ -169,12 +170,14 @@ class Engine {
   private delayPriming = false;
 
   constructor() {
-    const vol = Number(localStorage.getItem("radio.volume") ?? "0.8");
+    const hwVol = isHardwareVolumeDevice();
+    const savedVol = Number(localStorage.getItem("radio.volume") ?? "0.8");
+    const initialVol = hwVol ? 1 : isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.8;
     this.state = {
       station: null,
       status: "idle",
       error: null,
-      volume: isFinite(vol) ? Math.min(1, Math.max(0, vol)) : 0.8,
+      volume: initialVol,
       muted: false,
       isLive: true,
       meta: null,
@@ -200,6 +203,15 @@ class Engine {
     this.bindAudioEvents(this.nativeAudio);
     this.bindAudioEvents(this.eqAudio);
     this.applyAudioSettings(this.nativeAudio);
+    onHardwareVolumeModeChange(() => {
+      if (isHardwareVolumeDevice()) {
+        this.set({ volume: 1, muted: false });
+      } else {
+        const v = Number(localStorage.getItem("radio.volume") ?? "0.8");
+        this.set({ volume: isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8 });
+      }
+      this.applyAudioSettings(this.audio);
+    });
     ambient.setEqualizer(this.state.equalizer);
     ambient.onEqualizerChange = () => {
       if (this.state.fallback?.kind === "ambient") this.set({
@@ -251,6 +263,7 @@ class Engine {
   }
 
   private currentOutputLevel(): number {
+    if (isHardwareVolumeDevice()) return 1 * this.sleepGain;
     return this.state.muted ? 0 : this.state.volume * this.sleepGain;
   }
 
@@ -267,6 +280,10 @@ class Engine {
       audio.volume = 1;
       audio.muted = false;
       this.setEqualizerOutputLevel();
+    } else if (isHardwareVolumeDevice()) {
+      // На смартфоне/планшете громкость строго подчиняется аппаратным кнопкам устройства (100% без ослабления).
+      audio.volume = 1 * this.sleepGain;
+      audio.muted = false;
     } else {
       audio.volume = this.state.volume * this.sleepGain;
       audio.muted = this.state.muted;
@@ -960,6 +977,7 @@ class Engine {
   }
 
   toggleMute() {
+    if (isHardwareVolumeDevice()) return;
     const m = !this.state.muted;
     this.set({ muted: m });
     this.applyAudioSettings(this.audio);
@@ -997,9 +1015,16 @@ class Engine {
   }
 
   setVolume(v: number) {
+    if (isHardwareVolumeDevice()) {
+      if (this.state.volume !== 1 || this.state.muted) {
+        this.set({ volume: 1, muted: false });
+        this.applyAudioSettings(this.audio);
+      }
+      return;
+    }
     const vol = Math.min(1, Math.max(0, v));
     localStorage.setItem("radio.volume", String(vol));
-    this.set({ volume: vol });
+    this.set({ volume: vol, ...(vol > 0 && this.state.muted ? { muted: false } : {}) });
     this.applyAudioSettings(this.audio);
   }
 

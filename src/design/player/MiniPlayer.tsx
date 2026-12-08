@@ -1,7 +1,9 @@
-import { useRef, useSyncExternalStore } from "react";
-import { ChevronUp, Maximize2, Minimize2, SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { ChevronUp, Maximize2, Minimize2, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { PlayerActions, PlayerSnapshot } from "../contracts";
+import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import { Cover } from "../ui/Cover";
 import { Eq, Marquee, Slider } from "../ui/primitives";
 import { PlayPause, Ribbon } from "./bits";
@@ -37,6 +39,125 @@ export function useCompactPlayer(): boolean {
   );
 }
 
+function VolumeIcon({ volume, muted, size = 18 }: { volume: number; muted: boolean; size?: number }) {
+  if (muted || volume <= 0) return <VolumeX size={size} />;
+  if (volume < 0.5) return <Volume1 size={size} />;
+  return <Volume2 size={size} />;
+}
+
+/**
+ * Компактная кнопка громкости со всплывающим регулятором (для узкого окна десктопа и мини-капсулы).
+ * На колесо мыши сразу плавно меняет громкость без лишнего клика.
+ */
+function VolumePopoverButton({
+  volume,
+  muted,
+  setVolume,
+  toggleMute,
+  className,
+  iconSize = 17,
+}: {
+  volume: number;
+  muted: boolean;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
+  className?: string;
+  iconSize?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ left: number; bottom: number } | null>(null);
+  const volPct = muted ? 0 : Math.round(volume * 100);
+
+  const updatePos = () => {
+    const el = btnRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const popW = 224;
+    const center = r.left + r.width / 2;
+    const clampedLeft = Math.min(window.innerWidth - popW - 12, Math.max(12, center - popW / 2));
+    setCoords({ left: clampedLeft, bottom: window.innerHeight - r.top + 10 });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    updatePos();
+    const onPointer = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (t && (btnRef.current?.contains(t) || popRef.current?.contains(t))) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onResize = () => updatePos();
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const base = muted ? 0 : volume;
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    setVolume(Math.min(1, Math.max(0, Math.round((base + step) * 100) / 100)));
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        onWheel={handleWheel}
+        aria-label="Громкость"
+        aria-expanded={open}
+        title={`Громкость: ${volPct}%`}
+        className={cn("island-btn shrink-0", open && "bg-current/15", className)}
+      >
+        <VolumeIcon volume={volume} muted={muted} size={iconSize} />
+      </button>
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={popRef}
+            onWheel={handleWheel}
+            style={{
+              position: "fixed",
+              left: coords.left,
+              bottom: coords.bottom,
+              width: 224,
+              animation: "pop-in .25s var(--spring) both",
+              transformOrigin: "bottom center",
+            }}
+            className="z-[85] flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3 py-2.5 text-ink shadow-[0_20px_50px_-15px_rgb(0_0_0/0.55)]"
+          >
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted || volume === 0 ? "Включить звук" : "Выключить звук"}
+              title={muted || volume === 0 ? "Включить звук" : "Без звука"}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint hover:text-tint-ink active:scale-90"
+            >
+              <VolumeIcon volume={volume} muted={muted} size={16} />
+            </button>
+            <Slider label="Громкость" value={volPct} onChange={(v) => setVolume(v / 100)} className="min-w-0 flex-1" />
+            <span className="w-8 shrink-0 text-right text-xs font-bold text-muted tnum">{volPct}%</span>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 /**
  * «Остров» — компактный плеер над контентом + сворачиваемая «Мини-капсула» в углу.
  * Нажатие на обложку/название в любом режиме раскрывает полноэкранную «Сцену» (Stage).
@@ -44,6 +165,7 @@ export function useCompactPlayer(): boolean {
 export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const compact = useCompactPlayer();
+  const hardwareVolumeOnly = useHardwareVolumeOnly();
   const s = p.station;
   if (!s) return null;
 
@@ -57,13 +179,21 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
   };
   const pct = p.duration ? Math.min(100, Math.max(0, (p.position / p.duration) * 100)) : 0;
 
+  const handleInlineWheel = (e: React.WheelEvent) => {
+    if (hardwareVolumeOnly) return;
+    e.preventDefault();
+    const base = p.muted ? 0 : p.volume;
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    a.setVolume(Math.min(1, Math.max(0, Math.round((base + step) * 100) / 100)));
+  };
+
   if (compact) {
     return (
       <div
         ref={ref}
         key="compact"
         className={cn(
-          "island relative inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-2 !rounded-full p-1.5 pr-2",
+          "island relative inline-flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 !rounded-full p-1.5 pr-2 sm:gap-2",
           playing && "shadow-[var(--island-shadow),0_0_0_1px_var(--island-border)_inset,0_0_24px_-8px_color-mix(in_oklab,var(--tint)_55%,transparent)]",
           className
         )}
@@ -108,6 +238,17 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
           <PlayPause playing={playing || loading} size={17} />
         </button>
 
+        {!hardwareVolumeOnly && (
+          <VolumePopoverButton
+            volume={p.volume}
+            muted={p.muted}
+            setVolume={a.setVolume}
+            toggleMute={a.toggleMute}
+            className="!h-8 !w-8"
+            iconSize={16}
+          />
+        )}
+
         <button
           type="button"
           className="island-btn !h-8 !w-8 shrink-0"
@@ -143,12 +284,40 @@ export function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: Player
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>
 
-      <div className="mx-1 hidden items-center gap-1.5 xl:flex">
-        <button type="button" className="island-btn !h-9 !w-9" aria-label="Звук" onClick={a.toggleMute}>{p.muted || p.volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
-        <Slider label="Громкость" value={p.muted ? 0 : Math.round(p.volume * 100)} onChange={(v) => a.setVolume(v / 100)} className="w-24 [--rc:var(--island-fg)] [--rb:var(--island-bg)]" />
-      </div>
+      {!hardwareVolumeOnly && (
+        <>
+          {/* На десктопе в узком окне (< md) — кнопка со всплывающим ползунком */}
+          <VolumePopoverButton
+            volume={p.volume}
+            muted={p.muted}
+            setVolume={a.setVolume}
+            toggleMute={a.toggleMute}
+            className="!h-9 !w-9 md:hidden"
+            iconSize={18}
+          />
+          {/* Начиная с md (включая компактное десктопное окно) — встроенная кнопка + ползунок */}
+          <div className="mx-0.5 hidden shrink-0 items-center gap-1.5 md:flex lg:mx-1" onWheel={handleInlineWheel}>
+            <button
+              type="button"
+              className="island-btn !h-9 !w-9"
+              aria-label="Звук"
+              title={p.muted || p.volume === 0 ? "Включить звук" : `Громкость: ${Math.round(p.volume * 100)}%`}
+              onClick={a.toggleMute}
+            >
+              <VolumeIcon volume={p.volume} muted={p.muted} size={18} />
+            </button>
+            <Slider
+              label="Громкость"
+              value={p.muted ? 0 : Math.round(p.volume * 100)}
+              onChange={(v) => a.setVolume(v / 100)}
+              className="w-20 lg:w-24 [--rc:var(--island-fg)] [--rb:var(--island-bg)]"
+            />
+          </div>
+        </>
+      )}
+
       {onEqualizer && <button type="button" className="island-btn hidden lg:grid" aria-label="Эквалайзер" onClick={onEqualizer}><SlidersHorizontal size={18} /></button>}
-      <button type="button" className="island-btn !h-9 !w-9" aria-label="Свернуть в мини-капсулу" title="Свернуть в мини-капсулу" onClick={() => setCompactPlayer(true)}><Minimize2 size={17} /></button>
+      <button type="button" className="island-btn !h-9 !w-9 shrink-0" aria-label="Свернуть в мини-капсулу" title="Свернуть в мини-капсулу" onClick={() => setCompactPlayer(true)}><Minimize2 size={17} /></button>
       <button type="button" className="island-btn hidden lg:grid" aria-label="Развернуть плеер" title="Полноэкранный плеер" onClick={open}><ChevronUp size={20} /></button>
 
       {/* лента эфира / прогресс подкаста */}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { player } from "./player";
+import { isHardwareVolumeDevice } from "./deviceVolume";
 import { toggleFavoriteAny } from "./db";
 import { toast } from "./toast";
 import { NAV, type Tab } from "../design/nav";
@@ -51,16 +52,15 @@ export function useHotkeys(actions: HotkeyActions) {
         }
         case "ArrowUp":
         case "ArrowDown":
-          if (t.closest("button")) return;
+          if (isHardwareVolumeDevice() || t.closest("button")) return;
           e.preventDefault();
           player.setVolume(st.volume + (e.key === "ArrowUp" ? 0.05 : -0.05));
-          if (st.muted) player.toggleMute();
           break;
         case "m":
         case "M":
         case "ь":
         case "Ь":
-          player.toggleMute();
+          if (!isHardwareVolumeDevice()) player.toggleMute();
           break;
         case "f":
         case "F":

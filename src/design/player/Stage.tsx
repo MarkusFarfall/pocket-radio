@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, Heart, ListPlus, Moon, Pencil, QrCode, RotateCcw, RotateCw,
-  SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX, Plus, TriangleAlert,
+  SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX, Plus, TriangleAlert,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { Station } from "../types";
 import type { PlayerActions, PlayerSnapshot } from "../contracts";
+import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import { Cover } from "../ui/Cover";
 import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider } from "../ui/primitives";
@@ -51,6 +52,7 @@ const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'
  */
 export function Stage(props: StageProps) {
   const { open, origin, p, a, onClose } = props;
+  const hardwareVolumeOnly = useHardwareVolumeOnly();
   const root = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [present, setPresent] = useState(open);
@@ -231,10 +233,10 @@ export function Stage(props: StageProps) {
           </button>
         </header>
 
-        <div className="grid flex-1 gap-6 pb-4 pt-2 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pt-0">
+        <div className="grid flex-1 gap-4 pb-4 pt-1 sm:gap-5 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pt-0">
           {/* обложка */}
           <div className="stage-in flex justify-center lg:justify-end">
-            <div className="w-[min(76vw,38dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
+            <div className="w-[min(68vw,30dvh)] sm:w-[min(64vw,32dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
               <div className="relative">
                 <Cover s={s} size="fill" radius={12} motion playing={playing} className="shadow-[0_40px_80px_-30px_color-mix(in_oklab,var(--st-fg)_55%,transparent)] transition-transform duration-700" />
                 {p.fromCache && <span className="absolute left-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
@@ -243,7 +245,7 @@ export function Stage(props: StageProps) {
           </div>
 
           {/* информация и управление */}
-          <div className="stage-in flex min-w-0 flex-col gap-5 lg:gap-6">
+          <div className="stage-in flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:gap-6">
             {p.preview && (
               <div className="flex items-center gap-3 rounded-2xl bg-current/[0.08] p-3 pl-4" style={{ ["--i" as string]: 1 }}>
                 <div className="min-w-0 flex-1 text-sm"><b className="font-bold">Предпросмотр.</b> <span className="opacity-70">Станции нет в вашем каталоге.</span></div>
@@ -303,11 +305,24 @@ export function Stage(props: StageProps) {
               <Action icon={QrCode} label="QR-код" onClick={() => props.onQr(s)} disabled={isAmbient} />
             </div>
 
-            <div className="hidden items-center gap-3 lg:flex lg:max-w-md" style={{ ["--i" as string]: 5 }}>
-              <button type="button" className="stage-btn !h-9 !w-9" onClick={a.toggleMute} aria-label="Звук">{p.muted || p.volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}</button>
-              <Slider stage label="Громкость" value={p.muted ? 0 : Math.round(p.volume * 100)} onChange={(v) => a.setVolume(v / 100)} />
-              <span className="w-9 text-right text-xs font-bold opacity-60 tnum">{Math.round((p.muted ? 0 : p.volume) * 100)}</span>
-            </div>
+            {!hardwareVolumeOnly && (
+              <div
+                className="flex items-center gap-3 lg:max-w-md"
+                style={{ ["--i" as string]: 5 }}
+                onWheel={(e) => {
+                  e.preventDefault();
+                  const base = p.muted ? 0 : p.volume;
+                  const step = e.deltaY < 0 ? 0.05 : -0.05;
+                  a.setVolume(Math.min(1, Math.max(0, Math.round((base + step) * 100) / 100)));
+                }}
+              >
+                <button type="button" className="stage-btn !h-9 !w-9 shrink-0" onClick={a.toggleMute} aria-label="Звук">
+                  {p.muted || p.volume <= 0 ? <VolumeX size={19} /> : p.volume < 0.5 ? <Volume1 size={19} /> : <Volume2 size={19} />}
+                </button>
+                <Slider stage label="Громкость" value={p.muted ? 0 : Math.round(p.volume * 100)} onChange={(v) => a.setVolume(v / 100)} />
+                <span className="w-9 shrink-0 text-right text-xs font-bold opacity-60 tnum">{Math.round((p.muted ? 0 : p.volume) * 100)}</span>
+              </div>
+            )}
           </div>
         </div>
 
