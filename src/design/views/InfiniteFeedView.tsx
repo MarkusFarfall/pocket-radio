@@ -743,9 +743,9 @@ export function InfiniteFeed({
         <div className={cn(layout === "cards" ? "grid gap-3 sm:grid-cols-2 sm:gap-3.5" : "card divide-y divide-line/60 p-1.5")}>
           {Array.from({ length: 8 }, (_, i) =>
             layout === "cards" ? (
-              <div key={i} className="card flex gap-3.5 p-3 sm:p-4">
-                <i className="skeleton h-20 w-20 shrink-0 rounded-[22px]" />
-                <div className="min-w-0 flex-1 space-y-2.5 py-1">
+              <div key={i} className="card flex flex-col overflow-hidden sm:flex-row sm:gap-3.5 sm:p-4">
+                <i className="block w-full aspect-square sm:h-20 sm:w-20 shrink-0 sm:rounded-[22px] skeleton" />
+                <div className="min-w-0 flex-1 space-y-2.5 px-3.5 py-3.5 sm:p-0 sm:py-2">
                   <i className="skeleton block h-3 w-24 rounded" />
                   <i className="skeleton block h-4 w-4/5 rounded" />
                   <i className="skeleton block h-3 w-3/5 rounded" />
@@ -1143,24 +1143,24 @@ function FeedCard({
     const isShow = entry.kind === "show";
     return (
       <article
-        className="hero-soft card-hover rise flex flex-col justify-between gap-4 rounded-[var(--r-card)] p-4 sm:p-4.5"
+        className="hero-soft card-hover rise flex flex-col justify-between overflow-hidden rounded-[var(--r-card)] sm:gap-4 sm:p-4.5"
         style={{ ["--h" as string]: hueOf(entry.title), ["--i" as string]: Math.min(idx % 10, 8) }}
       >
-        <div className="flex items-start gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:gap-3.5">
           <button
             type="button"
             onClick={() => (isShow ? onOpenShow(entry.show, entry.country) : onOpenAlbum(entry.album))}
-            className="shrink-0"
+            className="block w-full overflow-hidden sm:h-[84px] sm:w-[84px] sm:shrink-0 sm:rounded-[22px]"
             aria-label={`Открыть ${entry.title}`}
           >
             <Cover
               s={{ name: entry.title, logo: albumMeta?.cover || entry.art, icon: isShow ? "g:podcast" : "g:disc" }}
-              size={84}
-              radius={22}
+              size="fill"
+              radius={0}
               className="shadow-md"
             />
           </button>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 px-4 pb-4 pt-3 sm:p-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 rounded-full bg-current/12 px-2.5 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider">
                 {isShow ? <Mic2 size={11} /> : <Disc3 size={11} />}
@@ -1183,11 +1183,11 @@ function FeedCard({
               </h3>
             </button>
             <div className="mt-0.5 truncate text-xs font-medium opacity-75">{entry.subtitle}</div>
-            {entry.description && <div className="mt-1 truncate text-xs opacity-65">{entry.description}</div>}
+            {entry.description && <div className="mt-1 line-clamp-2 text-xs opacity-65 max-sm:line-clamp-3">{entry.description}</div>}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex items-center justify-between gap-2 border-t border-line/55 px-4 py-3 max-sm:mt-0 sm:border-0 sm:px-0 sm:pt-1">
           <span className="text-xs font-semibold opacity-70">
             {isShow ? "Подписка и все серии внутри" : "Доступно прослушивание и скачивание"}
           </span>
@@ -1217,41 +1217,42 @@ function FeedCard({
   return (
     <article
       className={cn(
-        "card card-hover rise flex flex-col justify-between gap-3.5 p-3 sm:p-4",
+        "card card-hover rise flex flex-col overflow-hidden sm:flex-row sm:items-start sm:justify-between sm:gap-3.5 sm:p-4",
         isCurrent && "ring-2 ring-tint-strong/70 bg-tint-soft/35"
       )}
       style={{ ["--i" as string]: Math.min(idx % 10, 8) }}
     >
-      <div className="flex items-start gap-3.5">
+      <div className="flex min-w-0 flex-col sm:flex-row sm:flex-1 sm:items-start sm:gap-3.5">
+        {/* обложка: на телефоне — широкий медиа-блок во всю ширину карточки */}
         <button
           type="button"
           onClick={() => onPlayItem(entry.playlistItem)}
           aria-label={isPlaying ? `Пауза ${entry.title}` : `Слушать ${entry.title}`}
-          className="group relative shrink-0"
+          className="group relative block w-full shrink-0 overflow-hidden sm:h-[76px] sm:w-[76px] sm:rounded-[22px]"
         >
           <Cover
             s={{ name: entry.title, logo: entry.art, icon: isEp ? "g:podcast" : "g:music2" }}
-            size={76}
-            radius={22}
+            size="fill"
+            radius={0}
             playing={isPlaying}
           />
           <span
             className={cn(
-              "absolute inset-0 grid place-items-center rounded-[22%] bg-black/45 text-white transition-opacity",
+              "absolute inset-0 grid place-items-center rounded-none bg-black/45 text-white transition-opacity sm:rounded-[22%]",
               isCurrent ? "opacity-100" : "opacity-0 group-hover:opacity-100"
             )}
           >
             {isLoading ? (
-              <Loader2 size={20} className="animate-spin" />
+              <Loader2 size={22} className="animate-spin" />
             ) : isPlaying ? (
-              <Eq active className="!h-4 text-white" />
+              <Eq active className="!h-5 text-white" />
             ) : (
-              <Play size={20} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+              <Play size={22} fill="currentColor" strokeWidth={0} className="ml-0.5" />
             )}
           </span>
         </button>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 px-3.5 pb-1 pt-3 sm:min-w-0 sm:p-0 sm:pt-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={cn("tag", isEp ? "tag-tint" : "")}>
               {isEp ? <Mic2 size={11} /> : <Headphones size={11} />}
@@ -1267,7 +1268,7 @@ function FeedCard({
             onClick={() => onPlayItem(entry.playlistItem)}
             className="mt-1.5 block w-full text-left"
           >
-            <h3 className="line-clamp-2 text-[0.98rem] font-bold leading-snug">{entry.title}</h3>
+            <h3 className="line-clamp-2 text-[1.02rem] font-bold leading-snug max-sm:text-[1.05rem]">{entry.title}</h3>
           </button>
 
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
@@ -1286,16 +1287,16 @@ function FeedCard({
           </div>
 
           {entry.description && (
-            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">{entry.description}</p>
+            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted max-sm:mt-1">{entry.description}</p>
           )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/55 pt-2.5">
+      <div className="flex items-center gap-2 border-t border-line/55 px-3 py-2.5 sm:border-0 sm:px-0 sm:pt-0">
         <button
           type="button"
           onClick={() => onPlayItem(entry.playlistItem)}
-          className={cn("btn btn-sm btn-pill", isCurrent ? "btn-ink" : "btn-soft")}
+          className={cn("btn btn-sm btn-pill flex-1 sm:flex-none", isCurrent ? "btn-ink" : "btn-soft")}
         >
           {isLoading ? (
             <Loader2 size={14} className="animate-spin" />

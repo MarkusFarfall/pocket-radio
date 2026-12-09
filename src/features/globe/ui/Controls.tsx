@@ -2,19 +2,24 @@ import type { ReactNode } from "react";
 import { GENRES } from "../data/hubs";
 import { GLASS, cx } from "./cx";
 
-/* ───────── Жанровый пояс ───────── */
+/* ───────── Пояс жанров: одна горизонтальная лента стеклянных пилюль ───────── */
 
 export function GenreChips({ genre, onChange }: { genre: number; onChange(g: number): void }) {
   return (
-    <div role="group" aria-label="Музыкальный пояс" className="-mx-1 flex flex-wrap gap-1.5 px-1 pb-1">
+    <div
+      role="group"
+      aria-label="Музыкальный пояс"
+      className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]"
+    >
       <Chip active={genre === -1} onClick={() => onChange(-1)}>
-        🌍 Всё
+        Весь мир
       </Chip>
       {GENRES.map((g, i) => (
         <Chip key={g.key} active={genre === i} onClick={() => onChange(genre === i ? -1 : i)} dot={g.css}>
-          <span aria-hidden>{g.icon}</span> {g.short}
+          {g.short}
         </Chip>
       ))}
+      <span className="w-1 shrink-0" aria-hidden />
     </div>
   );
 }
@@ -42,15 +47,30 @@ export function Chip({
       onClick={onClick}
       title={title}
       aria-pressed={pressed ?? active}
-      style={active && dot ? { borderColor: dot, boxShadow: `0 0 18px -4px ${dot}` } : undefined}
+      style={
+        active && dot
+          ? {
+              borderColor: `color-mix(in srgb, ${dot} 55%, transparent)`,
+              background: `color-mix(in srgb, ${dot} 16%, rgba(8,12,20,0.55))`,
+              boxShadow: `0 0 16px -4px ${dot}`,
+            }
+          : undefined
+      }
       className={cx(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+        "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold backdrop-blur-xl transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97]",
         active
-          ? "border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_20%,rgba(8,12,20,0.6))] text-white shadow-[0_0_20px_-6px_var(--tint)]"
-          : "border-white/10 bg-[rgba(8,12,20,0.5)] text-white/70 hover:border-white/25 hover:text-white",
+          ? "border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_18%,rgba(8,12,20,0.55))] text-white shadow-[0_0_18px_-6px_var(--tint)]"
+          : "border-white/10 bg-[rgba(8,12,20,0.42)] text-white/65 hover:border-white/25 hover:bg-[rgba(8,12,20,0.6)] hover:text-white",
         className,
       )}
     >
+      {dot && (
+        <span
+          aria-hidden
+          className="h-2 w-2 shrink-0 rounded-full transition-shadow"
+          style={{ background: dot, boxShadow: active ? `0 0 8px ${dot}` : `0 0 6px -1px ${dot}66` }}
+        />
+      )}
       {children}
     </button>
   );
@@ -76,17 +96,21 @@ const fmtLeft = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 6
 
 export function ExpeditionBar(p: ExpeditionProps) {
   return (
-    <div role="group" aria-label="Экспедиции" className="-mx-1 flex flex-wrap items-center gap-1.5 px-1 pb-1">
+    <div
+      role="group"
+      aria-label="Экспедиции"
+      className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]"
+    >
       <Chip active={p.night} onClick={p.onNight} title="Города, где сейчас 23:00–04:00: лучшие ночные эфиры">
-        🌙 Ночные города
+        Ночные города
       </Chip>
       <Chip active={p.mine} onClick={p.onMine} dot="#ffc857" title="Подсветить города из вашего каталога и недели прослушивания">
-        ⭐ Мои точки
+        Мои точки
       </Chip>
       <div className="flex shrink-0 items-center">
-        <Chip active={p.autopilot} onClick={p.onAutopilot} className={p.autopilot ? "rounded-r-none" : ""} title="Каждые 3–5 минут — новый город мира">
-          🛰 Кругосветка
-          {p.autopilot && <span className="tabular-nums text-white/60">· {fmtLeft(p.autopilotLeft)}</span>}
+        <Chip active={p.autopilot} onClick={p.onAutopilot} className={p.autopilot ? "rounded-r-none border-r-0" : ""} title="Каждые 3–5 минут — новый город мира">
+          Кругосветка
+          {p.autopilot && <span className="tabular-nums opacity-80">· {fmtLeft(p.autopilotLeft)}</span>}
         </Chip>
         {p.autopilot && (
           <button
@@ -94,7 +118,7 @@ export function ExpeditionBar(p: ExpeditionProps) {
             onClick={p.onNext}
             aria-label="Следующий город"
             title="Следующий город (N)"
-            className="inline-flex h-[30px] items-center rounded-r-full border border-l-0 border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_20%,rgba(8,12,20,0.6))] px-2.5 text-xs text-white backdrop-blur-xl hover:bg-[color-mix(in_srgb,var(--tint)_32%,rgba(8,12,20,0.6))] focus-visible:ring-2 focus-visible:ring-white/70 outline-none"
+            className="inline-flex h-[34px] items-center rounded-r-full border border-l-0 border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_18%,rgba(8,12,20,0.55))] px-3 text-xs font-semibold text-white backdrop-blur-xl transition-colors hover:bg-[color-mix(in_srgb,var(--tint)_32%,rgba(8,12,20,0.55))] outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97]"
           >
             →
           </button>
@@ -102,9 +126,10 @@ export function ExpeditionBar(p: ExpeditionProps) {
       </div>
       {p.canHover && (
         <Chip active={p.hoverTune} onClick={p.onHoverTune} title="Эфир следует за курсором, как ручка настройки приёмника">
-          📻 Скользящая настройка
+          Скользящая настройка
         </Chip>
       )}
+      <span className="w-1 shrink-0" aria-hidden />
     </div>
   );
 }

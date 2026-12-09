@@ -70,8 +70,8 @@ function bytesToBase64(bytes: Uint8Array): string {
 /* ---------------- 2048-point Real FFT + Hanning + Shazam Signature ---------------- */
 
 class RealFft2048 {
-  private cos = new Float32Array(1024);
-  private sin = new Float32Array(1024);
+  private cos = new Float64Array(1024);
+  private sin = new Float64Array(1024);
   private rev = new Uint16Array(2048);
 
   constructor() {
@@ -91,9 +91,9 @@ class RealFft2048 {
     }
   }
 
-  process(inp: Float32Array, outRe: Float32Array, outIm: Float32Array): void {
-    const re = new Float32Array(2048);
-    const im = new Float32Array(2048);
+  process(inp: Float64Array, outRe: Float64Array, outIm: Float64Array): void {
+    const re = new Float64Array(2048);
+    const im = new Float64Array(2048);
     for (let i = 0; i < 2048; i++) re[this.rev[i]] = inp[i];
     for (let len = 2; len <= 2048; len <<= 1) {
       const half = len >> 1;
@@ -123,9 +123,10 @@ class RealFft2048 {
   }
 }
 
+// Shazam reference window: np.hanning(2050)[1:-1] — length 2048, denominator 2049, offset i+1
 const HANNING_2048 = (() => {
-  const w = new Float32Array(2048);
-  for (let i = 0; i < 2048; i++) w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / 2048));
+  const w = new Float64Array(2048);
+  for (let i = 0; i < 2048; i++) w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * (i + 1)) / 2049));
   return w;
 })();
 
@@ -141,19 +142,24 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
 
   const ring = new Int16Array(2048);
   let ringIdx = 0;
-  const reord = new Float32Array(2048);
-  const cRe = new Float32Array(1025);
-  const cIm = new Float32Array(1025);
-  const ffts = Array.from({ length: 256 }, () => new Float32Array(1025));
-  const spreads = Array.from({ length: 256 }, () => new Float32Array(1025));
+  const reord = new Float64Array(2048);
+  const cRe = new Float64Array(1025);
+  const cIm = new Float64Array(1025);
+  const ffts = Array.from({ length: 256 }, () => new Float64Array(1025));
+  const spreads = Array.from({ length: 256 }, () => new Float64Array(1025));
   let fftIdx = 0;
   let spreadIdx = 0;
   let numDone = 0;
   const fft = new RealFft2048();
   const peaks: Array<Array<{ pass: number; mag: number; bin: number }>> = [[], [], [], []];
+  const MAX_PEAKS = 255;
+  let totalPeaks = 0;
+  let consumedSamples = 0;
 
   const nChunks = Math.floor(s16.length / 128);
   for (let c = 0; c < nChunks; c++) {
+    // Reference stops consuming input once the signature has MAX_PEAKS peaks
+    if (totalPeaks >= MAX_PEAKS) break;
     ring.set(s16.subarray(c * 128, (c + 1) * 128), ringIdx);
     ringIdx = (ringIdx + 128) & 2047;
     for (let i = 0; i < 2048; i++) {
@@ -173,13 +179,20 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
     for (let p = 0; p <= 1022; p++) {
       sp[p] = Math.max(sp[p], sp[p + 1], sp[p + 2]);
     }
-    const copy = new Float32Array(sp);
-    for (const off of [1, 3, 6]) {
-      const f = spreads[(spreadIdx - off) & 255];
-      for (let p = 0; p <= 1024; p++) f[p] = Math.max(f[p], copy[p]);
+    const copy = new Float64Array(sp);
+    // Reference cascade: r1=spread[-1], r2=spread[-3], r3=spread[-6]; r2←max(r2,r1), r3←max(r3,r2)
+    const r1 = spreads[(spreadIdx - 1) & 255];
+    const r2 = spreads[(spreadIdx - 3) & 255];
+    const r3 = spreads[(spreadIdx - 6) & 255];
+    for (let p = 0; p <= 1024; p++) {
+      const v = copy[p];
+      if (v > r1[p]) r1[p] = v;
+      if (r1[p] > r2[p]) r2[p] = r1[p];
+      if (r2[p] > r3[p]) r3[p] = r2[p];
     }
     spreadIdx = (spreadIdx + 1) & 255;
     numDone++;
+    consumedSamples = (c + 1) * 128;
 
     if (numDone >= 46) {
       const f46 = ffts[(fftIdx - 46) & 255];
@@ -198,13 +211,15 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
             }
             if (f46[bin] > maxO) {
               const pass = numDone - 46;
-              const pm = Math.max(Math.log(f46[bin]), 1 / 64) * 1477.3 + 6144;
-              const pmB = Math.max(Math.log(f46[bin - 1]), 1 / 64) * 1477.3 + 6144;
-              const pmA = Math.max(Math.log(f46[bin + 1]), 1 / 64) * 1477.3 + 6144;
+              const minMag = 1 / 64;
+              // Reference: floor the LINEAR value at 1/64 BEFORE taking the log
+              const pm = Math.log(Math.max(f46[bin], minMag)) * 1477.3 + 6144;
+              const pmB = Math.log(Math.max(f46[bin - 1], minMag)) * 1477.3 + 6144;
+              const pmA = Math.log(Math.max(f46[bin + 1], minMag)) * 1477.3 + 6144;
               const v1 = pm * 2 - pmB - pmA;
-              const v2 = v1 !== 0 ? ((pmA - pmB) * 32) / v1 : 0;
-              const corr = ((bin * 64 + v2) | 0) & 65535;
-              const hz = corr * (16_000 / 2 / 1024 / 64);
+              const v2 = v1 > 0 ? ((pmA - pmB) * 32) / v1 : 0;
+              const corrF = bin * 64 + v2;
+              const hz = corrF * (16_000 / 2 / 1024 / 64);
               const band =
                 hz >= 250 && hz < 520
                   ? 0
@@ -215,7 +230,10 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
                       : hz >= 3500 && hz <= 5500
                         ? 3
                         : -1;
-              if (band >= 0) peaks[band].push({ pass, mag: (pm | 0) & 65535, bin: corr });
+              if (band >= 0) {
+                peaks[band].push({ pass, mag: (pm | 0) & 65535, bin: (corrF | 0) & 65535 });
+                totalPeaks++;
+              }
             }
           }
         }
@@ -243,7 +261,7 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
   u32(3 << 27); // 16000 Hz
   u32(0);
   u32(0);
-  u32(Math.floor(s16.length + 16_000 * 0.24));
+  u32(Math.floor(consumedSamples + 16_000 * 0.24));
   u32((15 << 19) + 0x40000);
   u32(0x40000000);
   u32(0);
@@ -269,12 +287,14 @@ export function buildShazamSignatureFromPcm16k(pcm16k: Int16Array): { uri: strin
   const sz = buf.length - 48;
   setU32(8, sz);
   setU32(52, sz);
+  // CRC over bytes[8..] — compute BEFORE snapshotting buf into the final array
+  const pre = new Uint8Array(buf);
+  setU32(4, crc32(pre.subarray(8)));
   const arr = new Uint8Array(buf);
-  setU32(4, crc32(arr.subarray(8)));
 
   return {
     uri: `data:audio/vnd.shazam.sig;base64,${bytesToBase64(arr)}`,
-    sampleMs: Math.round((s16.length / 16_000) * 1000),
+    sampleMs: Math.round((consumedSamples / 16_000) * 1000),
   };
 }
 

@@ -92,8 +92,16 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
 
         {/* верхняя плашка-жанры (как в глобусе) — завлекалка */}
         <span aria-hidden className="absolute left-3 top-3 hidden gap-1.5 sm:flex">
-          {["🌍 Всё", "🎷 Джаз", "🎛 Электро", "🎸 Рок"].map((t) => (
-            <span key={t} className="rounded-full border border-white/12 bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white/80 backdrop-blur-md">{t}</span>
+          {[
+            { t: "Весь мир", c: "var(--tint)" },
+            { t: "Джаз", c: "#ffb847" },
+            { t: "Электро", c: "#59f2ff" },
+            { t: "Рок", c: "#ff5c6b" },
+          ].map((g) => (
+            <span key={g.t} className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white/80 backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full" style={{ background: g.c }} />
+              {g.t}
+            </span>
           ))}
         </span>
 
