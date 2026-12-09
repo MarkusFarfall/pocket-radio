@@ -42,6 +42,10 @@ const radioBrowserProxy = {
 function rewriteArchiveFile(path: string): string {
   const url = new URL(path, "http://vite.local");
   if (url.pathname !== "/api/archive-file") return path;
+  if (url.searchParams.get("mode") === "cover") {
+    const id = url.searchParams.get("identifier") ?? "";
+    return id ? `/services/img/${encodeURIComponent(id)}` : path;
+  }
   const identifier = url.searchParams.get("identifier") ?? "";
   const file = url.searchParams.get("file") ?? "";
   if (!identifier || !file) return path;

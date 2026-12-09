@@ -65,10 +65,36 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const mode = (params.get("mode") ?? "").trim();
   const identifier = (params.get("identifier") ?? "").trim();
   const file = safeFilePath((params.get("file") ?? "").trim());
-  if (!/^[a-z0-9][a-z0-9._-]{0,255}$/i.test(identifier) || !file) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,255}$/i.test(identifier)) {
     return json({ error: "Некорректный адрес файла Internet Archive" }, 400);
   }
 
+  // cover: превью релиза services/img/{id} — same-origin (без CORS-ошибок Cover, чистый canvas)
+  if (mode === "cover") {
+    try {
+      const upstream = await fetch(`https://archive.org/services/img/${encodeURIComponent(identifier)}`, {
+        headers: { Accept: "image/*" },
+        redirect: "follow",
+      });
+      const type = upstream.headers.get("content-type") ?? "";
+      if (!upstream.ok || !type.startsWith("image/")) {
+        await upstream.body?.cancel().catch(() => undefined);
+        return json({ error: "Обложка релиза недоступна" }, 502);
+      }
+      const buf = await upstream.arrayBuffer();
+      if (!buf.byteLength || buf.byteLength > 2_000_000) return json({ error: "Обложка недоступна" }, 502);
+      return new Response(buf, {
+        status: 200,
+        headers: { "Content-Type": type, "Cache-Control": "public, max-age=604800" },
+      });
+    } catch {
+      return json({ error: "Обложка недоступна" }, 502);
+    }
+  }
+
+  if (!file) {
+    return json({ error: "Некорректный адрес файла Internet Archive" }, 400);
+  }
   const isCue = mode === "cue" && /\.cue$/i.test(file);
   const isCdda = mode === "cdda" && /\.(?:bin|img|raw|iso)$/i.test(file);
   if (!isCue && !isCdda) return json({ error: "Поддерживаются только CUE-файлы и образы CD-аудио" }, 400);

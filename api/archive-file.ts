@@ -47,10 +47,42 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mode = first(req.query?.mode);
   const identifier = first(req.query?.identifier);
   const file = safeFilePath(first(req.query?.file));
-  if (!/^[a-z0-9][a-z0-9._-]{0,255}$/i.test(identifier) || !file) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,255}$/i.test(identifier)) {
     return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
   }
 
+  // cover: превью релиза services/img/{id} — same-origin, чтобы Cover не ловил CORS
+  // (crossOrigin-запрос к archive.org падает и шумит консоль) и canvas оставался чистым.
+  if (mode === "cover") {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const upstream = await fetch(`https://archive.org/services/img/${encodeURIComponent(identifier)}`, {
+        headers: { Accept: "image/*" },
+        signal: controller.signal,
+        redirect: "follow",
+      });
+      const type = upstream.headers.get("content-type") ?? "";
+      if (!upstream.ok || !type.startsWith("image/")) {
+        await upstream.body?.cancel().catch(() => undefined);
+        return res.status(502).json({ error: "Обложка релиза недоступна" });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (!buf.length || buf.length > 2_000_000) return res.status(502).json({ error: "Обложка недоступна" });
+      res.setHeader("Content-Type", type);
+      res.setHeader("Cache-Control", "public, max-age=604800");
+      res.status(200);
+      return res.end(buf);
+    } catch {
+      return res.status(502).json({ error: "Обложка недоступна" });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (!file) {
+    return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
+  }
   const isCue = mode === "cue" && /\.cue$/i.test(file);
   const isCdda = mode === "cdda" && /\.(?:bin|img|raw|iso)$/i.test(file);
   if (!isCue && !isCdda) return res.status(400).json({ error: "Поддерживаются только CUE-файлы и образы CD-аудио" });

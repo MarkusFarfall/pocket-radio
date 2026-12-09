@@ -261,7 +261,8 @@ async function requestAlbumDocs(query: string, page: number, rows: number, signa
   for (const f of ["identifier", "title", "creator", "artist", "subject", "description", "collection", "year", "downloads"]) p.append("fl[]", f);
   p.append("sort[]", "downloads desc");
   p.set("rows", String(rows));
-  p.set("page", String(page));
+  // Archive отвечает 400 на page=undefined/0 — всегда валидный номер
+  p.set("page", String(Math.max(1, Math.floor(page) || 1)));
   p.set("output", "json");
   const r = await fetch(`${BASE}/advancedsearch.php?${p}`, { signal });
   if (!r.ok) throw new Error(`Архив ответил ${r.status}`);
@@ -665,13 +666,34 @@ async function verifiedSubjectFiles(doc: Doc, variants: string[], signal?: Abort
  * затем мягкий запрос по словам — чтобы «исполнитель + название» тоже что-то находило.
  */
 export async function searchArchiveAudio(text: string, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
-  const phrase = await searchTextAlbums(text, "all", page, signal);
+  const pg = Math.max(1, Math.floor(page) || 1);
+  const phrase = await searchTextAlbums(text, "all", pg, signal);
   if (phrase.albums.length || signal?.aborted) return phrase;
   const STOP = new Set(["the", "a", "an", "of", "и", "в", "на", "с"]);
   const tokens = normalizeSearchText(text).split(/\s+/).filter((t) => t.length > 1 && !STOP.has(t)).slice(0, 5);
   if (tokens.length < 2) return phrase;
+  // Ступень 2: все токены через AND — «smashing pumpkins live»
   const and = tokens.join(" AND ");
-  const { docs } = await requestAlbumDocs(`(title:(${and}) OR creator:(${and}))`, page, SEARCH_PAGE_SIZE, signal);
+  const andPage = await requestAlbumDocs(`(title:(${and}) OR creator:(${and}))`, pg, SEARCH_PAGE_SIZE, signal);
+  if (andPage.docs.length || signal?.aborted) return { albums: andPage.docs.map((d) => toAlbum(d)), hasMore: false, limited: false };
+  // Ступень 3: OR по токенам, релевантность держит сортировка по скачиваниям.
+  // Для 4+ токенов берём только три самых длинных — иначе любой одиночный токен
+  // («eric») тянет мусор по всему каталогу.
+  const orTokens = tokens.length <= 3 ? tokens : [...tokens].sort((a, b) => b.length - a.length).slice(0, 3);
+  const or = orTokens.join(" OR ");
+  const relaxed = await requestAlbumDocs(`(title:(${or}) OR creator:(${or}))`, pg, SEARCH_PAGE_SIZE, signal);
+  let docs = relaxed.docs;
+  if (tokens.length > 3) {
+    // OR по трём токенам тянет одиночные совпадения («hilton» без «dharma») —
+    // оставляем только релизы, где совпали хотя бы два токена; нет таких — честное «пусто».
+    docs = docs.filter((d) => {
+      const hay = [d.title, d.creator, d.artist]
+        .map((x) => (Array.isArray(x) ? x.join(" ") : (x ?? "")))
+        .join(" ")
+        .toLowerCase();
+      return orTokens.filter((t) => hay.includes(t)).length >= 2;
+    });
+  }
   return { albums: docs.map((d) => toAlbum(d)), hasMore: false, limited: false };
 }
 

@@ -54,7 +54,18 @@ function eventDoc(event: PlayEvent): Record<string, unknown> {
 }
 
 function trackDoc(track: SavedTrack): Record<string, unknown> {
-  return plain({ title: track.title, artist: track.artist, station: track.station, stationId: track.stationId, logo: track.logo, ts: track.ts });
+  // url/source/album обязательны: трек из Archive.org обязан играть после синка на другом устройстве
+  return plain({
+    title: track.title,
+    artist: track.artist,
+    station: track.station,
+    stationId: track.stationId,
+    logo: track.logo,
+    url: track.url,
+    source: track.source,
+    album: track.album,
+    ts: track.ts,
+  });
 }
 
 function progressDoc(setting: Setting): unknown {

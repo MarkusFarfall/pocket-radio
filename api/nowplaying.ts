@@ -18,6 +18,42 @@ interface NowPlayingBody {
   url?: string;
 }
 
+/** JSON-«гиды» станций без icy-metaint: KEXP (api.kexp.org/v2/plays), SomaFM (/songs/{канал}.json). */
+async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string } | null> {
+  const host = u.hostname.toLowerCase();
+  if (/(?:^|\.)kexp\./i.test(host)) { // api.kexp.org и потоки kexp.streamguys*.com
+    const res = await fetchTimeout("https://api.kexp.org/v2/plays/?limit=10", 6000);
+    if (res) {
+      try {
+        const j = (await res.json()) as { results?: Array<{ play_type?: string; song?: string; artist?: string }> };
+        // первый play_type=trackplay (последней записью бывает airbreak — диджей без песни)
+        const song = j.results?.find((r) => (!r.play_type || r.play_type === "trackplay") && r.song);
+        if (song?.song) return { title: song.song, artist: song.artist || undefined };
+      } catch {
+        /* ignore */
+      }
+    }
+    return null;
+  }
+  if (/(?:^|\.)somafm\.com$/i.test(host)) {
+    const m = u.pathname.match(/([a-z0-9]+?)\d*\.(?:pls|m3u)$/i);
+    if (m) {
+      const res = await fetchTimeout(`https://somafm.com/songs/${m[1].toLowerCase()}.json`, 6000);
+      if (res) {
+        try {
+          const j = (await res.json()) as { songs?: Array<{ title?: string; artist?: string }> };
+          const song = j.songs?.[0];
+          if (song?.title) return { title: song.title, artist: song.artist || undefined };
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
 const PRIVATE_HOST =
   /^(localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$|\.local$|\.home$|\.lan$)/i;
 
@@ -62,10 +98,19 @@ function splitTitle(raw: string): { title: string; artist?: string } {
     : { title: s };
 }
 
+
+/**
+ * Промо-строки в эфире («Donate to …», «Support us») — не песни: в метаданные
+ * не пропускаем, чтобы плеер показывал название станции, а не призывы.
+ */
+const PROMO_TITLE_RE =
+  /donate|pledge|support (us|this|your|our)|become a (member|supporter|patron)|commercial[- ]free|поддержа|поддержи|реклам|follow us|visit (us|our)|listen (on |at )?(us|here)|on[- ]air (now|pledge)/i;
+
 function junkTitle(t: string, hostname: string): boolean {
   const s = t.trim().toLowerCase();
   if (s.length < 2) return true;
   if (s === "." || s === "-" || s === "/" || s === "stream" || s === "unnamed") return true;
+  if (PROMO_TITLE_RE.test(s)) return true;
   return s === hostname.toLowerCase() || s.endsWith(`.${hostname.toLowerCase()}`);
 }
 
@@ -232,9 +277,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   for (const p of probes) {
     const meta = await p;
     if (meta?.title && !junkTitle(meta.title, u.hostname)) {
-      sendJson(res, 200, { status: "ok", title: meta.title, artist: meta.artist, source: u.protocol === "https:" ? "stream" : "stream" });
+      sendJson(res, 200, { status: "ok", title: meta.title, artist: meta.artist, source: "stream" });
       return;
     }
+  }
+  // Поток без метаданных — спрашиваем «гид» станции (KEXP, SomaFM), если он есть
+  const guided = await probeJsonMeta(u);
+  if (guided?.title && !junkTitle(guided.title, u.hostname)) {
+    sendJson(res, 200, { status: "ok", title: guided.title, artist: guided.artist, source: "guide" });
+    return;
   }
   sendJson(res, 200, { status: "no_meta" });
 }

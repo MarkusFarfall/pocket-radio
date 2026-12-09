@@ -54,6 +54,12 @@ export function proxiedLogoUrl(url?: string | null): string | undefined {
   if (!url) return undefined;
   try {
     const u = new URL(url);
+    // Обложки Archive.org — через same-origin прокси: прямой crossOrigin-запрос падает
+    // по CORS и шумит консоль, а same-origin не портит canvas-доступ к пикселям.
+    if (/\barchive\.org$/i.test(u.hostname) && u.pathname.startsWith("/services/img/")) {
+      const id = decodeURIComponent(u.pathname.slice("/services/img/".length));
+      return id ? `/api/archive-file?mode=cover&identifier=${encodeURIComponent(id)}` : undefined;
+    }
     if (!/^(?:t\d\.)?gstatic\.com$/i.test(u.hostname) || !/faviconV2/i.test(u.pathname)) return url;
     const target = u.searchParams.get("url");
     const domain = domainFromUrl(target);

@@ -352,7 +352,13 @@ export async function saveTrack(t: Omit<SavedTrack, "id" | "ts">): Promise<boole
     .filter((x) => x.title === t.title && (x.artist ?? "") === (t.artist ?? ""))
     .first();
   if (dup) {
-    if (!dup.logo && logo && dup.id !== undefined) await db.tracks.update(dup.id, { logo });
+    // до-принимаем то, чего у дубликата не было (например, url из Archive.org после радио-варианта)
+    const patch: Partial<SavedTrack> = {};
+    if (!dup.logo && logo) patch.logo = logo;
+    if (!dup.url && t.url) patch.url = t.url;
+    if (!dup.source && t.source) patch.source = t.source;
+    if (!dup.album && t.album) patch.album = t.album;
+    if (Object.keys(patch).length && dup.id !== undefined) await db.tracks.update(dup.id, patch);
     markSyncKey(trackDocKey(t.title, t.artist));
     return false;
   }
@@ -740,7 +746,20 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
     for (const value of data.tracks) {
       if (!isRecord(value) || typeof value.title !== "string") continue;
       const stationId = typeof value.stationId === "string" ? (idMap.get(value.stationId) ?? value.stationId) : "";
-      if (await saveTrack({ title: value.title, artist: typeof value.artist === "string" ? value.artist : undefined, station: typeof value.station === "string" ? value.station : "", stationId, logo: typeof value.logo === "string" ? value.logo : undefined })) tracks++;
+      const source = value.source === "archive" || value.source === "radio" ? value.source : undefined;
+      if (
+        await saveTrack({
+          title: value.title,
+          artist: typeof value.artist === "string" ? value.artist : undefined,
+          station: typeof value.station === "string" ? value.station : "",
+          stationId,
+          logo: typeof value.logo === "string" ? value.logo : undefined,
+          url: typeof value.url === "string" && value.url ? value.url : undefined,
+          source,
+          album: typeof value.album === "string" ? value.album : undefined,
+        })
+      )
+        tracks++;
     }
   }
 

@@ -83,9 +83,11 @@ export const Cover = memo(function Cover({
 }) {
   useSyncExternalStore(subscribeArtworkMeta, getArtworkMetaVersion, getArtworkMetaVersion);
 
-  // Логотип с фолбэком «по адресу»: сохранённые gstatic-ссылки переписываем через
-  // /api/logo (фильтр заглушек), нет сохранённой картинки — ищем favicon домена.
-  const cleanLogo = proxiedLogoUrl(artworkUrl(s.logo)) ?? stationLogoFallback(s) ?? undefined;
+  // Логотип: artworkUrl отсекает заглушки Archive (services/img — их отличает прокси
+  // mode=cover по пустому телу), stationLogoFallback даёт сохранённый логотип или
+  // favicon домена; proxiedLogoUrl переписывает gstatic/services-img через same-origin
+  // прокси (без CORS-шума и с чистым canvas).
+  const cleanLogo = proxiedLogoUrl(artworkUrl(s.logo) ?? stationLogoFallback(s)) ?? undefined;
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
   const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
     cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null
