@@ -203,7 +203,7 @@ export function Catalog(p: CatalogProps) {
         </EmptyState>
       ) : (
         <>
-          <div className="sticky top-0 z-20 -mx-4 space-y-3 bg-bg/92 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10 [:root[data-dynbg='on']_&]:bg-surface [:root[data-dynbg='on']_&]:backdrop-blur-none">
+          <div className="sticky-bar space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
               <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -314,9 +314,8 @@ export function Catalog(p: CatalogProps) {
         title={`Удалить станции (${picked.size})?`}
         text="Станции исчезнут из каталога, избранного и плейлистов. Статистика прослушивания сохранится."
         onConfirm={() => {
-          p.onDelete(ids);
           exitSelect();
-          toast("Станции удалены", "info");
+          p.onDelete(ids);
         }}
       />
     </div>

@@ -216,7 +216,7 @@ export function Settings(p: SettingsProps) {
           ))}
         </nav>
         <div className={cn("min-w-0", !mobileOpen && "max-lg:hidden")}>
-          <button className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted lg:hidden" onClick={() => setMobileOpen(false)}>
+          <button type="button" className="btn-back mb-4 lg:hidden" onClick={() => setMobileOpen(false)}>
             <ChevronLeft size={17} /> Настройки
           </button>
           <h2 className="mb-5 flex items-center gap-3 font-display text-2xl font-bold tracking-tight">

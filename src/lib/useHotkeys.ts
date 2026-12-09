@@ -4,6 +4,7 @@ import { isHardwareVolumeDevice } from "./deviceVolume";
 import { toggleFavoriteAny } from "./db";
 import { toast } from "./toast";
 import { NAV, type Tab } from "../design/nav";
+import { toggleDesktopSidebar } from "../design/shell/AppShell";
 
 export interface HotkeyActions {
   openAdd(): void;
@@ -32,10 +33,22 @@ export function useHotkeys(actions: HotkeyActions) {
         else a.forward();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "B" || e.key === "и" || e.key === "И")) {
+        if (typing || dialog) return;
+        e.preventDefault();
+        toggleDesktopSidebar();
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (typing || dialog) return;
       const st = player.getState();
       switch (e.key) {
+        case "[":
+        case "х":
+        case "Х":
+          e.preventDefault();
+          toggleDesktopSidebar();
+          break;
         case " ":
           if (t.closest("button, a")) return;
           e.preventDefault();

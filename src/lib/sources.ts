@@ -194,8 +194,9 @@ interface ItResult {
   shortDescription?: string;
 }
 
-export async function searchPodcasts(term: string, country: string, signal?: AbortSignal): Promise<Show[]> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=podcast&entity=podcast&limit=30&country=${country}`;
+export async function searchPodcasts(term: string, country: string, signal?: AbortSignal, limit = 30, offset = 0): Promise<Show[]> {
+  const off = offset > 0 ? `&offset=${offset}` : "";
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=podcast&entity=podcast&limit=${limit}${off}&country=${country}`;
   const j = await itunes<{ results: ItResult[] }>(url, signal);
   return j.results
     .filter((r) => r.collectionId)

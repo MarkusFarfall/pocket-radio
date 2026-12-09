@@ -9,6 +9,7 @@ import { downloadVod, reconcileOfflineCache, removeVod } from "./offline";
 import { episodeToItem, showEpisodes } from "./podcasts";
 import { exportM3U } from "./m3u";
 import { isLanUrl, uid } from "./templates";
+import { gotoPlaylist } from "./picker";
 import { toast } from "./toast";
 import type { FallbackInfo, Playlist, PlaylistFollow, PlaylistItem, Station } from "./types";
 import { snapshotImage } from "./images";
@@ -513,3 +514,119 @@ export async function refreshFollow(p: Playlist): Promise<number> {
   if (coverCandidate) snapshotPlaylistCover(p.id, coverCandidate);
   return fresh.length;
 }
+
+/* ------------------------ Быстрое скачивание в 1 клик (лента Обзора) ------------------------ */
+
+const quickProgress = new Map<string, number>(); // itemId -> 0..100 (в очереди / качается)
+const quickSubs = new Set<() => void>();
+const quickQueue: { item: PlaylistItem; playlistId: string }[] = [];
+let quickWorkerRunning = false;
+
+function emitQuick() {
+  quickSubs.forEach((fn) => fn());
+}
+
+export function useItemQuickDownload(itemId: string): { busy: boolean; pct: number } {
+  const raw = useSyncExternalStore(
+    (fn) => {
+      quickSubs.add(fn);
+      return () => {
+        quickSubs.delete(fn);
+      };
+    },
+    () => quickProgress.get(itemId) ?? -1,
+    () => -1
+  );
+  return { busy: raw >= 0, pct: Math.max(0, raw) };
+}
+
+async function ensureQuickOfflinePlaylist(kind: "podcast" | "music", cover?: string): Promise<Playlist> {
+  const targetName = kind === "podcast" ? "Подкасты офлайн" : "Музыка из ленты";
+  const targetDesc =
+    kind === "podcast"
+      ? "Выпуски подкастов, сохранённые в 1 клик для прослушивания без сети"
+      : "Треки из бесконечной ленты «Обзора», скачанные для офлайна";
+  const all = await listPlaylists();
+  const found = all.find((p) => !p.follow && p.name === targetName);
+  if (found) return found;
+  return createPlaylist(targetName, [], { desc: targetDesc, cover });
+}
+
+async function runQuickWorker(): Promise<void> {
+  if (quickWorkerRunning) return;
+  quickWorkerRunning = true;
+  try {
+    try {
+      await navigator.storage?.persist?.();
+    } catch {
+      /* ignore */
+    }
+    while (quickQueue.length > 0) {
+      const next = quickQueue.shift()!;
+      const { item, playlistId } = next;
+      if (!connectivity.isOnline()) {
+        quickProgress.delete(item.id);
+        emitQuick();
+        toast("Связь пропала — скачивание приостановлено", "error");
+        continue;
+      }
+      quickProgress.set(item.id, 2);
+      emitQuick();
+      try {
+        await downloadVod(itemToStation(item), (loaded, total) => {
+          const pct = total > 0 ? Math.min(99, Math.max(3, Math.round((loaded / total) * 100))) : 25;
+          if (quickProgress.get(item.id) !== pct) {
+            quickProgress.set(item.id, pct);
+            emitQuick();
+          }
+        });
+        toast(`«${item.title}» сохранено для офлайна`, "ok", {
+          label: "Открыть",
+          run: () => gotoPlaylist(playlistId),
+        });
+      } catch (e) {
+        const err = e as Error;
+        if (err.name === "QuotaExceededError") {
+          toast("Не хватило места на устройстве для сохранения офлайн", "error");
+        } else if (err.name !== "AbortError") {
+          toast(`Не удалось скачать «${item.title}»`, "error");
+        }
+      } finally {
+        quickProgress.delete(item.id);
+        emitQuick();
+      }
+    }
+  } finally {
+    quickWorkerRunning = false;
+  }
+}
+
+/**
+ * В 1 клик добавляет трек или выпуск подкаста в умный офлайн-плейлист и ставит в фоновую очередь загрузки.
+ * Поддерживает серию быстрых нажатий подряд без блокировки «Уже идёт скачивание».
+ */
+export async function quickSaveOffline(item: PlaylistItem, kind: "podcast" | "music" = "music"): Promise<void> {
+  if (!connectivity.isOnline()) {
+    toast("Нет интернета: скачать для офлайна сейчас нельзя", "error");
+    return;
+  }
+  if (quickProgress.has(item.id)) return;
+
+  const off = new Set((await db.offline.toArray()).map((o) => o.stationId));
+  const pl = await ensureQuickOfflinePlaylist(kind, item.logo);
+  await addItems(pl.id, [item]);
+
+  if (off.has(itemStationId(item.id))) {
+    toast(`«${item.title}» уже в офлайн-памяти`, "ok", {
+      label: "Открыть",
+      run: () => gotoPlaylist(pl.id),
+    });
+    return;
+  }
+
+  quickProgress.set(item.id, 0);
+  emitQuick();
+  quickQueue.push({ item, playlistId: pl.id });
+  void runQuickWorker();
+}
+

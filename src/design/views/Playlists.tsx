@@ -42,6 +42,12 @@ import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { OfflineItem, Playlist, PlaylistItem } from "../types";
 import { dropStep, pushStep } from "../../lib/appHistory";
+import {
+  animateDelete,
+  offlineTrackDeleteKey,
+  playlistItemDeleteKey,
+  useDeleteMotion,
+} from "../../lib/deleteMotion";
 import { imageFileToDataUrl } from "../../lib/images";
 import { addLocalFiles, relinkLocalFile, relinkLocalFilesBatch } from "../../lib/localFiles";
 import { download as downloadFile } from "../../lib/m3u";
@@ -69,7 +75,7 @@ import { Cover } from "../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../ui/Modal";
 import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, missingLocalCount, offlineCount } from "../ui/Playlist";
 import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
-import { fmtBytes, fmtClock, fmtDuration, plural } from "../util";
+import { fmtBytes, fmtClock, fmtDuration, hueOf, plural } from "../util";
 
 type PlaylistsViewMode = "grid" | "compact" | "list";
 type TracksViewMode = "comfortable" | "compact";
@@ -559,7 +565,7 @@ export function Playlists(p: PlaylistsProps) {
           </div>
 
           {playlists.length > 0 && (
-            <div className="sticky top-0 z-20 -mx-4 space-y-2.5 bg-bg/92 px-4 py-3 backdrop-blur-xl lg:-mx-10 lg:px-10">
+            <div className="sticky-bar space-y-2.5">
               {/* Главная строка управления: поиск + кнопка фильтров + сортировка + вид */}
               <div className="flex flex-wrap items-center gap-2">
                 <SearchInput
@@ -1044,8 +1050,10 @@ function OfflineHub({
   };
 
   const handleRemoveSingleCached = async (t: OfflineTrack) => {
-    await removeVod({ id: t.station.id, url: t.station.url });
-    toast(`Освобождено ${fmtBytes(t.size)} — «${t.station.name}» удалён из памяти`, "info");
+    await animateDelete(offlineTrackDeleteKey(t.station.id), async () => {
+      await removeVod({ id: t.station.id, url: t.station.url });
+      toast(`Освобождено ${fmtBytes(t.size)} — «${t.station.name}» удалён из памяти`, "info");
+    });
   };
 
   const handleClearAllDownloads = async () => {
@@ -1074,7 +1082,7 @@ function OfflineHub({
         <button
           type="button"
           onClick={onBackToPlaylists}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink"
+          className="btn-back"
         >
           <ArrowLeft size={17} /> Ко всем плейлистам
         </button>
@@ -1538,87 +1546,19 @@ function OfflineHub({
               </EmptyState>
             ) : (
               <ul className="card divide-y divide-line/60 p-1.5">
-                {filteredTracks.map((t, idx) => {
-                  const current = nowId === t.station.id;
-                  const playing = current && nowPlaying;
-                  const dlDate = t.downloadedAt
-                    ? new Date(t.downloadedAt).toLocaleDateString("ru", { day: "numeric", month: "short" })
-                    : "";
-                  return (
-                    <li
-                      key={t.station.id + idx}
-                      className={cn(
-                        "row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2 rise sm:gap-3",
-                        current && "bg-tint-soft"
-                      )}
-                      style={{ ["--i" as string]: Math.min(idx, 12) }}
-                    >
-                      <span className="hidden w-5 shrink-0 text-center text-xs font-semibold text-muted tnum sm:block">
-                        {current ? <Eq active={playing} className="text-accent" /> : idx + 1}
-                      </span>
-
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                        onClick={() => void playOfflineQueue(t, false)}
-                      >
-                        <Cover
-                          s={{
-                            name: t.station.name,
-                            logo: t.station.logo,
-                            icon: t.local ? "g:headphones" : isPodcastTrack(t) ? "g:podcast" : "g:music2",
-                          }}
-                          size={46}
-                          radius={24}
-                          playing={playing}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[0.94rem] font-semibold">{t.station.name}</span>
-                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-                            <span className="truncate">{t.station.city || t.album || "Без автора"}</span>
-                            <span
-                              className={cn(
-                                "inline-flex items-center gap-1 rounded-full px-1.5 py-[1px] text-[0.65rem] font-semibold",
-                                t.local ? "bg-surface-2 text-ink" : "bg-ok/15 text-ok"
-                              )}
-                            >
-                              {t.local ? "С устройства" : "Скачано"}
-                            </span>
-                            {dlDate && <span className="hidden md:inline">· {dlDate}</span>}
-                          </span>
-                        </span>
-                      </button>
-
-                      {t.playlists.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenPlaylist(t.playlists[0].id)}
-                          className="hidden max-w-[9rem] truncate rounded-full bg-surface-2 px-2.5 py-1 text-[0.7rem] font-semibold text-muted transition hover:text-ink lg:inline-block"
-                          title={`Открыть плейлист «${t.playlists[0].name}»`}
-                        >
-                          {t.playlists[0].name}
-                        </button>
-                      )}
-
-                      <div className="shrink-0 text-right text-xs tnum">
-                        <div className="font-semibold text-ink">{fmtBytes(t.size)}</div>
-                        {t.duration ? <div className="text-muted">{fmtClock(t.duration)}</div> : null}
-                      </div>
-
-                      {!t.local && (
-                        <button
-                          type="button"
-                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
-                          aria-label={`Удалить из кэша «${t.station.name}»`}
-                          title="Удалить скачанный файл из памяти (сам трек останется в плейлисте)"
-                          onClick={() => void handleRemoveSingleCached(t)}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
+                {filteredTracks.map((t, idx) => (
+                  <OfflineTrackRowItem
+                    key={t.station.id}
+                    t={t}
+                    idx={idx}
+                    current={nowId === t.station.id}
+                    playing={nowId === t.station.id && nowPlaying}
+                    isPodcast={isPodcastTrack(t)}
+                    onPlay={() => void playOfflineQueue(t, false)}
+                    onOpenPlaylist={onOpenPlaylist}
+                    onRemove={() => void handleRemoveSingleCached(t)}
+                  />
+                ))}
               </ul>
             )}
           </>
@@ -1633,6 +1573,104 @@ function OfflineHub({
         onConfirm={() => void handleClearAllDownloads()}
       />
     </div>
+  );
+}
+
+function OfflineTrackRowItem({
+  t,
+  idx,
+  current,
+  playing,
+  isPodcast,
+  onPlay,
+  onOpenPlaylist,
+  onRemove,
+}: {
+  t: OfflineTrack;
+  idx: number;
+  current: boolean;
+  playing: boolean;
+  isPodcast: boolean;
+  onPlay: () => void;
+  onOpenPlaylist: (id: string) => void;
+  onRemove: () => void;
+}) {
+  const del = useDeleteMotion(offlineTrackDeleteKey(t.station.id));
+  const dlDate = t.downloadedAt
+    ? new Date(t.downloadedAt).toLocaleDateString("ru", { day: "numeric", month: "short" })
+    : "";
+  return (
+    <li
+      data-deleting={del.deleting || undefined}
+      className={cn(
+        "del-row row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2 rise sm:gap-3",
+        current && "bg-tint-soft"
+      )}
+      style={{
+        ["--i" as string]: Math.min(idx, 12),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
+      <span className="hidden w-5 shrink-0 text-center text-xs font-semibold text-muted tnum sm:block">
+        {current ? <Eq active={playing} className="text-accent" /> : idx + 1}
+      </span>
+
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onPlay}>
+        <Cover
+          s={{
+            name: t.station.name,
+            logo: t.station.logo,
+            icon: t.local ? "g:headphones" : isPodcast ? "g:podcast" : "g:music2",
+          }}
+          size={46}
+          radius={24}
+          playing={playing}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.94rem] font-semibold">{t.station.name}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+            <span className="truncate">{t.station.city || t.album || "Без автора"}</span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-1.5 py-[1px] text-[0.65rem] font-semibold",
+                t.local ? "bg-surface-2 text-ink" : "bg-ok/15 text-ok"
+              )}
+            >
+              {t.local ? "С устройства" : "Скачано"}
+            </span>
+            {dlDate && <span className="hidden md:inline">· {dlDate}</span>}
+          </span>
+        </span>
+      </button>
+
+      {t.playlists.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onOpenPlaylist(t.playlists[0].id)}
+          className="hidden max-w-[9rem] truncate rounded-full bg-surface-2 px-2.5 py-1 text-[0.7rem] font-semibold text-muted transition hover:text-ink lg:inline-block"
+          title={`Открыть плейлист «${t.playlists[0].name}»`}
+        >
+          {t.playlists[0].name}
+        </button>
+      )}
+
+      <div className="shrink-0 text-right text-xs tnum">
+        <div className="font-semibold text-ink">{fmtBytes(t.size)}</div>
+        {t.duration ? <div className="text-muted">{fmtClock(t.duration)}</div> : null}
+      </div>
+
+      {!t.local && (
+        <button
+          type="button"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
+          aria-label={`Удалить из кэша «${t.station.name}»`}
+          title="Удалить скачанный файл из памяти (сам трек останется в плейлисте)"
+          onClick={onRemove}
+        >
+          <Trash2 size={15} />
+        </button>
+      )}
+    </li>
   );
 }
 
@@ -1835,27 +1873,30 @@ function PlaylistDetail({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted transition hover:text-ink">
+        <button type="button" onClick={onBack} className="btn-back">
           <ArrowLeft size={17} /> Плейлисты
         </button>
         {off > 0 && (
           <button
             type="button"
             onClick={onOpenOfflineHub}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ok/15 px-3 py-1 text-xs font-bold text-ok transition hover:bg-ok/25"
+            className="inline-flex items-center gap-1.5 rounded-full bg-ok/15 px-3 py-1 text-xs font-bold text-ok backdrop-blur-md transition hover:bg-ok/25"
           >
             <HardDrive size={13} /> В памяти: {off} ({fmtBytes(plOfflineBytes)})
           </button>
         )}
       </div>
 
-      <section className="rise flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-7">
+      <section
+        className="hero-soft rise flex flex-col gap-5 rounded-[28px] p-5 sm:flex-row sm:items-end sm:gap-7 md:p-6"
+        style={{ ["--h" as string]: hueOf(pl.name) }}
+      >
         <PlCover pl={pl} size={176} className="!size-36 shrink-0 shadow-[0_28px_50px_-24px_rgb(0_0_0/0.5)] sm:!size-44" />
         <div className="min-w-0 flex-1">
-          <div className="eyebrow mb-2">{pl.follow ? "Подписка на подкаст" : isPodcast(pl) ? "Подкасты" : "Плейлист"}</div>
+          <div className="eyebrow !text-current mb-2 opacity-65">{pl.follow ? "Подписка на подкаст" : isPodcast(pl) ? "Подкасты" : "Плейлист"}</div>
           <h1 className="font-display text-[1.9rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">{pl.name}</h1>
-          {pl.desc && <p className="mt-2 max-w-xl text-sm text-muted">{pl.desc}</p>}
-          <p className="mt-2 text-sm text-muted">
+          {pl.desc && <p className="mt-2 max-w-xl text-sm opacity-75">{pl.desc}</p>}
+          <p className="mt-2 text-sm opacity-80">
             {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
             {total ? ` · ${fmtDuration(total)}` : ""}
             {off > 0 && (
@@ -2060,14 +2101,13 @@ function PlaylistDetail({
                 const itemBytes = offlineSizeByStationId.get(itemStationId(it.id)) ?? 0;
                 const fallbackIcon = isLocalItem(it) ? "g:headphones" : isPodcast(pl) ? "g:podcast" : "g:music2";
                 return (
-                  <li
+                  <PlaylistItemRowWrapper
                     key={it.id}
-                    className={cn(
-                      "row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
-                      tracksView === "compact" ? "py-1.5" : "py-2",
-                      current && "bg-tint-soft"
-                    )}
-                    style={{ ["--i" as string]: Math.min(n, 12) }}
+                    plId={pl.id}
+                    itemId={it.id}
+                    n={n}
+                    compact={tracksView === "compact"}
+                    current={current}
                   >
                     <span
                       className={cn(
@@ -2185,7 +2225,7 @@ function PlaylistDetail({
                         </>
                       )}
                     </div>
-                  </li>
+                  </PlaylistItemRowWrapper>
                 );
               })}
             </ul>
@@ -2256,10 +2296,44 @@ function PlaylistDetail({
         title="Удалить плейлист?"
         text="Скачанные файлы, которые больше нигде не используются, будут удалены с устройства. Это можно отменить сразу после удаления."
         onConfirm={() => {
-          onDelete(pl.id);
           onBack();
+          onDelete(pl.id);
         }}
       />
     </div>
+  );
+}
+
+function PlaylistItemRowWrapper({
+  plId,
+  itemId,
+  n,
+  compact,
+  current,
+  children,
+}: {
+  plId: string;
+  itemId: string;
+  n: number;
+  compact: boolean;
+  current: boolean;
+  children: React.ReactNode;
+}) {
+  const del = useDeleteMotion(playlistItemDeleteKey(plId, itemId));
+  return (
+    <li
+      data-deleting={del.deleting || undefined}
+      className={cn(
+        "del-row row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
+        compact ? "py-1.5" : "py-2",
+        current && "bg-tint-soft"
+      )}
+      style={{
+        ["--i" as string]: Math.min(n, 12),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
+      {children}
+    </li>
   );
 }

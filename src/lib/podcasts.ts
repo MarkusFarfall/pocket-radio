@@ -81,9 +81,10 @@ export async function showEpisodes(show: Show, country: string, signal?: AbortSi
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
-/** Поиск по сериям (а не по подкастам целиком). */
-export async function searchEpisodes(term: string, country: string, signal?: AbortSignal): Promise<Episode[]> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=podcast&entity=podcastEpisode&limit=40&country=${country}`;
+/** Поиск по сериям (а не по подкастам целиком). Поддерживает пагинацию через offset. */
+export async function searchEpisodes(term: string, country: string, signal?: AbortSignal, limit = 40, offset = 0): Promise<Episode[]> {
+  const off = offset > 0 ? `&offset=${offset}` : "";
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=podcast&entity=podcastEpisode&limit=${limit}${off}&country=${country}`;
   const j = await itunes<{ results: ItRes[] }>(url, signal);
   return j.results.map((r) => map(r)).filter((e): e is Episode => !!e);
 }

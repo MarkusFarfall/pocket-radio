@@ -4,6 +4,7 @@ import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
 import { trackLabel } from "../../lib/db";
+import { savedTrackDeleteKey, stationDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
 import { daySeries, startOfDay, streakDays, todaySeconds } from "../statsMath";
 import { Cover } from "../ui/Cover";
 import { toast } from "../ui/Modal";
@@ -60,6 +61,89 @@ function copyText(text: string, okMsg: string) {
     .writeText(text)
     .then(() => toast(okMsg, "ok"))
     .catch(() => toast("Не удалось скопировать", "error"));
+}
+
+function HomePickRow({
+  s,
+  playing,
+  onPlay,
+}: {
+  s: Station;
+  playing: boolean;
+  onPlay: () => void;
+}) {
+  const del = useDeleteMotion(stationDeleteKey(s.id));
+  return (
+    <button
+      type="button"
+      data-deleting={del.deleting || undefined}
+      style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
+      onClick={onPlay}
+      className="del-row row-hover group flex w-full min-w-0 items-center gap-3.5 px-3.5 py-3 text-left"
+    >
+      <Cover s={s} size={52} radius={26} playing={playing} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[0.95rem] font-semibold">{s.name}</span>
+        <span className="block truncate text-xs text-muted">{[s.genre, s.mood, s.city].filter(Boolean).join(" · ") || "В вашем каталоге"}</span>
+      </span>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition group-hover:bg-tint group-hover:text-tint-ink">
+        <Play size={14} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+      </span>
+    </button>
+  );
+}
+
+function SavedTrackRow({
+  t,
+  onRemove,
+}: {
+  t: SavedTrack;
+  onRemove: (id: number) => void;
+}) {
+  const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
+  const label = trackLabel(t);
+  return (
+    <div
+      data-deleting={del.deleting || undefined}
+      style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
+      className="del-row row-hover flex items-center gap-3 px-3.5 py-2.5"
+    >
+      <Cover s={{ name: t.title, logo: t.logo }} size={46} radius={24} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[0.95rem] font-semibold">{t.title}</div>
+        <div className="truncate text-xs text-muted">
+          {t.artist ? `${t.artist} · ` : ""}
+          {t.station}
+        </div>
+      </div>
+      <a
+        className="hidden h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
+        href={`https://www.youtube.com/results?search_query=${encodeURIComponent(label)}`}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Найти на YouTube"
+        title="Найти на YouTube"
+      >
+        <Search size={16} />
+      </a>
+      <button
+        type="button"
+        className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
+        aria-label="Копировать"
+        onClick={() => copyText(label, "Скопировано")}
+      >
+        <Copy size={16} />
+      </button>
+      <button
+        type="button"
+        className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad"
+        aria-label="Удалить"
+        onClick={() => t.id !== undefined && onRemove(t.id)}
+      >
+        <Trash2 size={16} />
+      </button>
+    </div>
+  );
 }
 
 const cleanUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
@@ -305,7 +389,7 @@ export function Home(props: HomeProps) {
 
       {favs.length > 0 && (
         <section>
-          <SectionTitle eyebrow="Всегда под рукой" action={<button className="text-sm font-semibold text-accent" onClick={() => go("catalog")}>Весь каталог →</button>}>
+          <SectionTitle eyebrow="Всегда под рукой" action={<button type="button" className="pill-link" onClick={() => go("catalog")}>Весь каталог →</button>}>
             Избранное
           </SectionTitle>
           <Rail>
@@ -324,16 +408,12 @@ export function Home(props: HomeProps) {
             <SectionTitle eyebrow="По вашим привычкам">Выбор для вас</SectionTitle>
             <div className="card divide-y divide-line overflow-hidden">
               {picks.map((s) => (
-                <button key={s.id} type="button" onClick={() => onPlay(s, picks.map((x) => x.id))} className="row-hover group flex w-full min-w-0 items-center gap-3.5 px-3.5 py-3 text-left">
-                  <Cover s={s} size={52} radius={26} playing={nowId === s.id && nowPlaying} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[0.95rem] font-semibold">{s.name}</span>
-                    <span className="block truncate text-xs text-muted">{[s.genre, s.mood, s.city].filter(Boolean).join(" · ") || "В вашем каталоге"}</span>
-                  </span>
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition group-hover:bg-tint group-hover:text-tint-ink">
-                    <Play size={14} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-                  </span>
-                </button>
+                <HomePickRow
+                  key={s.id}
+                  s={s}
+                  playing={!!(nowId === s.id && nowPlaying)}
+                  onPlay={() => onPlay(s, picks.map((x) => x.id))}
+                />
               ))}
             </div>
           </section>
@@ -365,7 +445,7 @@ export function Home(props: HomeProps) {
 
       {playlists.length > 0 && (
         <section>
-          <SectionTitle eyebrow="Онлайн и локально" action={<button className="text-sm font-semibold text-accent" onClick={() => go("playlists")}>Все плейлисты →</button>}>
+          <SectionTitle eyebrow="Онлайн и локально" action={<button type="button" className="pill-link" onClick={() => go("playlists")}>Все плейлисты →</button>}>
             Плейлисты
           </SectionTitle>
           <Rail>
@@ -414,7 +494,8 @@ export function Home(props: HomeProps) {
             eyebrow="Услышали и сохранили"
             action={
               <button
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent"
+                type="button"
+                className="pill-link"
                 onClick={() => copyText(savedTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
               >
                 <Copy size={14} /> Скопировать всё
@@ -426,48 +507,12 @@ export function Home(props: HomeProps) {
             </span>
           </SectionTitle>
           <div className="card divide-y divide-line overflow-hidden">
-            {tracks.map((t) => {
-              const label = trackLabel(t);
-              return (
-                <div key={t.id} className="row-hover flex items-center gap-3 px-3.5 py-2.5">
-                  <Cover s={{ name: t.title, logo: t.logo }} size={46} radius={24} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[0.95rem] font-semibold">{t.title}</div>
-                    <div className="truncate text-xs text-muted">
-                      {t.artist ? `${t.artist} · ` : ""}
-                      {t.station}
-                    </div>
-                  </div>
-                  <a
-                    className="hidden h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
-                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(label)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label="Найти на YouTube"
-                    title="Найти на YouTube"
-                  >
-                    <Search size={16} />
-                  </a>
-                  <button
-                    className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
-                    aria-label="Копировать"
-                    onClick={() => copyText(label, "Скопировано")}
-                  >
-                    <Copy size={16} />
-                  </button>
-                  <button
-                    className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad"
-                    aria-label="Удалить"
-                    onClick={() => t.id !== undefined && props.onRemoveTrack(t.id)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              );
-            })}
+            {tracks.map((t) => (
+              <SavedTrackRow key={t.id ?? t.title} t={t} onRemove={props.onRemoveTrack} />
+            ))}
           </div>
           {savedTracks.length > 4 && (
-            <button className="mt-3 text-sm font-semibold text-accent" onClick={() => setAllTracks(!allTracks)}>
+            <button type="button" className="pill-link mt-3" onClick={() => setAllTracks(!allTracks)}>
               {allTracks ? "Свернуть" : `Показать все (${savedTracks.length})`}
             </button>
           )}

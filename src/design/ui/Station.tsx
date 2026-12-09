@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { Check, Download, Ellipsis, Heart, Play } from "lucide-react";
+import { stationDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
 import { cn } from "../../utils/cn";
 import type { Station } from "../types";
 import { KIND_LABEL } from "../util";
@@ -31,8 +32,16 @@ const Health = ({ s }: { s: Station }) => (
 
 /** Плитка станции (сетка, ряды на главной). */
 export const StationTile = memo(function StationTile({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
+  const del = useDeleteMotion(stationDeleteKey(s.id));
   return (
-    <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 14) }}>
+    <div
+      data-deleting={del.deleting || undefined}
+      className={cn("del-tile group relative min-w-0 rise", className)}
+      style={{
+        ["--i" as string]: Math.min(i, 14),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
         <div
           className={cn(
@@ -119,8 +128,16 @@ export const StationCompactCard = memo(function StationCompactCard({
   i = 0,
   className,
 }: StationCardProps) {
+  const del = useDeleteMotion(stationDeleteKey(s.id));
   return (
-    <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 18) }}>
+    <div
+      data-deleting={del.deleting || undefined}
+      className={cn("del-tile group relative min-w-0 rise", className)}
+      style={{
+        ["--i" as string]: Math.min(i, 18),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
         <div
           className={cn(
@@ -185,10 +202,15 @@ export const StationCompactCard = memo(function StationCompactCard({
 
 /** Строка станции (список, поиск, паки). */
 export const StationRow = memo(function StationRow({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
+  const del = useDeleteMotion(stationDeleteKey(s.id));
   return (
     <div
-      className={cn("row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", i >= 24 && "cv-row", current && "bg-tint-soft", className)}
-      style={{ ["--i" as string]: Math.min(i, 14) }}
+      data-deleting={del.deleting || undefined}
+      className={cn("del-row row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", i >= 24 && !del.deleting && "cv-row", current && "bg-tint-soft", className)}
+      style={{
+        ["--i" as string]: Math.min(i, 14),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
     >
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Слушать ${s.name}`}>
         {select?.on && (

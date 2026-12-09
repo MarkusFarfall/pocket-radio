@@ -31,6 +31,105 @@
 
 @keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
 @keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(14px) scale(0.97); } }
+
+/* Фирменный моушн удаления карточек («отключение радиоволны + CRT-схлопывание») */
+@keyframes del-tile-out {
+  0% {
+    opacity: 1;
+    transform: perspective(740px) translate3d(0, 0, 0) scale3d(1, 1, 1);
+    filter: brightness(1) saturate(1) blur(0);
+  }
+  24% {
+    opacity: 1;
+    transform: perspective(740px) translate3d(0, -6px, 14px) scale3d(1.045, 1.035, 1) rotateZ(-1.5deg);
+    filter: brightness(1.18) saturate(1.65) contrast(1.08);
+  }
+  66% {
+    opacity: 0.82;
+    transform: perspective(740px) rotateX(28deg) rotateZ(-3.2deg) scale3d(0.85, 0.32, 1) translate3d(0, 4px, 0);
+    filter: brightness(1.24) saturate(1.3) hue-rotate(-16deg) blur(2.5px);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(740px) rotateX(52deg) scale3d(0.1, 0.02, 1) translate3d(0, 14px, 0);
+    filter: brightness(1.45) blur(10px);
+  }
+}
+
+@keyframes del-shockwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.74);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+@keyframes del-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-115%) skewX(-22deg);
+  }
+  22% {
+    opacity: 0.9;
+  }
+  75%, 100% {
+    opacity: 0;
+    transform: translateX(135%) skewX(-22deg);
+  }
+}
+
+/* Фирменный моушн удаления горизонтальных строк (волновой импульс + мягкое схлопывание высоты) */
+@keyframes del-row-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    max-height: 116px;
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-5px, 0, 0) scale(0.992);
+    background-color: color-mix(in oklab, var(--bad) 16%, var(--tint-soft));
+    max-height: 116px;
+  }
+  58% {
+    opacity: 0;
+    transform: translate3d(38px, 0, 0) scaleX(0.94) scaleY(0.68) skewX(-5deg);
+    filter: blur(5px);
+    max-height: 78px;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(48px, 0, 0) scaleY(0.04);
+    filter: blur(8px);
+    max-height: 0px;
+    padding-top: 0px;
+    padding-bottom: 0px;
+    margin-top: 0px;
+    margin-bottom: 0px;
+    border-top-width: 0px;
+    border-bottom-width: 0px;
+  }
+}
+
+@keyframes del-laser-wipe {
+  0% {
+    opacity: 0;
+    transform: translateX(-105%);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: translateX(115%);
+  }
+}
 .modal-panel { animation: modal-in 0.45s var(--ease) both; }
 .modal-panel[data-closing="true"] { animation: modal-out 0.26s ease both; }
 @media (max-width: 767px) {
@@ -489,4 +588,154 @@
   .range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 99px; background: var(--rc, var(--ink)); border: 3px solid var(--rb, var(--bg)); box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); transition: transform 0.2s var(--spring); }
   .range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 99px; background: var(--rc, var(--ink)); border: 3px solid var(--rb, var(--bg)); }
   .range:active::-webkit-slider-thumb { transform: scale(1.25); }
+
+  /* -------- полупрозрачные панели, кнопки возврата и подписи поверх DynamicBG -------- */
+  .seg-dock {
+    background: color-mix(in oklab, var(--surface) 86%, transparent);
+    border-color: color-mix(in oklab, var(--ink) 12%, var(--line));
+    backdrop-filter: blur(18px) saturate(1.28);
+    -webkit-backdrop-filter: blur(18px) saturate(1.28);
+    box-shadow: 0 12px 32px -14px rgb(0 0 0 / 0.28), 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+  }
+
+  .sticky-bar {
+    position: sticky;
+    top: 0.5rem;
+    z-index: 20;
+    border-radius: calc(20px * var(--rs));
+    padding: 0.7rem 0.8rem;
+    background: color-mix(in oklab, var(--surface) 88%, transparent);
+    border: 1px solid color-mix(in oklab, var(--ink) 11%, var(--line));
+    backdrop-filter: blur(18px) saturate(1.28);
+    -webkit-backdrop-filter: blur(18px) saturate(1.28);
+    box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.26), 0 1px 0 0 rgb(255 255 255 / 0.07) inset;
+    transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+  }
+
+  .btn-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: 2.3rem;
+    padding: 0 0.95rem 0 0.72rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 650;
+    color: var(--ink);
+    background: color-mix(in oklab, var(--surface) 84%, transparent);
+    border: 1px solid color-mix(in oklab, var(--ink) 13%, var(--line));
+    backdrop-filter: blur(14px) saturate(1.25);
+    -webkit-backdrop-filter: blur(14px) saturate(1.25);
+    box-shadow: 0 8px 22px -10px rgb(0 0 0 / 0.24), 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+    transition: transform 0.25s var(--spring), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .btn-back:hover {
+    background: var(--surface);
+    border-color: color-mix(in oklab, var(--ink) 28%, var(--line));
+    transform: translateX(-2px);
+  }
+  .btn-back:active {
+    transform: scale(0.95);
+  }
+
+  .pill-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    height: 1.95rem;
+    padding: 0 0.78rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--accent);
+    background: color-mix(in oklab, var(--surface) 78%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 22%, var(--line));
+    backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    transition: transform 0.22s var(--spring), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  }
+  .pill-link:hover {
+    background: var(--tint-soft);
+    border-color: color-mix(in oklab, var(--accent) 42%, var(--line));
+    color: var(--ink);
+  }
+  .pill-link:active {
+    transform: scale(0.95);
+  }
+
+  /* Контраст заголовков и подзаголовков страниц поверх ярких линий динамического фона */
+  :root.dark[data-dynbg="on"] main header h1,
+  :root.dark[data-dynbg="on"] main header p,
+  :root.dark[data-dynbg="on"] main header .eyebrow {
+    text-shadow: 0 1px 12px rgb(0 0 0 / 0.52);
+  }
+  :root:not(.dark)[data-dynbg="on"] main header h1,
+  :root:not(.dark)[data-dynbg="on"] main header p,
+  :root:not(.dark)[data-dynbg="on"] main header .eyebrow {
+    text-shadow: 0 1px 10px rgb(255 255 255 / 0.72);
+  }
+
+  /* -------- фирменный моушн удаления карточек и строк -------- */
+  .del-tile[data-deleting="true"] {
+    position: relative;
+    z-index: 6;
+    pointer-events: none !important;
+    transform-origin: 50% 56%;
+    will-change: transform, opacity, filter;
+    animation: del-tile-out 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both !important;
+  }
+  .del-tile[data-deleting="true"]::before {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    z-index: 12;
+    border-radius: calc(24% * var(--rs));
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 18%,
+      color-mix(in oklab, var(--bad) 55%, var(--tint)) 46%,
+      rgb(255 255 255 / 0.85) 50%,
+      color-mix(in oklab, var(--tint) 65%, var(--bad)) 54%,
+      transparent 82%
+    );
+    mix-blend-mode: screen;
+    animation: del-sheen 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both !important;
+  }
+  .del-tile[data-deleting="true"]::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    z-index: 11;
+    border-radius: calc(26% * var(--rs));
+    pointer-events: none;
+    border: 2px solid color-mix(in oklab, var(--bad) 68%, var(--tint));
+    box-shadow: 0 0 28px -4px color-mix(in oklab, var(--bad) 60%, var(--tint));
+    animation: del-shockwave 0.48s cubic-bezier(0.16, 1, 0.3, 1) var(--del-delay, 0ms) both !important;
+  }
+
+  .del-row[data-deleting="true"] {
+    position: relative;
+    overflow: hidden;
+    pointer-events: none !important;
+    transform-origin: 55% 50%;
+    will-change: transform, opacity, max-height, padding;
+    animation: del-row-out 0.48s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both !important;
+  }
+  .del-row[data-deleting="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--bad) 36%, transparent) 38%,
+      color-mix(in oklab, var(--bad) 65%, var(--tint)) 52%,
+      rgb(255 255 255 / 0.65) 56%,
+      transparent 86%
+    );
+    animation: del-laser-wipe 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both !important;
+  }
 }

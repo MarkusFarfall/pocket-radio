@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, ThumbsUp, WifiOff,
+  ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Draft, PlayStatus, PlaylistItem, Station } from "../types";
+import type { FeedContentFilter } from "../../lib/infiniteFeed";
+import { InfiniteFeed } from "./InfiniteFeedView";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import {
   ARCHIVE_GENRES,
@@ -43,14 +45,28 @@ import { Modal, toast } from "../ui/Modal";
 import { Chip, Disclosure, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { fmtClock, hueOf, plural } from "../util";
 
-type Sub = "packs" | "search" | "podcasts" | "collections" | "playlists";
+type Sub = "feed" | "packs" | "search" | "podcasts" | "collections" | "playlists";
 const TABS: [Sub, string, string, typeof Package][] = [
+  ["feed", "Лента", "Подкасты и музыка", Sparkles],
   ["packs", "Паки", "Готовые подборки", Package],
   ["search", "Поиск станций", "Мировой эфир", Globe2],
   ["podcasts", "Подкасты", "Шоу и выпуски", Mic2],
   ["collections", "Музыка офлайн", "Скачать в плеер", Disc3],
   ["playlists", "Каталоги M3U", "Списки потоков со всего мира", FileText],
 ];
+
+function readInitialDiscoverTab(): Sub {
+  try {
+    const requested = localStorage.getItem("radio.discoverTab") as Sub | null;
+    if (requested && TABS.some((t) => t[0] === requested)) {
+      localStorage.removeItem("radio.discoverTab");
+      return requested;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "feed";
+}
 
 export interface DiscoverProps extends ViewProps {
   /** есть ли станция в каталоге пользователя (сравнение по url) */
@@ -64,16 +80,23 @@ export interface DiscoverProps extends ViewProps {
 }
 
 export function Discover(p: DiscoverProps) {
-  const [sub, setSub] = useState<Sub>("packs");
+  const [sub, setSub] = useState<Sub>(readInitialDiscoverTab);
+  const [feedPreset, setFeedPreset] = useState<FeedContentFilter>("all");
+
+  const jumpToFeed = (preset: FeedContentFilter) => {
+    setFeedPreset(preset);
+    setSub("feed");
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Откройте новое"
         title="Обзор"
-        subtitle="Радиостанции, подкасты, готовые подборки и музыка, которую можно скачать и слушать без интернета."
+        subtitle="Бесконечная лента подкастов и офлайн-музыки, мировые радиостанции, паки и каталоги."
       />
 
-      {/* Мобильная сетка разделов — все 5 функций сразу на виду без скрытой прокрутки */}
+      {/* Мобильная сетка разделов — симметричная сетка 2×3 без скрытой прокрутки */}
       <div className="grid grid-cols-2 gap-2 md:hidden" role="tablist" aria-label="Разделы обзора">
         {TABS.map(([id, label, hint, I], idx) => {
           const active = sub === id;
@@ -85,7 +108,10 @@ export function Discover(p: DiscoverProps) {
               role="tab"
               aria-selected={active}
               aria-pressed={active}
-              onClick={() => setSub(id)}
+              onClick={() => {
+                if (id === "feed") setFeedPreset("all");
+                setSub(id);
+              }}
               className={cn(
                 "flex items-center gap-2 rounded-2xl border p-2.5 text-left transition active:scale-[0.97]",
                 wide && "col-span-2",
@@ -113,27 +139,47 @@ export function Discover(p: DiscoverProps) {
         })}
       </div>
 
-      {/* Планшет / десктоп: компактная липкая панель */}
-      <div className="sticky top-0 z-20 -mx-4 hidden overflow-x-auto bg-bg/90 px-4 py-2.5 backdrop-blur-xl no-scrollbar md:block lg:-mx-10 lg:px-10">
+      {/* Планшет / десктоп: парящая полупрозрачная капсула без прямоугольной подложки */}
+      <div className="sticky top-2 z-20 hidden overflow-x-auto py-1 no-scrollbar md:block">
         <div
-          className="seg min-w-max"
+          className="seg seg-dock min-w-max"
           style={{ ["--n" as string]: TABS.length, ["--i" as string]: TABS.findIndex((t) => t[0] === sub) }}
           role="tablist"
           aria-label="Разделы обзора"
         >
           <span className="seg-thumb" />
           {TABS.map(([id, label, , I]) => (
-            <button key={id} type="button" role="tab" aria-selected={sub === id} aria-pressed={sub === id} className="seg-btn !px-4 lg:!px-5" onClick={() => setSub(id)}>
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={sub === id}
+              aria-pressed={sub === id}
+              className="seg-btn !px-3.5 lg:!px-4.5"
+              onClick={() => {
+                if (id === "feed") setFeedPreset("all");
+                setSub(id);
+              }}
+            >
               <I size={16} /> {label}
             </button>
           ))}
         </div>
       </div>
       <div key={sub} className="page-enter">
+        {sub === "feed" && (
+          <InfiniteFeed
+            online={p.online}
+            cachedIds={p.cachedIds}
+            activeStation={p.activeStation}
+            playStatus={p.playStatus}
+            initialContent={feedPreset}
+          />
+        )}
         {sub === "packs" && <Packs {...p} />}
         {sub === "search" && <WebSearch {...p} />}
-        {sub === "podcasts" && <Podcasts {...p} />}
-        {sub === "collections" && <Collections {...p} />}
+        {sub === "podcasts" && <Podcasts {...p} onOpenFeed={() => jumpToFeed("podcasts")} />}
+        {sub === "collections" && <Collections {...p} onOpenFeed={() => jumpToFeed("music")} />}
         {sub === "playlists" && <M3U {...p} />}
       </div>
     </div>
@@ -534,7 +580,7 @@ function Packs(p: DiscoverProps) {
           {(q || selectedGenre || selectedCountry || mode !== "all") && (
             <button
               type="button"
-              className="text-ink underline-offset-4 hover:underline"
+              className="pill-link"
               onClick={() => {
                 setQ("");
                 setMode("all");
@@ -873,7 +919,7 @@ function WebSearch(p: DiscoverProps) {
 /* -------------------------------- Подкасты -------------------------------- */
 const PODCAST_TOPICS = ["технологии", "наука", "история", "книги", "психология", "кино", "английский"];
 
-function Podcasts(p: DiscoverProps) {
+function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [q, setQ] = useState("");
   const [topic, setTopic] = useState("технологии");
   const [what, setWhat] = useState<"shows" | "episodes">("shows");
@@ -984,7 +1030,7 @@ function Podcasts(p: DiscoverProps) {
     );
     return (
       <div className="space-y-5">
-        <button onClick={() => setShow(null)} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
+        <button type="button" onClick={() => setShow(null)} className="btn-back">
           <ArrowLeft size={17} /> К подкастам
         </button>
         <section className="hero-soft flex flex-col gap-5 rounded-[28px] p-5 sm:flex-row sm:items-center" style={{ ["--h" as string]: hueOf(show.name) }}>
@@ -1086,9 +1132,16 @@ function Podcasts(p: DiscoverProps) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">
-        Каталог Apple Podcasts. Откройте подкаст, чтобы послушать серии подряд, или подпишитесь — новые выпуски придут в плейлист.
-      </p>
+      <div className="card flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 text-sm">
+        <p className="text-muted">
+          Каталог <b className="text-ink">Apple Podcasts</b>. Откройте шоу, чтобы послушать выпуски подряд, или оформите подписку.
+        </p>
+        {p.onOpenFeed && (
+          <button type="button" onClick={p.onOpenFeed} className="pill-link shrink-0">
+            <Sparkles size={13} /> Бесконечная лента →
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2.5">
         <SearchInput className="min-w-[14rem] flex-1" value={q} onChange={setQ} placeholder="Тема, название подкаста или серии" />
         <Segmented
@@ -1192,7 +1245,7 @@ function playTrackItems(items: PlaylistItem[], startIdx: number, title: string, 
   void player.play(start, stations.map((s) => s.id), { sourceContext: { kind: "album", title } });
 }
 
-function Collections(p: DiscoverProps) {
+function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [q, setQ] = useState("");
   const [mode, setMode] = useState<"artist" | "track" | "all">("artist");
   const [src, setSrc] = useState<"all" | "ia" | "audius" | "openverse" | "commons">("all");
@@ -1291,11 +1344,18 @@ function Collections(p: DiscoverProps) {
 
   return (
     <div className="space-y-5">
-      <div className="card flex gap-3 p-3.5 text-sm">
-        <Info size={19} className="mt-0.5 shrink-0 text-accent" />
-        <p className="leading-relaxed text-muted">
-          <b className="text-ink">О каталоге.</b> Здесь — открытые источники: Internet Archive, Audius, Openverse и Wikimedia Commons. Слушайте онлайн или сохраняйте в плейлист для офлайна.
-        </p>
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
+        <div className="flex min-w-0 flex-1 gap-3">
+          <Info size={19} className="mt-0.5 shrink-0 text-accent" />
+          <p className="leading-relaxed text-muted">
+            <b className="text-ink">О каталоге.</b> Здесь — открытые источники: Internet Archive, Audius, Openverse и Wikimedia Commons. Слушайте онлайн или сохраняйте в плейлист для офлайна.
+          </p>
+        </div>
+        {p.onOpenFeed && (
+          <button type="button" onClick={p.onOpenFeed} className="pill-link shrink-0">
+            <Sparkles size={13} /> Бесконечная лента →
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2.5">
@@ -1799,7 +1859,7 @@ function M3U(p: DiscoverProps) {
           return (
             <div className="px-3 pb-4">
               {opened.items.length > 8 && (
-                <div className="sticky top-0 z-10 bg-surface pb-2.5 pt-1">
+                <div className="sticky top-0 z-10 rounded-b-xl bg-surface/92 pb-2.5 pt-1 backdrop-blur-md">
                   <SearchInput value={innerQ} onChange={setInnerQ} placeholder="Найти станцию в этом списке…" />
                 </div>
               )}

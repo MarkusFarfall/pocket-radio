@@ -1,5 +1,6 @@
 import { ChevronRight, Download, Pause, Play, Podcast, Smartphone } from "lucide-react";
 import { artworkUrl } from "../../lib/artwork";
+import { playlistDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
 import { isLocalItem, isMissingLocalItem, playableOffline } from "../../lib/playlists";
 import { cn } from "../../utils/cn";
 import type { Playlist } from "../types";
@@ -52,8 +53,16 @@ export function PlaylistCard({
   const total = pl.items.reduce((a, x) => a + (x.duration ?? 0), 0);
   const off = offlineCount(pl, cachedIds);
   const missingLocal = missingLocalCount(pl, cachedIds);
+  const del = useDeleteMotion(playlistDeleteKey(pl.id));
   return (
-    <div className={cn("group relative min-w-0 rise", className)} style={{ ["--i" as string]: Math.min(i, 12) }}>
+    <div
+      data-deleting={del.deleting || undefined}
+      className={cn("del-tile group relative min-w-0 rise", className)}
+      style={{
+        ["--i" as string]: Math.min(i, 12),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <div className="relative">
           <PlCover pl={pl} className="transition-transform duration-500 group-hover:scale-[1.025]" />
@@ -121,8 +130,16 @@ export function PlaylistCompactCard({
   i?: number;
 }) {
   const off = offlineCount(pl, cachedIds);
+  const del = useDeleteMotion(playlistDeleteKey(pl.id));
   return (
-    <div className="group relative min-w-0 rise" style={{ ["--i" as string]: Math.min(i, 16) }}>
+    <div
+      data-deleting={del.deleting || undefined}
+      className="del-tile group relative min-w-0 rise"
+      style={{
+        ["--i" as string]: Math.min(i, 16),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
+    >
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <div
           className={cn(
@@ -177,10 +194,15 @@ export function PlaylistRow({
   const total = pl.items.reduce((a, x) => a + (x.duration ?? 0), 0);
   const off = offlineCount(pl, cachedIds);
   const missingLocal = missingLocalCount(pl, cachedIds);
+  const del = useDeleteMotion(playlistDeleteKey(pl.id));
   return (
     <div
-      className={cn("row-hover group flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", playing && "bg-tint-soft")}
-      style={{ ["--i" as string]: Math.min(i, 14) }}
+      data-deleting={del.deleting || undefined}
+      className={cn("del-row row-hover group flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", playing && "bg-tint-soft")}
+      style={{
+        ["--i" as string]: Math.min(i, 14),
+        ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
+      }}
     >
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <PlCover pl={pl} size={50} className="shrink-0" />

@@ -19,6 +19,13 @@ import {
   addMany, db, deleteStation, deleteStations, draftToStation, removeTrack, restoreStation, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
+  animateDelete,
+  playlistDeleteKey,
+  playlistItemDeleteKey,
+  savedTrackDeleteKey,
+  stationDeleteKey,
+} from "./lib/deleteMotion";
+import {
   copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedTracks, useSessions, useStations,
 } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
@@ -620,10 +627,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       if (cur && (cur.id === target.id || (!!target.url && cleanUrl(cur.url) === cleanUrl(target.url)))) {
         player.stop();
       }
-      await deleteStation(target.id);
-      toast(`«${target.name}» удалена`, "info", {
-        label: "Вернуть",
-        run: () => void restoreStation(target),
+      await animateDelete(stationDeleteKey(target.id), async () => {
+        await deleteStation(target.id);
+        toast(`«${target.name}» удалена`, "info", {
+          label: "Вернуть",
+          run: () => void restoreStation(target),
+        });
       });
     },
     [stations]
@@ -631,7 +640,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const handleClearStations = useCallback(() => {
     player.stop();
-    void deleteStations(stations.map((s) => s.id));
+    const ids = stations.map((s) => s.id);
+    void animateDelete(ids.map(stationDeleteKey), () => deleteStations(ids), { staggerMs: 28 });
   }, [stations]);
 
   const handleFavMany = useCallback(async (ids: string[], fav: boolean) => {
@@ -676,14 +686,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const handleDeletePlaylist = useCallback(
     async (id: string) => {
       const target = playlists.find((x) => x.id === id);
-      await deletePlaylist(id);
-      if (openPlaylistId === id) setOpenPlaylistId(null);
-      if (target) {
-        toast(`Плейлист «${target.name}» удалён`, "info", {
-          label: "Вернуть",
-          run: () => void restorePlaylist(target),
-        });
-      }
+      const wasOpen = openPlaylistId === id;
+      if (wasOpen) setOpenPlaylistId(null);
+      // Если удаление вызвано изнутри открытого плейлиста, даём сетке плейлистов 70 мс на рендер,
+      // чтобы пользователь увидел моушн-распад самой карточки плейлиста.
+      if (wasOpen) await new Promise<void>((r) => window.setTimeout(r, 70));
+      await animateDelete(playlistDeleteKey(id), async () => {
+        await deletePlaylist(id);
+        if (target) {
+          toast(`Плейлист «${target.name}» удалён`, "info", {
+            label: "Вернуть",
+            run: () => void restorePlaylist(target),
+          });
+        }
+      });
     },
     [playlists, openPlaylistId]
   );
@@ -778,19 +794,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   }}
                   onRemoveFromCatalog={(s) => {
                     if (player.getState().station?.id === s.id) player.setEphemeral([s]);
-                    void deleteStation(s.id).then(() =>
+                    void animateDelete(stationDeleteKey(s.id), async () => {
+                      await deleteStation(s.id);
                       toast(`«${s.name}» убрана из каталога`, "info", {
                         label: "Вернуть",
                         run: () => void restoreStation(s),
-                      })
-                    );
+                      });
+                    });
                   }}
                   onOpenPlaylist={(id) => {
                     setOpenPlaylistId(id);
                     setTab("playlists");
                   }}
                   onPlayPlaylist={(pl) => handlePlayPlaylistItem(pl)}
-                  onRemoveTrack={(id) => void removeTrack(id)}
+                  onRemoveTrack={(id) =>
+                    void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))
+                  }
                 />
               ))}
             {tab !== "home" && (
@@ -800,7 +819,14 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     {...viewProps}
                     onDelete={(ids) => {
                       if (activeStation && ids.includes(activeStation.id)) player.stop();
-                      void deleteStations(ids).then(() => toast(`Удалено станций: ${ids.length}`, "info"));
+                      void animateDelete(
+                        ids.map(stationDeleteKey),
+                        async () => {
+                          await deleteStations(ids);
+                          toast(`Удалено станций: ${ids.length}`, "info");
+                        },
+                        { staggerMs: 42 }
+                      );
                     }}
                     onFavMany={(ids, fav) => void handleFavMany(ids, fav)}
                   />
@@ -816,7 +842,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     onPlayItem={handlePlayPlaylistItem}
                     onSave={(d) => void handleSavePlaylist(d)}
                     onDelete={(id) => void handleDeletePlaylist(id)}
-                    onRemoveItem={(plId, itemId) => void removeItem(plId, itemId)}
+                    onRemoveItem={(plId, itemId) =>
+                      void animateDelete(playlistItemDeleteKey(plId, itemId), () => removeItem(plId, itemId))
+                    }
                     onMoveItem={(plId, itemId, dir) => void moveItem(plId, itemId, dir)}
                   />
                 )}
