@@ -6,7 +6,7 @@ import { GLASS, cx } from "./cx";
 
 export function GenreChips({ genre, onChange }: { genre: number; onChange(g: number): void }) {
   return (
-    <div role="group" aria-label="Музыкальный пояс" className="-mx-1 flex gap-1.5 flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div role="group" aria-label="Музыкальный пояс" className="-mx-1 flex flex-wrap gap-1.5 px-1 pb-1">
       <Chip active={genre === -1} onClick={() => onChange(-1)}>
         🌍 Всё
       </Chip>
@@ -76,7 +76,7 @@ const fmtLeft = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 6
 
 export function ExpeditionBar(p: ExpeditionProps) {
   return (
-    <div role="group" aria-label="Экспедиции" className="-mx-1 flex items-center gap-1.5 flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div role="group" aria-label="Экспедиции" className="-mx-1 flex flex-wrap items-center gap-1.5 px-1 pb-1">
       <Chip active={p.night} onClick={p.onNight} title="Города, где сейчас 23:00–04:00: лучшие ночные эфиры">
         🌙 Ночные города
       </Chip>

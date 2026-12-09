@@ -82,31 +82,44 @@ export function Waveform({ seed, position, duration, onSeek, bars = 72 }: { seed
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef(false);
   const [hover, setHover] = useState<number | null>(null);
+  /** Позиция предпросмотра во время перетаскивания: аудио мотаем только на отпускании. */
+  const [scrub, setScrub] = useState<number | null>(null);
   const frac = duration ? Math.min(1, position / duration) : 0;
-  const seek = (e: React.PointerEvent) => {
+  const preview = scrub ?? frac;
+  const fracOf = (e: React.PointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
-    onSeek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration);
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  };
+  const commit = (f: number) => {
+    if (duration) onSeek(Math.round(f * duration));
   };
   return (
     <div>
       <div
         ref={ref} role="slider" aria-label="Перемотка" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
         className="flex h-14 cursor-pointer touch-none items-center gap-[3px]"
-        onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); seek(e); }}
-        onPointerMove={(e) => { if (drag.current) seek(e); const r = ref.current!.getBoundingClientRect(); setHover((e.clientX - r.left) / r.width); }}
-        onPointerUp={() => (drag.current = false)}
+        onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); setScrub(fracOf(e)); }}
+        onPointerMove={(e) => { if (drag.current) setScrub(fracOf(e)); const r = ref.current!.getBoundingClientRect(); setHover((e.clientX - r.left) / r.width); }}
+        onPointerUp={(e) => { if (drag.current) commit(fracOf(e)); drag.current = false; setScrub(null); }}
+        onPointerCancel={() => { drag.current = false; setScrub(null); }}
         onPointerLeave={() => setHover(null)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") { e.preventDefault(); commit(Math.min(1, frac + 0.05)); }
+          else if (e.key === "ArrowLeft") { e.preventDefault(); commit(Math.max(0, frac - 0.05)); }
+          else if (e.key === "Home") { e.preventDefault(); commit(0); }
+          else if (e.key === "End") { e.preventDefault(); commit(1); }
+        }}
       >
         {Array.from({ length: bars }, (_, i) => {
           const h = 16 + 84 * (0.35 * noise(seed, i) + 0.65 * Math.abs(Math.sin(i * 0.37 + noise(seed, 999) * 6)) * noise(seed, i + 500));
-          const on = i / bars < frac;
-          const near = hover != null && Math.abs(hover - i / bars) < 0.04;
+          const on = i / bars < preview;
+          const near = (hover != null && Math.abs(hover - i / bars) < 0.04) || (scrub != null && Math.abs(scrub - i / bars) < 0.02);
           return <i key={i} className="flex-1 rounded-full bg-current transition-[opacity,transform] duration-300" style={{ height: `${h}%`, opacity: on ? 1 : 0.26, transform: near ? "scaleY(1.18)" : undefined }} />;
         })}
       </div>
       <div className="mt-2 flex justify-between text-xs font-semibold opacity-70 tnum">
-        <span>{fmtClock(position)}</span>
-        <span>−{fmtClock(Math.max(0, duration - position))}</span>
+        <span>{fmtClock(scrub != null ? scrub * duration : position)}</span>
+        <span>−{fmtClock(Math.max(0, duration - (scrub != null ? scrub * duration : position)))}</span>
       </div>
     </div>
   );

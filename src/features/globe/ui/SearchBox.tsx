@@ -9,11 +9,13 @@ interface Props {
   index: HubIndex | null;
   onSelect(hub: Hub): void;
   inputRef: RefObject<HTMLInputElement | null>;
+  /** Начальный запрос (например, из поиска станций хоста). */
+  initialQuery?: string;
 }
 
 /** Поиск города с автодополнением. ARIA combobox: ↑/↓ — выбор, Enter — перелёт, Esc — очистка. */
-export function SearchBox({ index, onSelect, inputRef }: Props) {
-  const [q, setQ] = useState("");
+export function SearchBox({ index, onSelect, inputRef, initialQuery }: Props) {
+  const [q, setQ] = useState(initialQuery ?? "");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = useId();

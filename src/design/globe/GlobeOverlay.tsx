@@ -41,12 +41,15 @@ export function GlobeOverlay({
   onClose,
   p,
   stations,
+  initialQuery,
 }: {
   open: boolean;
   onClose: () => void;
   /** Нужны только играющая станция и статус (кроссфейд делает плеер хоста). */
   p: { station?: Station | null; status: PlayStatus };
   stations: Station[];
+  /** Запрос из поиска станций — предзаполняет поиск города на глобусе. */
+  initialQuery?: string;
 }) {
   const [fs, setFs] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -90,6 +93,24 @@ export function GlobeOverlay({
       tags: parseTags(s.tags),
       bitrate: s.bitrate,
     });
+    const ephemeralOf = (s: GlobeStation, city: string): Station => ({
+      id: `globest:${cleanUrl(s.url)}`,
+      name: s.name,
+      url: s.url,
+      kind: "http",
+      genre: primaryGenre(s.tags),
+      mood: "",
+      city,
+      tags: parseTags(s.tags),
+      icon: "",
+      note: "",
+      bitrate: s.bitrate ?? 0,
+      favorite: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      plays: 0,
+      totalSeconds: 0,
+    });
     const activeUrl = p.station ? cleanUrl(p.station.url) : null;
     const np = lastGlobe.current && activeUrl && cleanUrl(lastGlobe.current.station.url) === activeUrl
       ? { station: lastGlobe.current.station, hubId: lastGlobe.current.hubId, city: lastGlobe.current.city }
@@ -97,10 +118,13 @@ export function GlobeOverlay({
     return {
       play: (s, origin) => {
         void (async () => {
-          let st = findSaved(s.url);
-          if (!st) st = await saveStation(draftOf(s, origin.city));
+          // Играем сразу, без автодобавления в каталог: эфемерная станция живёт в плеере,
+          // в каталоге появится только по явному «+» (toggleSave) в карточке города.
+          const existing = findSaved(s.url);
+          const st = existing ?? ephemeralOf(s, origin.city);
           lastGlobe.current = { station: s, hubId: origin.hubId, city: origin.city };
           globeLibrary.logListen(origin.hubId);
+          if (!existing) player.setEphemeral([st]);
           await player.play(st, [st.id]);
         })();
       },
@@ -134,7 +158,7 @@ export function GlobeOverlay({
     >
       <div ref={boxRef} className={fs ? "fixed inset-0 z-50" : "relative min-h-0 flex-1"}>
         <Suspense fallback={<GlobeSkeleton />}>
-          <WorldGlobeView host={host} fullscreen={fs} onToggleFullscreen={toggleFs} />
+          <WorldGlobeView key={initialQuery ?? ""} host={host} fullscreen={fs} onToggleFullscreen={toggleFs} initialQuery={initialQuery} />
         </Suspense>
 
         {/* Кнопка выхода поверх интерфейса глобуса */}

@@ -85,10 +85,10 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
   const dotsB = useMemo(() => (index ? project(index.hubs.filter((h) => h.count >= 6).slice(0, 140), 145) : []), [index]);
 
   useEffect(() => {
-    if (!top.length) return;
+    if (!top.length || !inView) return;
     const iv = window.setInterval(() => setTick((t) => t + 1), 4200);
     return () => window.clearInterval(iv);
-  }, [top.length]);
+  }, [top.length, inView]);
 
   const city = top.length ? top[tick % top.length] : null;
   const stats = useMemo(() => {

@@ -138,6 +138,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const [stageOpen, setStageOpen] = useState(false);
   const [globeOpen, setGlobeOpen] = useState(false);
+  const [globeQuery, setGlobeQuery] = useState<string | undefined>(undefined);
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -844,6 +845,10 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 {tab === "catalog" && (
                   <Catalog
                     {...viewProps}
+                    onSearchGlobe={(query) => {
+                      setGlobeQuery(query);
+                      setGlobeOpen(true);
+                    }}
                     onDelete={(ids) => {
                       if (activeStation && ids.includes(activeStation.id)) player.stop();
                       void animateDelete(
@@ -955,7 +960,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       )}
 
       {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
-      <GlobeOverlay open={globeOpen} onClose={() => setGlobeOpen(false)} p={baseSnap} stations={stations} />
+      <GlobeOverlay open={globeOpen} onClose={() => setGlobeOpen(false)} p={baseSnap} stations={stations} initialQuery={globeQuery} />
 
       <StationMenu
         station={menuStation}

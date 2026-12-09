@@ -135,7 +135,7 @@ function VolumePopoverButton({
               left: coords.left,
               bottom: coords.bottom,
               width: 224,
-              animation: "pop-in .25s var(--spring) both",
+              animation: "island-in .3s cubic-bezier(0.22, 1, 0.36, 1) both",
               transformOrigin: "bottom center",
             }}
             className="z-[85] flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3 py-2.5 text-ink shadow-[0_20px_50px_-15px_rgb(0_0_0/0.55)]"
@@ -180,6 +180,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   // Свайп по мини-плееру на телефоне: вправо — закрыть плеер (stop, остров исчезает), влево — мини-капсула
   const swipeTouch = useRef<{ x: number; y: number; t: number } | null>(null);
   const [swipeDx, setSwipeDx] = useState(0);
+  /** Перетаскивание полоски перемотки: аудио мотаем только на отпускании. */
+  const [scrub, setScrub] = useState<{ active: boolean; value: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
     const t0 = e.touches[0];
     swipeTouch.current = { x: t0.clientX, y: t0.clientY, t: Date.now() };
@@ -253,7 +255,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
           playing && "shadow-[var(--island-shadow),0_0_0_1px_var(--island-border)_inset,0_0_24px_-8px_color-mix(in_oklab,var(--tint)_55%,transparent)]",
           className
         )}
-        style={{ animation: "pop-in .45s var(--spring) both" }}
+        style={{ animation: "island-in .34s cubic-bezier(0.22, 1, 0.36, 1) both" }}
       >
         <button
           type="button"
@@ -324,7 +326,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       key="full"
       className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)}
       style={{
-        animation: "pop-in .5s var(--spring) both",
+        animation: "island-in .34s cubic-bezier(0.22, 1, 0.36, 1) both",
         transform: swipeDx ? `translateX(${swipeDx}px)` : undefined,
         opacity: swipeDx ? String(1 - Math.min(Math.abs(swipeDx) / 190, 0.55)) : undefined,
         touchAction: "pan-y",
@@ -426,7 +428,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-current/20">
               <i
                 className="block h-full rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-150"
-                style={{ width: `${pct}%` }}
+                style={{ width: `${scrub?.value != null ? (scrub.value / Math.max(1, Math.round(p.duration))) * 100 : pct}%` }}
               />
             </div>
             <input
@@ -435,8 +437,20 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
               min={0}
               max={Math.max(1, Math.round(p.duration))}
               step={1}
-              value={Math.min(Math.max(0, Math.round(p.position)), Math.round(p.duration))}
-              onChange={(e) => a.seekTo(Number(e.target.value))}
+              value={Math.min(Math.max(0, Math.round(scrub?.value ?? p.position)), Math.round(p.duration))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                // во время перетаскивания — только предпросмотр; аудио мотаем на отпускании (или с клавиатуры)
+                if (scrub?.active) setScrub({ active: true, value: v });
+                else a.seekTo(v);
+              }}
+              onPointerDown={() => setScrub({ active: true, value: p.position })}
+              onPointerUp={(e) => {
+                a.seekTo(Number((e.target as HTMLInputElement).value));
+                setScrub(null);
+              }}
+              onPointerCancel={() => setScrub(null)}
+              onBlur={() => setScrub(null)}
               className="absolute -inset-y-2 inset-x-0 h-[22px] w-full cursor-pointer opacity-0"
             />
           </div>

@@ -23,6 +23,8 @@ export interface WorldGlobeViewProps {
   onToggleFullscreen?(): void;
   onSceneHint?(hint: SceneHint): void;
   className?: string;
+  /** Начальный запрос поиска города (например, переданный из поиска станций хоста). */
+  initialQuery?: string;
 }
 
 interface CityData {
@@ -42,7 +44,7 @@ interface SelectOpts {
 const originOf = (h: Hub): PlayOrigin => ({ hubId: h.id, city: h.name, country: countryName(h.cc), countryCode: h.cc });
 const FIVE_MIN = 60_000;
 
-export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, onSceneHint, className }: WorldGlobeViewProps) {
+export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, onSceneHint, className, initialQuery }: WorldGlobeViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -562,7 +564,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
       <div className="pointer-events-none absolute inset-0 z-10 p-3 sm:p-4">
         <div className="flex items-start gap-2">
           <div className="pointer-events-auto flex w-full max-w-[560px] flex-col gap-2 max-sm:w-[calc(100%-2.75rem)] md:max-w-[min(540px,calc(100%-26rem))]">
-            <SearchBox index={index} inputRef={searchRef} onSelect={(h) => selectHub(h.idx, { play: true, ppd: 20 })} />
+            <SearchBox index={index} inputRef={searchRef} initialQuery={initialQuery} onSelect={(h) => selectHub(h.idx, { play: true, ppd: 20 })} />
             <GenreChips genre={genre} onChange={setGenre} />
             <ExpeditionBar
               night={night}

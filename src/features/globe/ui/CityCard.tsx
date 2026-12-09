@@ -42,7 +42,7 @@ export function CityCard(p: Props) {
   const current = playingHere ? p.stations.find((s) => s.id === p.nowPlayingId) : undefined;
 
   return (
-    <section aria-label={`Город ${hub.name}`} className={cx("pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-3xl", GLASS, p.className)}>
+    <section aria-label={`Город ${hub.name}`} className={cx("pointer-events-auto flex min-h-0 flex-col overflow-hidden rounded-3xl", GLASS, p.className)} style={{ animation: "globe-card-in .32s cubic-bezier(0.22, 1, 0.36, 1) both" }}>
       {/* шапка */}
       <header className="relative px-5 pb-3 pt-4 max-md:px-4 max-md:pb-2 max-md:pt-3">
         <div

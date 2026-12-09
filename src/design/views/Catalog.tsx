@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Activity, CheckSquare, Download, Filter, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
+import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Station } from "../types";
@@ -36,6 +36,8 @@ const valuesOf = (s: Station, f: Facet): string[] =>
 export interface CatalogProps extends ViewProps {
   onDelete: (ids: string[]) => void;
   onFavMany: (ids: string[], fav: boolean) => void;
+  /** Открыть глобус с поиском города по запросу (подсказка под поиском каталога). */
+  onSearchGlobe?: (query: string) => void;
 }
 
 export function Catalog(p: CatalogProps) {
@@ -249,6 +251,19 @@ export function Catalog(p: CatalogProps) {
               </div>
             </div>
           </div>
+
+          {q.trim() && (
+            <div className="mb-2">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2.5 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:border-tint hover:text-ink active:scale-[0.99]"
+                onClick={() => p.onSearchGlobe?.(q.trim())}
+              >
+                <Globe2 size={16} className="shrink-0 text-tint" />
+                Искать «{q.trim()}» на радио-планете — 11 тысяч станций мира
+              </button>
+            </div>
+          )}
 
           {list.length === 0 ? (
             <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте другое слово или сбросьте фильтры.">
