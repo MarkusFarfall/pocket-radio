@@ -77,8 +77,19 @@ export interface PlayerState {
   fallback: FallbackInfo | null;
   /** Целевая задержка эфира в секундах (0 — выключена). */
   delaySec: number;
-  /** Прогресс буфера задержки; null — задержка не активна для текущего потока. */
-  delay: { ahead: number; target: number; priming: boolean } | null;
+  /** Включена ли «Машина времени» прямого эфира (кольцевой буфер перемотки до 90 с). */
+  timeMachine: boolean;
+  /** Длительность плавного кроссфейда при переключении станций и треков (0 — выкл). */
+  crossfadeSec: number;
+  /** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
+  delay: {
+    ahead: number;
+    rewindable: number;
+    windowSec: number;
+    target: number;
+    priming: boolean;
+    atLiveEdge: boolean;
+  } | null;
   /** Сохранённый плейлист, из которого запущен трек; используется для прямого перехода по id. */
   sourcePlaylistId: string | null;
   /** Контекст открытого списка/альбома до его сохранения; живёт только в текущей сессии. */
@@ -111,13 +122,46 @@ interface Track {
 
 const FADE_MS = 20000;
 
+interface OutgoingDeck {
+  el: HTMLAudioElement;
+  isEq: boolean;
+  eqSource: MediaElementAudioSourceNode | null;
+  eqGain: GainNode | null;
+  hls: Hls | null;
+  delayHandle: import("./delayBuffer").DelayHandle | null;
+  blobUrl: string | null;
+  duckLevel: number;
+  holdTimer: number | null;
+  rampTimer: number | null;
+}
+
+function enablePitchPreservation(el: HTMLAudioElement) {
+  try {
+    el.preservesPitch = true;
+    const ext = el as HTMLAudioElement & { mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean };
+    ext.mozPreservesPitch = true;
+    ext.webkitPreservesPitch = true;
+  } catch {
+    /* ignore */
+  }
+}
+
 class Engine {
   /** Active output: native playback stays untouched for streams which do not grant CORS. */
   private audio = new Audio();
   private nativeAudio = this.audio;
   private eqAudio = new Audio();
   private eqContext: AudioContext | null = null;
+  private eqInputBus: GainNode | null = null;
+  private activeEqSource: MediaElementAudioSourceNode | null = null;
+  private activeEqDeckGain: GainNode | null = null;
   private eqGraph: EqualizerGraph | null = null;
+  private outgoingDeck: OutgoingDeck | null = null;
+  private incomingFade = 1;
+  private podcastRate = Math.min(2.5, Math.max(0.5, Number(localStorage.getItem("radio.rate")) || 1));
+  private musicVodRate = Math.min(2.5, Math.max(0.5, Number(localStorage.getItem("radio.musicRate")) || 1));
+  private hlsDvrTimer: number | null = null;
+  private hlsDetachedFromLive = false;
   private sleepGain = 1;
   private hls: Hls | null = null;
   private state: PlayerState;
@@ -180,6 +224,9 @@ class Engine {
     const hwVol = isHardwareVolumeDevice();
     const savedVol = Number(localStorage.getItem("radio.volume") ?? "0.8");
     const initialVol = hwVol ? 1 : isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.8;
+    const rawCf = localStorage.getItem("radio.crossfade");
+    const parsedCf = rawCf === null ? 2.5 : Number(rawCf);
+    const initialCf = Number.isFinite(parsedCf) ? Math.min(8, Math.max(0, parsedCf)) : 2.5;
     this.state = {
       station: null,
       status: "idle",
@@ -192,9 +239,11 @@ class Engine {
       queue: [],
       dataSaver: localStorage.getItem("radio.dataSaver") === "1",
       delaySec: Number(localStorage.getItem("radio.delay") ?? 0) || 0,
+      timeMachine: localStorage.getItem("radio.timeMachine") !== "0",
+      crossfadeSec: initialCf,
       delay: null,
       fromCache: false,
-      rate: Number(localStorage.getItem("radio.rate")) || 1,
+      rate: this.podcastRate,
       equalizer: loadEqualizerSettings(),
       equalizerAvailability: "idle",
       equalizerBypass: false,
@@ -207,6 +256,8 @@ class Engine {
     this.nativeAudio.preload = "none";
     this.eqAudio.preload = "none";
     this.eqAudio.crossOrigin = "anonymous";
+    enablePitchPreservation(this.nativeAudio);
+    enablePitchPreservation(this.eqAudio);
     this.bindAudioEvents(this.nativeAudio);
     this.bindAudioEvents(this.eqAudio);
     this.applyAudioSettings(this.nativeAudio);
@@ -276,27 +327,249 @@ class Engine {
     return this.state.muted ? 0 : this.state.volume * this.sleepGain;
   }
 
+  private isPodcastStation(st: Station | null = this.state.station): boolean {
+    if (!st || st.kind !== "vod") return false;
+    if (st.id.startsWith("pc-") || st.id.startsWith("pli:pc-")) return true;
+    return /подкаст|podcast|выпуск|шоу|лекци|интервью|аудиокниг|разговор/i.test(
+      `${st.genre ?? ""} ${st.name ?? ""} ${st.city ?? ""}`
+    );
+  }
+
+  private targetRateFor(st: Station | null = this.state.station): number {
+    if (!st || st.kind !== "vod") return 1;
+    return this.isPodcastStation(st) ? this.podcastRate : this.musicVodRate;
+  }
+
   private applyAudioSettings(audio: HTMLAudioElement) {
-    const rate = this.state.station?.kind === "vod" ? this.state.rate : 1;
+    enablePitchPreservation(audio);
+    const rate = this.targetRateFor(this.state.station);
     audio.defaultPlaybackRate = rate;
     audio.playbackRate = rate;
     this.applyOutputVolume(audio);
   }
 
   private applyOutputVolume(audio: HTMLAudioElement) {
+    const fade = Math.max(0, Math.min(1, this.incomingFade));
     if (audio === this.eqAudio) {
-      // Web Audio owns volume/mute after MediaElementAudioSourceNode takes the output.
+      // Web Audio owns master volume/mute; per-deck GainNode owns crossfade envelope.
       audio.volume = 1;
       audio.muted = false;
+      if (this.activeEqDeckGain && this.eqContext) {
+        try {
+          this.activeEqDeckGain.gain.setTargetAtTime(fade, this.eqContext.currentTime, 0.018);
+        } catch {
+          this.activeEqDeckGain.gain.value = fade;
+        }
+      }
       this.setEqualizerOutputLevel();
     } else if (isHardwareVolumeDevice()) {
-      // На смартфоне/планшете громкость строго подчиняется аппаратным кнопкам устройства (100% без ослабления).
       audio.volume = 1 * this.sleepGain;
       audio.muted = false;
     } else {
-      audio.volume = this.state.volume * this.sleepGain;
+      audio.volume = Math.max(0, Math.min(1, this.state.volume * this.sleepGain * fade));
       audio.muted = this.state.muted;
     }
+  }
+
+  private createFreshNativeAudio(): HTMLAudioElement {
+    const el = new Audio();
+    el.preload = "none";
+    enablePitchPreservation(el);
+    this.bindAudioEvents(el);
+    return el;
+  }
+
+  private createFreshEqDeck(): { el: HTMLAudioElement; src: MediaElementAudioSourceNode; gain: GainNode } | null {
+    if (!this.eqContext || !this.eqInputBus) return null;
+    try {
+      const el = new Audio();
+      el.preload = "none";
+      el.crossOrigin = "anonymous";
+      enablePitchPreservation(el);
+      const src = this.eqContext.createMediaElementSource(el);
+      const gain = this.eqContext.createGain();
+      gain.gain.value = 1;
+      src.connect(gain);
+      gain.connect(this.eqInputBus);
+      this.bindAudioEvents(el);
+      return { el, src, gain };
+    } catch {
+      return null;
+    }
+  }
+
+  private disposeOutgoingDeck() {
+    const d = this.outgoingDeck;
+    if (!d) return;
+    this.outgoingDeck = null;
+    if (d.holdTimer !== null) window.clearTimeout(d.holdTimer);
+    if (d.rampTimer !== null) window.clearInterval(d.rampTimer);
+    try {
+      d.el.pause();
+    } catch {
+      /* ignore */
+    }
+    try {
+      d.delayHandle?.stop();
+    } catch {
+      /* ignore */
+    }
+    try {
+      d.hls?.destroy();
+    } catch {
+      /* ignore */
+    }
+    try {
+      d.el.removeAttribute("src");
+      d.el.load();
+    } catch {
+      /* ignore */
+    }
+    if (d.blobUrl) {
+      URL.revokeObjectURL(d.blobUrl);
+    }
+    if (d.eqSource) {
+      try { d.eqSource.disconnect(); } catch { /* ignore */ }
+    }
+    if (d.eqGain) {
+      try { d.eqGain.disconnect(); } catch { /* ignore */ }
+    }
+    if (this.audio === this.nativeAudio) {
+      void this.eqContext?.suspend().catch(() => undefined);
+    }
+  }
+
+  private setOutgoingDeckGain(d: OutgoingDeck, factor: number) {
+    const f = Math.max(0, Math.min(1, factor));
+    if (d.isEq && d.eqGain) {
+      if (this.eqContext) {
+        try {
+          d.eqGain.gain.setTargetAtTime(f, this.eqContext.currentTime, 0.02);
+          return;
+        } catch {
+          /* fallback below */
+        }
+      }
+      d.eqGain.gain.value = f;
+      return;
+    }
+    const master = this.currentOutputLevel();
+    d.el.muted = this.state.muted;
+    d.el.volume = Math.max(0, Math.min(1, master * f));
+  }
+
+  /**
+   * Сохраняет текущую играющую деку в `outgoingDeck` (без паузы во время сетевого коннекта новой станции!)
+   * и выделяет свежий аудиоэлемент для входящего потока.
+   */
+  private beginCrossfadeHandoff(): boolean {
+    this.disposeOutgoingDeck();
+    const oldEl = this.audio;
+    const isEq = oldEl === this.eqAudio;
+    let freshEq: { el: HTMLAudioElement; src: MediaElementAudioSourceNode; gain: GainNode } | null = null;
+    if (isEq) {
+      freshEq = this.createFreshEqDeck();
+      if (!freshEq) return false;
+    }
+
+    const deck: OutgoingDeck = {
+      el: oldEl,
+      isEq,
+      eqSource: isEq ? this.activeEqSource : null,
+      eqGain: isEq ? this.activeEqDeckGain : null,
+      hls: this.hls,
+      delayHandle: this.delayHandle,
+      blobUrl: this.blobUrl,
+      duckLevel: 0.85,
+      holdTimer: null,
+      rampTimer: null,
+    };
+
+    // Отвязываем ресурсы старой деки от активного движка, чтобы teardownSource() их не убил раньше конца фейда
+    this.hls = null;
+    this.delayHandle = null;
+    this.blobUrl = null;
+    this.delayPriming = false;
+    this.stopHlsDvrMonitor();
+    this.loadAbort?.abort();
+    this.loadAbort = null;
+    this.seekAbort?.abort();
+    this.seekAbort = null;
+    if (this.metaTimer) {
+      clearInterval(this.metaTimer);
+      this.metaTimer = null;
+    }
+
+    if (isEq && freshEq) {
+      this.eqAudio = freshEq.el;
+      this.activeEqSource = freshEq.src;
+      this.activeEqDeckGain = freshEq.gain;
+    } else {
+      this.nativeAudio = this.createFreshNativeAudio();
+    }
+
+    this.outgoingDeck = deck;
+    this.incomingFade = 0.015;
+    this.setOutgoingDeckGain(deck, deck.duckLevel);
+
+    // Защитный таймер: если новая станция буферизуется дольше 4.2 с или упала — мягко гасим старую деку
+    deck.holdTimer = window.setTimeout(() => {
+      if (this.outgoingDeck !== deck) return;
+      deck.holdTimer = null;
+      const fadeStart = performance.now();
+      const fadeMs = 650;
+      deck.rampTimer = window.setInterval(() => {
+        if (this.outgoingDeck !== deck) return;
+        const k = Math.min(1, (performance.now() - fadeStart) / fadeMs);
+        this.setOutgoingDeckGain(deck, deck.duckLevel * (1 - k));
+        if (k >= 1) {
+          this.incomingFade = 1;
+          this.applyOutputVolume(this.audio);
+          this.disposeOutgoingDeck();
+        }
+      }, 30);
+    }, 4200);
+
+    return true;
+  }
+
+  /** Запускает S-образный кроссфейд в точную миллисекунду старта звука новой станции (`onPlaying`). */
+  private runCrossfadeEnvelope() {
+    const deck = this.outgoingDeck;
+    const cfSec = this.state.crossfadeSec;
+    if (!deck || cfSec <= 0.05) {
+      this.incomingFade = 1;
+      this.applyOutputVolume(this.audio);
+      this.disposeOutgoingDeck();
+      return;
+    }
+    if (deck.holdTimer !== null) {
+      window.clearTimeout(deck.holdTimer);
+      deck.holdTimer = null;
+    }
+    if (deck.rampTimer !== null) {
+      window.clearInterval(deck.rampTimer);
+      deck.rampTimer = null;
+    }
+    const durationMs = Math.max(250, Math.round(cfSec * 1000));
+    const startedAt = performance.now();
+    const startOut = deck.duckLevel;
+
+    deck.rampTimer = window.setInterval(() => {
+      if (this.outgoingDeck !== deck) return;
+      const t = Math.min(1, (performance.now() - startedAt) / durationMs);
+      // Equal-power синус/косинус кривая: без провала громкости в середине перехода!
+      const angle = t * Math.PI * 0.5;
+      this.incomingFade = Math.sin(angle);
+      const outGain = Math.cos(angle) * startOut;
+      this.applyOutputVolume(this.audio);
+      this.setOutgoingDeckGain(deck, outGain);
+      if (t >= 1) {
+        this.incomingFade = 1;
+        this.applyOutputVolume(this.audio);
+        this.disposeOutgoingDeck();
+      }
+    }, 30);
   }
 
   private setEqualizerOutputLevel() {
@@ -404,8 +677,17 @@ class Engine {
       context = new Ctor();
       this.eqAudio.crossOrigin = "anonymous";
       if (!context.audioWorklet) throw new Error("AudioWorklet недоступен");
+      const bus = context.createGain();
+      bus.gain.value = 1;
       const source = context.createMediaElementSource(this.eqAudio);
-      this.eqGraph = createEqualizerGraph(context, source, context.destination);
+      const deckGain = context.createGain();
+      deckGain.gain.value = this.incomingFade;
+      source.connect(deckGain);
+      deckGain.connect(bus);
+      this.eqInputBus = bus;
+      this.activeEqSource = source;
+      this.activeEqDeckGain = deckGain;
+      this.eqGraph = createEqualizerGraph(context, bus, context.destination);
       this.eqContext = context;
       this.eqGraph.onComparisonChange = (comparison) => {
         if (this.audio === this.eqAudio && this.state.fallback?.kind !== "ambient") this.set({ equalizerComparison: comparison });
@@ -432,6 +714,9 @@ class Engine {
     } catch {
       if (context) void context.close().catch(() => undefined);
       this.eqContext = null;
+      this.eqInputBus = null;
+      this.activeEqSource = null;
+      this.activeEqDeckGain = null;
       this.eqGraph = null;
       return false;
     }
@@ -440,7 +725,9 @@ class Engine {
   private useAudioElement(audio: HTMLAudioElement) {
     this.audio = audio;
     this.applyAudioSettings(audio);
-    if (audio === this.nativeAudio) void this.eqContext?.suspend().catch(() => undefined);
+    if (audio === this.nativeAudio && !this.outgoingDeck?.isEq) {
+      void this.eqContext?.suspend().catch(() => undefined);
+    }
   }
 
   private clearInvoluntaryPauseTimer() {
@@ -764,10 +1051,17 @@ class Engine {
     this.clearAutoSkip();
     this.clearPlaylistRetry();
     this.clearInvoluntaryPauseTimer();
+    const prevSt = this.state.station;
+    const prevWasAudible =
+      this.wasPlaying &&
+      !this.audio.paused &&
+      (this.state.status === "playing" || this.state.status === "buffering") &&
+      !this.state.fallback;
     this.playlistRetries = 0;
     this.wantsPlayback = true;
     this.interruptedWhilePlaying = false;
     this.wasPlaying = false;
+    this.hlsDetachedFromLive = false;
     if (!opts?.autoSkipped) {
       this.skipStreak = 0;
       this.failedIds.clear();
@@ -788,20 +1082,38 @@ class Engine {
     this.equalizerFallbackToken = null;
     this.switching = true;
     await this.closeTrack();
-    this.audio.pause();
-    this.teardownSource();
+    if (my !== this.token) return;
+
+    const wantCrossfade =
+      this.state.crossfadeSec > 0.05 &&
+      !isHardwareVolumeDevice() &&
+      !opts?.fallback &&
+      prevWasAudible &&
+      !!prevSt &&
+      prevSt.id !== station.id;
+
+    if (!wantCrossfade || !this.beginCrossfadeHandoff()) {
+      this.disposeOutgoingDeck();
+      this.incomingFade = 1;
+      this.audio.pause();
+      this.teardownSource();
+    }
+
     this.useAudioElement(eqReady ? this.eqAudio : this.nativeAudio);
     this.retries = 0;
     this.clearLiveRetry();
     this.eqProxyRetries = 0;
     this.bufferSince = null;
     const q = queue ?? this.state.queue;
+    const nextRate = station.kind === "vod" ? this.targetRateFor(station) : this.podcastRate;
     this.set({
       station,
       status: "loading",
       error: null,
       meta: null,
       isLive: station.kind !== "vod",
+      delay: null,
+      rate: nextRate,
       queue: q.includes(station.id) ? q : [station.id, ...q],
       fromCache: false,
       fallback: opts?.fallback ?? null,
@@ -1003,6 +1315,8 @@ class Engine {
 
   pause() {
     this.wantsPlayback = false;
+    this.disposeOutgoingDeck();
+    this.incomingFade = 1;
     if (this.audio === this.eqAudio) void this.eqContext?.suspend().catch(() => undefined);
     this.clearConnectTimer();
     this.clearAutoSkip();
@@ -1018,8 +1332,15 @@ class Engine {
       // эмбиент полностью остановлен; у офлайн-станции из библиотеки пауза выполняется ниже как обычно
       if (fb.kind === "ambient") return;
     }
-    if (this.state.isLive) {
-      // живой поток нельзя «поставить на паузу» — отпускаем соединение
+    if (this.state.isLive && (this.delayHandle || this.hls) && this.wasPlaying) {
+      // «Машина времени»: ставим живой эфир на настоящую паузу, продолжая писать буфер в фоне!
+      this.audio.pause();
+      this.hlsDetachedFromLive = true;
+      this.set({ status: "paused", error: null });
+      this.syncLiveWindow();
+      this.updateMediaSession();
+    } else if (this.state.isLive) {
+      // Поток без буфера «Машины времени» — отпускаем соединение
       this.token++;
       this.audio.pause();
       this.teardownSource();
@@ -1037,6 +1358,19 @@ class Engine {
     this.hiddenWhilePlaying = false;
     this.interruptedWhilePlaying = false;
     this.clearInvoluntaryPauseTimer();
+    if (this.state.isLive && (this.delayHandle || this.hls) && this.audio.src && !this.audio.error) {
+      try {
+        if (this.audio === this.eqAudio) await this.eqContext?.resume();
+        await this.playAudio();
+        // После паузы «Play» всегда возвращает на живой край эфира:
+        // машина времени — бонус для перемотки во время слушания, а не режим «догонять запись».
+        this.jumpToLive();
+        this.syncLiveWindow();
+        return;
+      } catch {
+        /* если буфер устарел за долгую паузу — переподключим ниже */
+      }
+    }
     if (this.state.isLive || !this.audio.src) {
       await this.play(st, this.state.queue, { sourcePlaylistId: this.state.sourcePlaylistId, sourceContext: this.state.sourceContext });
     } else {
@@ -1060,6 +1394,8 @@ class Engine {
 
   /** Заменяет эфир фоновым звуком: источник отпускаем, но станция в плеере остаётся (или подменяется). */
   enterFallback(info: FallbackInfo, station?: Station, status: Status = "playing") {
+    this.disposeOutgoingDeck();
+    this.incomingFade = 1;
     this.clearConnectTimer();
     this.clearAutoSkip();
     this.clearPlaylistRetry();
@@ -1098,6 +1434,8 @@ class Engine {
 
   stop() {
     this.wantsPlayback = false;
+    this.disposeOutgoingDeck();
+    this.incomingFade = 1;
     void this.eqContext?.suspend().catch(() => undefined);
     this.clearConnectTimer();
     this.clearAutoSkip();
@@ -1156,23 +1494,49 @@ class Engine {
   }
 
   setRate(r: number) {
-    localStorage.setItem("radio.rate", String(r));
-    this.set({ rate: r });
+    const clean = Math.min(2.5, Math.max(0.5, Math.round(r * 100) / 100));
+    const st = this.state.station;
+    if (st && st.kind === "vod" && !this.isPodcastStation(st)) {
+      this.musicVodRate = clean;
+      try { localStorage.setItem("radio.musicRate", String(clean)); } catch { /* ignore */ }
+    } else {
+      this.podcastRate = clean;
+      try { localStorage.setItem("radio.rate", String(clean)); } catch { /* ignore */ }
+    }
+    this.set({ rate: clean });
     if (!this.state.isLive) {
-      this.audio.defaultPlaybackRate = r;
-      this.audio.playbackRate = r;
+      enablePitchPreservation(this.audio);
+      this.audio.defaultPlaybackRate = clean;
+      this.audio.playbackRate = clean;
       const dur = isFinite(this.audio.duration) ? this.audio.duration : 0;
       if ("mediaSession" in navigator && dur > 0) {
         try {
           navigator.mediaSession.setPositionState({
             duration: dur,
             position: Math.min(this.audio.currentTime, dur),
-            playbackRate: r > 0 ? r : 1,
+            playbackRate: clean > 0 ? clean : 1,
           });
         } catch {
           /* ignore */
         }
       }
+    }
+  }
+
+  setCrossfade(sec: number) {
+    const clean = Math.min(8, Math.max(0, Math.round(sec * 2) / 2));
+    if (clean === this.state.crossfadeSec) return;
+    try { localStorage.setItem("radio.crossfade", String(clean)); } catch { /* ignore */ }
+    this.set({ crossfadeSec: clean });
+  }
+
+  setTimeMachine(enabled: boolean) {
+    if (enabled === this.state.timeMachine) return;
+    try { localStorage.setItem("radio.timeMachine", enabled ? "1" : "0"); } catch { /* ignore */ }
+    this.set({ timeMachine: enabled });
+    const s = this.state;
+    if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
+      void this.play(s.station, s.queue, { sourcePlaylistId: s.sourcePlaylistId, sourceContext: s.sourceContext });
     }
   }
 
@@ -1205,8 +1569,123 @@ class Engine {
     this.audio.currentTime = Math.min(this.audio.duration, Math.max(0, sec));
     this.onTime();
   }
+
   skip(delta: number) {
-    this.seek(this.audio.currentTime + delta);
+    if (!this.state.isLive) {
+      this.seek(this.audio.currentTime + delta);
+      return;
+    }
+    if (this.delayHandle) {
+      this.delayHandle.seekBy(delta);
+      return;
+    }
+    if (this.hls && this.audio.buffered.length) {
+      const start = this.audio.buffered.start(0);
+      const end = this.audio.buffered.end(this.audio.buffered.length - 1);
+      if (end > start + 0.5) {
+        const next = Math.min(end - 0.35, Math.max(start + 0.12, this.audio.currentTime + delta));
+        try {
+          this.audio.currentTime = next;
+          this.hlsDetachedFromLive = end - next > 2.2;
+          this.syncLiveWindow();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  seekBehindLive(behindSec: number) {
+    if (!this.state.isLive) return;
+    if (this.delayHandle) {
+      this.delayHandle.seekBehindLive(behindSec);
+      return;
+    }
+    if (this.hls && this.audio.buffered.length) {
+      const start = this.audio.buffered.start(0);
+      const end = this.audio.buffered.end(this.audio.buffered.length - 1);
+      if (end > start + 0.5) {
+        const clamped = Math.min(end - 0.3, Math.max(start + 0.12, end - Math.max(0.3, behindSec)));
+        try {
+          this.audio.currentTime = clamped;
+          this.hlsDetachedFromLive = end - clamped > 2.2;
+          this.syncLiveWindow();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  jumpToLive() {
+    if (!this.state.isLive) return;
+    if (this.delayHandle) {
+      this.delayHandle.jumpToLive();
+      if (this.audio.paused) void this.resume();
+      return;
+    }
+    if (this.hls && this.audio.buffered.length) {
+      const start = this.audio.buffered.start(0);
+      const end = this.audio.buffered.end(this.audio.buffered.length - 1);
+      const syncPos = this.hls.liveSyncPosition;
+      const targetPos = syncPos && syncPos > start ? syncPos : Math.max(start + 0.1, end - 0.4);
+      try {
+        this.audio.currentTime = targetPos;
+        this.hlsDetachedFromLive = false;
+        this.syncLiveWindow();
+      } catch {
+        /* ignore */
+      }
+      if (this.audio.paused) void this.resume();
+      return;
+    }
+    if (this.state.station && this.state.status === "paused") {
+      void this.resume();
+    }
+  }
+
+  private syncLiveWindow() {
+    if (this.delayHandle) {
+      this.set({ delay: this.delayHandle.getSnapshot() });
+      return;
+    }
+    if (this.hls && this.state.isLive && this.audio.buffered.length) {
+      const start = this.audio.buffered.start(0);
+      const end = this.audio.buffered.end(this.audio.buffered.length - 1);
+      const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : end;
+      const ahead = Math.max(0, end - cur);
+      const rewindable = Math.max(0, cur - start);
+      const windowSec = Math.max(0, end - start);
+      const atLiveEdge = !this.hlsDetachedFromLive && ahead <= 4.5 && !this.audio.paused;
+      this.set({
+        delay: {
+          ahead,
+          rewindable,
+          windowSec,
+          target: 0,
+          priming: false,
+          atLiveEdge,
+        },
+      });
+    }
+  }
+
+  private startHlsDvrMonitor() {
+    this.stopHlsDvrMonitor();
+    this.hlsDvrTimer = window.setInterval(() => {
+      if (!this.hls || !this.state.isLive) {
+        this.stopHlsDvrMonitor();
+        return;
+      }
+      this.syncLiveWindow();
+    }, 500);
+  }
+
+  private stopHlsDvrMonitor() {
+    if (this.hlsDvrTimer !== null) {
+      window.clearInterval(this.hlsDvrTimer);
+      this.hlsDvrTimer = null;
+    }
   }
 
   setDataSaver(v: boolean) {
@@ -1239,6 +1718,7 @@ class Engine {
     this.delayHandle?.stop();
     this.delayHandle = null;
     this.delayPriming = false;
+    this.stopHlsDvrMonitor();
     if (this.state.delay) this.set({ delay: null });
   }
 
@@ -1263,20 +1743,35 @@ class Engine {
   }
 
   /**
-   * Попытка вести поток через буфер задержки. Возвращает true, если движок стартовал
-   * и src уже назначен им; false — обычный путь a.src = url.
+   * Попытка вести поток через буфер «Машины времени» (MediaSource).
+   * Работает как на nativeAudio, так и на eqAudio (blob: MediaSource — same-origin, без CORS-тейнтинга!),
+   * автоматически подключая /api/stream при отсутствии CORS у радиосервера.
    */
-  private async maybeAttachDelayed(a: HTMLAudioElement, st: Station, url: string, my: number, allowProxy = true): Promise<boolean> {
+  private async maybeAttachDelayed(a: HTMLAudioElement, st: Station, url: string, my: number): Promise<boolean> {
     const sec = this.state.delaySec;
-    if (!sec || this.state.dataSaver) return false;
-    if (a !== this.nativeAudio) {
-      this.delayUnavailableOnce("Задержка эфира не совмещается с эквалайзером — играет без задержки");
-      return false;
-    }
-    // Задержка применима к любому обычному аудио-потоку; HLS (сегменты) и VOD — нет.
+    if ((!this.state.timeMachine && !sec) || this.state.dataSaver) return false;
     if (st.kind !== "http" && st.kind !== "icecast" && st.kind !== "shoutcast" && st.kind !== "lan") return false;
+
+    const candidates: string[] = [];
+    if (/^\/api\/stream\b/i.test(url) || isLanUrl(url)) {
+      candidates.push(url);
+    } else {
+      let origin = "";
+      try { origin = new URL(url, location.href).origin; } catch { /* ignore */ }
+      const knownNoCors = this.eqProxyNeeded.has(st.url) || (origin ? this.corsOriginCache.get(origin) === false : false);
+      const proxyOk = await this.ensureProxyEndpoint();
+      if (my !== this.token) return false;
+      if (knownNoCors && proxyOk) {
+        candidates.push(this.proxyUrlFor(url));
+      } else if (proxyOk) {
+        candidates.push(url, this.proxyUrlFor(url));
+      } else {
+        candidates.push(url);
+      }
+    }
+
     const { startDelayed } = await import("./delayBuffer");
-    const result = await startDelayed(a, [url], sec, {
+    const result = await startDelayed(a, candidates, sec, {
       onProgress: (p) => {
         if (my !== this.token) return;
         this.delayPriming = p.priming;
@@ -1288,17 +1783,13 @@ class Engine {
       return false;
     }
     if (result.ok) {
-      // движок копит буфер: пока delayPriming, вызовы audio.play() снаружи подавляются
-      this.delayPriming = true;
+      this.delayPriming = sec > 0.5;
       this.delayHandle = result.handle;
       return true;
     }
-    // Прямой fetch не читается (нет CORS) — пробуем наш same-origin прокси.
-    // Для LAN-адресов прокси бесполезен (облачный сервер не видит чужую локальную сеть).
-    if (result.reason === "cors" && allowProxy && !isLanUrl(url) && (await this.ensureProxyEndpoint())) {
-      return this.maybeAttachDelayed(a, st, this.proxyUrlFor(url), my, false);
+    if (sec > 0 && result.reason !== "unsupported") {
+      this.delayUnavailableOnce("Задержка эфира недоступна для этого потока — играет в обычном режиме");
     }
-    if (result.reason !== "unsupported") this.delayUnavailableOnce("Задержка эфира недоступна для этого потока — играет в обычном режиме");
     return false;
   }
 
@@ -1548,82 +2039,84 @@ class Engine {
     }
 
     const isHlsSource = st.kind === "hls" || /\.m3u8(\?|$)/i.test(st.url);
-    if (a === this.eqAudio) {
-      // MediaElementAudioSourceNode can silently output zero for a cross-origin source without CORS.
-      // Probe the exact final URL before connecting it; on failure attach() throws and the native
-      // audio element continues with the browser's normal, non-CORS playback path.
-      const elementPlaysDirectly = st.kind !== "lan" && !isHlsSource;
-      if (elementPlaysDirectly && (this.eqProxyNeeded.has(st.url) || !(await this.hasCorsAccess(url, my)))) {
-        // Бесконечный live-эфир без CORS гоним через serverless-прокси /api/stream ТОЛЬКО при явно
-        // включённом эквалайзере: иначе функция завершается каждые 60–300 с по лимиту платформы,
-        // вызывая лишние переподключения в фоне и на втором мониторе. Нативный элемент держит прямое
-        // бесконечное TCP-соединение с радиосервером часами без единого разрыва.
-        const isInfiniteLiveRadio =
-          st.kind !== "vod" &&
-          !st.id.startsWith("pli:") &&
-          this.state.sourcePlaylistId === null &&
-          this.state.sourceContext?.kind !== "playlist" &&
-          this.state.sourceContext?.kind !== "album";
-        if (!this.state.equalizer.enabled && isInfiniteLiveRadio) {
-          if (my !== this.token) return;
-          throw new Error("Live-поток без CORS воспроизводится напрямую через нативный элемент");
-        }
-        // Нет CORS у источника (при включённом EQ или для конечного трека) — ведём через same-origin прокси.
-        if (await this.ensureProxyEndpoint()) {
-          url = this.proxyUrlFor(url);
-          this.eqProxyNeeded.add(st.url);
-        } else {
-          if (my !== this.token) return;
-          throw new Error("Источник не разрешает безопасную обработку звука (CORS)");
-        }
-      }
-      if (my !== this.token) return;
-    }
 
-    if (isHlsSource && !a.canPlayType("application/vnd.apple.mpegurl")) {
-      const { default: HlsLib } = await import("hls.js");
-      if (my !== this.token) return;
-      if (!HlsLib.isSupported()) throw new Error("HLS не поддерживается в этом браузере");
-      const ds = this.state.dataSaver;
-      const hls = new HlsLib({
-        startLevel: ds ? 0 : -1,
-        capLevelToPlayerSize: true,
-        maxBufferLength: ds ? 12 : 30,
-        enableWorker: true,
-      });
-      if (ds) hls.autoLevelCapping = 0;
-      this.hls = hls;
-      hls.on(HlsLib.Events.ERROR, (_e, d) => {
-        if (!d.fatal || my !== this.token) return;
-        if (this.audio === this.eqAudio && this.state.station) {
-          const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : this.state.station.resumePos;
-          void this.fallbackEqToNative(this.state.station, my, position);
-          return;
+    // 1. Живой аудиопоток через «Машину времени» (MediaSource):
+    //    даёт перемотку до 90 с назад, паузу эфира, мгновенное Shazam-распознавание и same-origin звук для EQ/DynamicBG!
+    const attachedViaTimeMachine = !isHlsSource && (await this.maybeAttachDelayed(a, st, url, my));
+    if (my !== this.token) return;
+
+    if (!attachedViaTimeMachine) {
+      if (a === this.eqAudio) {
+        // MediaElementAudioSourceNode can silently output zero for a cross-origin source without CORS.
+        const elementPlaysDirectly = st.kind !== "lan" && !isHlsSource;
+        if (elementPlaysDirectly && (this.eqProxyNeeded.has(st.url) || !(await this.hasCorsAccess(url, my)))) {
+          const isInfiniteLiveRadio =
+            st.kind !== "vod" &&
+            !st.id.startsWith("pli:") &&
+            this.state.sourcePlaylistId === null &&
+            this.state.sourceContext?.kind !== "playlist" &&
+            this.state.sourceContext?.kind !== "album";
+          if (!this.state.equalizer.enabled && isInfiniteLiveRadio) {
+            if (my !== this.token) return;
+            throw new Error("Live-поток без CORS воспроизводится напрямую через нативный элемент");
+          }
+          if (await this.ensureProxyEndpoint()) {
+            url = this.proxyUrlFor(url);
+            this.eqProxyNeeded.add(st.url);
+          } else {
+            if (my !== this.token) return;
+            throw new Error("Источник не разрешает безопасную обработку звука (CORS)");
+          }
         }
-        const hlsMaxRetries = this.wasPlaying
-          ? this.liveBackoff.length
-          : this.state.sourceContext?.kind === "surprise"
-            ? 0
-            : 1;
-        if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < hlsMaxRetries) {
-          this.retries++;
-          this.logEvent("error", `HLS сеть: ${d.details}`);
-          setTimeout(() => my === this.token && hls.startLoad(), this.liveBackoff[this.retries - 1]);
-        } else if (d.type === HlsLib.ErrorTypes.MEDIA_ERROR && this.retries < 3) {
-          this.retries++;
-          hls.recoverMediaError();
-        } else {
-          this.logEvent("error", `HLS: ${d.details}`);
-          this.fail(`Ошибка HLS: ${d.details}`, my);
-        }
-      });
-      hls.loadSource(url);
-      hls.attachMedia(a);
-    } else if (await this.maybeAttachDelayed(a, st, url, my)) {
-      // поток идёт через буфер задержки: src назначил движок (MediaSource)
-    } else {
-      a.src = url;
-      a.load();
+        if (my !== this.token) return;
+      }
+
+      if (isHlsSource && !a.canPlayType("application/vnd.apple.mpegurl")) {
+        const { default: HlsLib } = await import("hls.js");
+        if (my !== this.token) return;
+        if (!HlsLib.isSupported()) throw new Error("HLS не поддерживается в этом браузере");
+        const ds = this.state.dataSaver;
+        const hls = new HlsLib({
+          startLevel: ds ? 0 : -1,
+          capLevelToPlayerSize: true,
+          maxBufferLength: ds ? 12 : 30,
+          backBufferLength: ds ? 15 : 90,
+          liveBackBufferLength: ds ? 15 : 90,
+          enableWorker: true,
+        });
+        if (ds) hls.autoLevelCapping = 0;
+        this.hls = hls;
+        hls.on(HlsLib.Events.ERROR, (_e, d) => {
+          if (!d.fatal || my !== this.token) return;
+          if (this.audio === this.eqAudio && this.state.station) {
+            const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : this.state.station.resumePos;
+            void this.fallbackEqToNative(this.state.station, my, position);
+            return;
+          }
+          const hlsMaxRetries = this.wasPlaying
+            ? this.liveBackoff.length
+            : this.state.sourceContext?.kind === "surprise"
+              ? 0
+              : 1;
+          if (d.type === HlsLib.ErrorTypes.NETWORK_ERROR && this.retries < hlsMaxRetries) {
+            this.retries++;
+            this.logEvent("error", `HLS сеть: ${d.details}`);
+            setTimeout(() => my === this.token && hls.startLoad(), this.liveBackoff[this.retries - 1]);
+          } else if (d.type === HlsLib.ErrorTypes.MEDIA_ERROR && this.retries < 3) {
+            this.retries++;
+            hls.recoverMediaError();
+          } else {
+            this.logEvent("error", `HLS: ${d.details}`);
+            this.fail(`Ошибка HLS: ${d.details}`, my);
+          }
+        });
+        hls.loadSource(url);
+        hls.attachMedia(a);
+        if (st.kind !== "vod" && !ds) this.startHlsDvrMonitor();
+      } else {
+        a.src = url;
+        a.load();
+      }
     }
     if (st.kind === "vod" && resumePosition && resumePosition > 3) {
       const pos = resumePosition;
@@ -1646,6 +2139,7 @@ class Engine {
     if (!st) return;
     this.clearConnectTimer();
     this.clearAutoSkip();
+    this.runCrossfadeEnvelope();
     if (this.bufferSince) {
       const ms = Date.now() - this.bufferSince;
       if (ms > 400) this.logEvent("buffer", undefined, ms);
@@ -1701,6 +2195,66 @@ class Engine {
     this.startMetaPolling();
     this.updateMediaSession();
   };
+
+  /**
+   * Запускает акустическое распознавание играющего прямо сейчас эфира/трека (Shazam / AudD)
+   * без использования микрофона — напрямую из буфера «Машины времени», WebAudio или релея потока.
+   */
+  async recognizeTrack(
+    signal: AbortSignal,
+    onProgress?: (p: import("./trackRecognizer").RecognizeProgress) => void
+  ): Promise<import("./trackRecognizer").RecognizeOutcome> {
+    const st = this.state.station;
+    if (!st || this.state.fallback || st.id.startsWith("ambient:")) {
+      return { status: "error", message: "Включите радиостанцию или трек для распознавания" };
+    }
+    const { recognizeCurrentBroadcast } = await import("./trackRecognizer");
+    let cleanUrl = st.url;
+    if ((st.kind === "hls" || st.kind === "http" || st.kind === "shoutcast") && mixedContentRisk(cleanUrl)) {
+      cleanUrl = cleanUrl.replace(/^http:\/\//i, "https://");
+    }
+    const outcome = await recognizeCurrentBroadcast(
+      {
+        getRecentSlice: (sec) => this.delayHandle?.getRecentAudioBytes(sec) ?? null,
+        getWebAudioTap: () => {
+          if (this.audio === this.eqAudio && this.eqContext && this.eqGraph && !this.audio.paused) {
+            return { context: this.eqContext, node: this.eqGraph.visualTapGain };
+          }
+          return null;
+        },
+        streamUrl: st.kind === "lan" || st.kind === "hls" ? null : cleanUrl,
+      },
+      signal,
+      onProgress
+    );
+
+    if (outcome.status === "matched" && this.state.station?.id === st.id) {
+      const title = fixText(outcome.track.title);
+      const artist = fixText(outcome.track.artist);
+      if (title) {
+        const alreadySame =
+          this.state.history[0]?.title.toLowerCase() === title.toLowerCase() &&
+          (this.state.history[0]?.artist ?? "").toLowerCase() === artist.toLowerCase();
+        const history = alreadySame
+          ? this.state.history
+          : [
+              {
+                title,
+                artist: artist || undefined,
+                ts: Date.now(),
+                stationId: st.id,
+                stationName: st.name,
+                logo: outcome.track.coverUrl || st.logo,
+              },
+              ...this.state.history,
+            ].slice(0, 30);
+        const nextMeta = this.state.meta?.title ? this.state.meta : { title, artist: artist || undefined };
+        this.set({ meta: nextMeta, history });
+        this.updateMediaSession();
+      }
+    }
+    return outcome;
+  }
 
   private onPause = () => {
     this.pauseTrack();
@@ -2080,6 +2634,8 @@ class Engine {
 
   private fail(msg: string, my: number, log = true) {
     if (my !== this.token) return;
+    this.disposeOutgoingDeck();
+    this.incomingFade = 1;
     this.clearConnectTimer();
     this.clearLiveRetry();
     this.clearAutoSkip();
@@ -2357,3 +2913,4 @@ export function usePlayer(): PlayerState {
 export function usePlayerTime(): TimeState {
   return useSyncExternalStore(player.subscribeTime, player.getTime);
 }
+

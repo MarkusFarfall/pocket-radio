@@ -459,6 +459,11 @@ function importedPlaylist(value: unknown): Playlist | null {
 
   let follow: Playlist["follow"];
   if (isRecord(value.follow) && finiteNumber(value.follow.showId)) {
+    const rawAutoDl = value.follow.autoDownload;
+    const autoDownload = rawAutoDl === "latest-1" || rawAutoDl === "latest-3" || rawAutoDl === "off" ? rawAutoDl : undefined;
+    const unseenIds = Array.isArray(value.follow.unseenIds)
+      ? value.follow.unseenIds.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 100)
+      : undefined;
     follow = {
       showId: value.follow.showId,
       country: typeof value.follow.country === "string" ? value.follow.country : "",
@@ -467,6 +472,9 @@ function importedPlaylist(value: unknown): Playlist | null {
       art: safeImage(value.follow.art) ?? "",
       genre: typeof value.follow.genre === "string" ? fixText(value.follow.genre).slice(0, 120) : "",
       checkedAt: finiteNumber(value.follow.checkedAt) ? value.follow.checkedAt : 0,
+      ...(typeof value.follow.autoCheck === "boolean" ? { autoCheck: value.follow.autoCheck } : {}),
+      ...(autoDownload ? { autoDownload } : {}),
+      ...(unseenIds?.length ? { unseenIds } : {}),
     };
   }
 

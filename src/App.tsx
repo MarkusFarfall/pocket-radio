@@ -32,7 +32,7 @@ import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
 import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
 import {
-  addItems, createPlaylist, deletePlaylist, downloadItems, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
+  addItems, checkDuePodcastFollows, createPlaylist, deletePlaylist, downloadItems, markFollowEpisodesSeen, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
 } from "./lib/playlists";
 import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience";
 import { installStarter } from "./lib/starter";
@@ -501,9 +501,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       preview: isPreview,
       sourceLabel,
       equalizerOn: p.equalizer.enabled && !p.equalizerBypass,
+      rate: p.rate,
+      crossfadeSec: p.crossfadeSec,
+      timeMachineOn: p.timeMachine,
       delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.delay]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.delay]
   );
 
   const actions: PlayerActions = useMemo(
@@ -515,6 +518,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       seekTo: (sec: number) => player.seek(sec),
       setVolume: (v: number) => player.setVolume(v),
       toggleMute: () => player.toggleMute(),
+      setRate: (r: number) => player.setRate(r),
+      jumpToLive: () => player.jumpToLive(),
+      seekBehindLive: (behindSec: number) => player.seekBehindLive(behindSec),
       setSleep: (m: number | null) => player.setSleep(m),
       toggleFavorite: () => {
         if (activeStation) void toggleFavoriteAny(activeStation);
@@ -525,6 +531,23 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     }),
     [activeStation, p.station, p.queue]
   );
+
+  // Лёгкая фоновая проверка свежих выпусков подписок на подкасты (только JSON-метаданные, без загрузки MP3 по умолчанию)
+  useEffect(() => {
+    if (!online) return;
+    const t = window.setTimeout(() => {
+      void checkDuePodcastFollows({ dataSaver: player.getState().dataSaver });
+    }, 4500);
+    return () => window.clearTimeout(t);
+  }, [online]);
+
+  useEffect(() => {
+    if (!openPlaylistId) return;
+    const pl = playlists.find((x) => x.id === openPlaylistId);
+    if (pl?.follow?.unseenIds?.length) {
+      void markFollowEpisodesSeen(pl.id);
+    }
+  }, [openPlaylistId, playlists]);
 
   const stationUrlSet = useMemo(() => new Set(stations.map((s) => cleanUrl(s.url))), [stations]);
 
@@ -912,7 +935,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             artist,
             station: activeStation.name,
             stationId: activeStation.id,
-            logo: activeStation.logo,
+            logo: tr?.logo ?? activeStation.logo,
           }).then((ok) => toast(ok ? "Трек сохранён" : "Трек уже сохранён", ok ? "ok" : "info"));
         }}
         onAddToPlaylist={(s) => openPicker({ items: [stationToItem(s)] })}

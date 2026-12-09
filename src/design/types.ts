@@ -9,6 +9,7 @@ export type {
   Playlist,
   PlaylistFollow,
   PlaylistItem,
+  PodcastAutoDownloadMode,
   SavedTrack,
   Session,
   Station,

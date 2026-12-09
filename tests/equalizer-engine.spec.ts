@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function playTone(page: Page) {
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт|Удиви меня/ }).first()).toBeVisible();
   await page.evaluate(async () => {
     const { player } = await import("/src/lib/player.ts");
     const eq = await import("/src/lib/equalizer.ts");

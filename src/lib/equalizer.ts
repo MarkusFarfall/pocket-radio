@@ -230,6 +230,7 @@ export interface EqualizerGraph {
   dryMatchGain: GainNode;
   wetMatchGain: GainNode;
   headroomGain: GainNode;
+  visualTapGain: GainNode;
   outputGain: GainNode;
   analyser: AnalyserNode | null;
   /** Nothing is sent to the destination until the safety processor is ready. */
@@ -319,7 +320,7 @@ export function createEqualizerGraph(context: EqContext, input: AudioNode, desti
   processedGain.gain.value = 0;
   let disposed = false;
   const graph: EqualizerGraph = {
-    filters, responseFilters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, outputGain, analyser,
+    filters, responseFilters, bypassGain, processedGain, dryMatchGain, wetMatchGain, headroomGain, visualTapGain, outputGain, analyser,
     ready: Promise.resolve(), processor: null, failed: false, comparison: emptyEqualizerComparison(), powers: null, revision: 0, signature: '',
     dispose() {
       disposed = true;

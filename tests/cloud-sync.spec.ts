@@ -112,7 +112,10 @@ test("first sync uploads stations, playlists with custom covers, stats and prefs
   expect(keys).toContain(`station:${seeded.stationId}`);
   expect(keys).toContain("playlist:pl-1");
   expect(keys).toContain("session:session-1");
-  expect(keys).toContain("pref:theme");
+  expect(keys).toContain("pref:appearance");
+  expect(keys).toContain("pref:app");
+  expect(keys).toContain("pref:resilience");
+  expect(keys).toContain("pref:equalizer");
   expect(keys.some((key) => key.startsWith("audio:"))).toBe(false);
 
   const playlist = docs.find((doc) => doc.key === "playlist:pl-1");
@@ -186,8 +189,8 @@ test("pull restores a playlist with its user cover, stats and theme on another d
       updated_at: "2026-10-17T10:00:02.000Z",
     },
     {
-      key: "pref:theme",
-      data: { mode: "dark", light: "paper", dark: "charcoal", accent: "#e4532b" },
+      key: "pref:appearance",
+      data: { mode: "dark", accentHue: 14, radius: 0.8, fontSize: 16, artMotion: "drift", reduceMotion: false, tintByStation: false },
       deleted: false,
       updated_at: "2026-10-17T10:00:03.000Z",
     },

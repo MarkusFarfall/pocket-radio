@@ -107,8 +107,8 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
         </button>
       )}
       {!select?.on && onMore && (
-        <button type="button" onClick={onMore} aria-label="Действия" className="absolute -right-1 bottom-0 grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink">
-          <Ellipsis size={18} />
+        <button type="button" onClick={onMore} aria-label="Действия" className="absolute left-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition hover:bg-black/65 max-lg:opacity-100 group-hover:opacity-100">
+          <Ellipsis size={17} />
         </button>
       )}
     </div>

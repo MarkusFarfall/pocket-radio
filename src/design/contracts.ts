@@ -57,8 +57,21 @@ export interface PlayerSnapshot {
   /** откуда запущено: «Каталог», «Плейлист «Дорога»» … */
   sourceLabel?: string;
   equalizerOn: boolean;
-  /** Активный живой буфер задержки эфира (MSE), если включён и поддержан потоком */
-  delay?: { ahead: number; target: number; priming: boolean } | null;
+  /** Текущая скорость воспроизведения выпусков/подкастов (0.75..2.0) */
+  rate: number;
+  /** Длительность плавного кроссфейда при переключении станций/треков (0 = выкл) */
+  crossfadeSec: number;
+  /** Включён ли буфер «Машины времени» прямого эфира */
+  timeMachineOn: boolean;
+  /** Активное окно «Машины времени» эфира (MSE или HLS DVR), если поддержано потоком */
+  delay?: {
+    ahead: number;
+    rewindable: number;
+    windowSec: number;
+    target: number;
+    priming: boolean;
+    atLiveEdge: boolean;
+  } | null;
 }
 
 export interface PlayerActions {
@@ -69,6 +82,9 @@ export interface PlayerActions {
   seekTo: (sec: number) => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
+  setRate: (rate: number) => void;
+  jumpToLive: () => void;
+  seekBehindLive: (behindSec: number) => void;
   /** minutes = null — выключить таймер сна */
   setSleep: (minutes: number | null) => void;
   toggleFavorite: () => void;

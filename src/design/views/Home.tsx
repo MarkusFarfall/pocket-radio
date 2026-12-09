@@ -31,7 +31,7 @@ export interface HomeProps extends ViewProps {
 }
 
 const Rail = ({ children }: { children: React.ReactNode }) => (
-  <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pb-2 no-scrollbar lg:-mx-10 lg:px-10 [&>*]:snap-start">{children}</div>
+  <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-5 pb-2 no-scrollbar lg:-mx-10 lg:px-10 [&>*]:snap-start [&>*:last-child]:mr-2">{children}</div>
 );
 
 function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel?: string; value: number; unit?: string; i: number }) {

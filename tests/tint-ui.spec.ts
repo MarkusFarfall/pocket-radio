@@ -10,9 +10,11 @@ test("Tint desktop: Stage player collapse, actions, modals, QR, playlists, and c
     await expect(authDialog).toBeHidden();
   }
 
+  await expect(page.locator("main").getByRole("button").first()).toBeVisible();
   const quickStart = page.getByRole("button", { name: /Быстрый старт/i });
   if (await quickStart.count()) {
     await quickStart.click();
+    await expect(page.locator("section.hero")).toBeVisible();
   }
 
   await page.locator("main").getByRole("button", { name: /Слушать|Случайная|Включить/i }).first().click();
@@ -92,9 +94,11 @@ test("Tint mobile: sheet close button and Stage top-left collapse button respond
     await expect(authDialog).toBeHidden();
   }
 
+  await expect(page.locator("main").getByRole("button").first()).toBeVisible();
   const quickStart = page.getByRole("button", { name: /Быстрый старт/i });
   if (await quickStart.count()) {
     await quickStart.tap();
+    await expect(page.locator("section.hero")).toBeVisible();
   }
 
   await page.getByRole("button", { name: "Ещё" }).tap();
@@ -160,7 +164,9 @@ test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random statio
   await page.getByRole("option", { name: "Аватар: Кот-диджей" }).click();
 
   await page.locator('[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
+  await expect(page.locator('[role="dialog"]')).toBeHidden();
 
+  await expect(page.locator("main").getByRole("button").first()).toBeVisible();
   const quickStart = page.getByRole("button", { name: /Быстрый старт/i });
   if (await quickStart.count()) {
     await quickStart.click();

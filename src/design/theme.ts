@@ -57,6 +57,8 @@ export interface Appearance {
   dynamicBgScope: DynamicBgScope;
   /** Яркость/насыщенность динамического фона под интерфейсом (0.25..1) */
   dynamicBgIntensity: number;
+  /** Размытость «стекла» интерфейса над живым фоном (0..100 → 4..20px, 0 = почти глухие панели) */
+  dynamicBgBlur: number;
   /** Чувствительность реакции на звук и биты (0.3..2.2) */
   dynamicBgReactivity: number;
   /** Режим качества рендера: автооптимизация по FPS или ручной уровень */
@@ -226,6 +228,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   dynamicBgSyncTheme: true,
   dynamicBgScope: "everywhere",
   dynamicBgIntensity: 0.72,
+  dynamicBgBlur: 70,
   dynamicBgReactivity: 1.15,
   dynamicBgQuality: "auto",
   dynamicBgPulsarShape: "auto",
@@ -306,6 +309,10 @@ export function normalizeAppearance(raw: unknown): Appearance {
     typeof v.dynamicBgIntensity === "number" && Number.isFinite(v.dynamicBgIntensity)
       ? clampNum(Math.round(v.dynamicBgIntensity * 100) / 100, 0.25, 1)
       : DEFAULT_APPEARANCE.dynamicBgIntensity;
+  const dynamicBgBlur =
+    typeof v.dynamicBgBlur === "number" && Number.isFinite(v.dynamicBgBlur)
+      ? clampNum(Math.round(v.dynamicBgBlur), 0, 100)
+      : DEFAULT_APPEARANCE.dynamicBgBlur;
   const dynamicBgReactivity =
     typeof v.dynamicBgReactivity === "number" && Number.isFinite(v.dynamicBgReactivity)
       ? clampNum(Math.round(v.dynamicBgReactivity * 100) / 100, 0.3, 2.2)
@@ -339,6 +346,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
     dynamicBgSyncTheme,
     dynamicBgScope,
     dynamicBgIntensity,
+    dynamicBgBlur,
     dynamicBgReactivity,
     dynamicBgQuality,
     dynamicBgPulsarShape,
@@ -462,6 +470,10 @@ function apply() {
   if (state.dynamicBg) {
     const pal = resolveDynamicPalette(state);
     root.style.setProperty("--dyn-intensity", String(state.dynamicBgIntensity));
+    // Размытость «стекла» интерфейса над живым фоном: один CSS-параметр вместо десятков
+    // backdrop-фильтров — композитор платит один раз, а слайдер в настройках рулит всем стеклом.
+    const blurPx = state.reduceMotion ? Math.min(8, 4 + (state.dynamicBgBlur / 100) * 8) : 4 + (state.dynamicBgBlur / 100) * 16;
+    root.style.setProperty("--bg-blur", `${Math.round(blurPx)}px`);
     // Чем выше интенсивность фона, тем прозрачнее вуаль, но с гарантированным порогом контраста для текста
     const veilAlpha = dark
       ? clampNum(0.62 - state.dynamicBgIntensity * 0.34, 0.24, 0.65)
@@ -472,6 +484,7 @@ function apply() {
   } else {
     root.style.removeProperty("--dyn-intensity");
     root.style.removeProperty("--dyn-veil");
+    root.style.removeProperty("--bg-blur");
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", dark ? "#0d0e0b" : "#f1efe8");
   }

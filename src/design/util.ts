@@ -58,6 +58,31 @@ export const KIND_LABEL: Record<StreamKind, string> = {
   vod: "Подкаст",
 };
 
+/** По id/названию отличает файловый подкаст от музыкальной записи (Archive.org, Audius, свои файлы). */
+function isFilePodcast(kind: StreamKind, id: string | undefined, hay: string): boolean {
+  if (kind !== "vod") return false;
+  const bare = (id ?? "").replace(/^pli:/, "");
+  if (bare.startsWith("pc-")) return true;
+  if (bare.startsWith("ia-") || bare.startsWith("audius:") || bare.startsWith("openverse-") || bare.startsWith("commons-") || bare.startsWith("lf-")) return false;
+  return /подкаст|podcast|выпуск|шоу|лекци|интервью|аудиокниг|разговор/i.test(hay);
+}
+
+/**
+ * Метка типа источника для чипа плеера: у файловых записей различаем
+ * «Подкаст» (выпуск шоу) и «Трек» (музыка из Archive.org/Audius/с устройства).
+ */
+export function kindChipLabel(s: { kind: StreamKind; id?: string; genre?: string; name?: string; city?: string }): string {
+  if (s.kind !== "vod") return KIND_LABEL[s.kind];
+  const hay = `${s.genre ?? ""} ${s.name ?? ""} ${s.city ?? ""}`;
+  return isFilePodcast(s.kind, s.id, hay) ? "Подкаст" : "Трек";
+}
+
+/** Битрейт имеет смысл только у потоковых станций: у файловых записей вместо него длительность. */
+export function kindChipBitrate(s: { kind: StreamKind; bitrate?: number }): string | null {
+  if (s.kind === "vod") return null;
+  return s.bitrate ? ` · ${s.bitrate} кбит/с` : null;
+}
+
 export const KIND_INFO: { id: StreamKind; label: string; desc: string }[] = [
   { id: "http", label: "HTTP / MP3", desc: "Обычный потоковый адрес: mp3, aac, ogg" },
   { id: "icecast", label: "Icecast", desc: "Сервер с метаданными трека и mount-точками" },

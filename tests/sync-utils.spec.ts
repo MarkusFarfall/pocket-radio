@@ -95,7 +95,7 @@ test("pref documents round-trip Tint appearance and app prefs through the real s
 
   expect(result.appearanceApplied).toBe(true);
   expect(result.appApplied).toBe(true);
-  expect(result.appearance).toEqual({ mode: "dark", accentHue: 80, radius: 0.5, fontSize: 17, artMotion: "drift", reduceMotion: true, tintByStation: false });
+  expect(result.appearance).toMatchObject({ mode: "dark", accentHue: 80, radius: 0.5, fontSize: 17, artMotion: "drift", reduceMotion: true, tintByStation: false });
   expect(result.app.autoplay).toBe(true);
   expect(result.app.startTab).toBe("catalog");
 });

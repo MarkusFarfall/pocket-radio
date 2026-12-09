@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, Eye, EyeOff, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, RotateCcw, RotateCw,
-  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert,
+  AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, RotateCcw, RotateCw,
+  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X,
 } from "lucide-react";
+import { player } from "../../lib/player";
+import type { RecognizedTrackPayload } from "../../../api/recognize";
+import type { RecognizeProgress } from "../../lib/trackRecognizer";
 import { cn } from "../../utils/cn";
 import type { Station } from "../types";
 import type { PlayerActions, PlayerSnapshot } from "../contracts";
@@ -21,7 +24,7 @@ import { Cover } from "../ui/Cover";
 import { DynamicBackground, useDynamicBgStatus } from "../ui/DynamicBackground";
 import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
-import { KIND_LABEL, fmtClock, plural } from "../util";
+import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
 import { dropStep, pushStep } from "../../lib/appHistory";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
@@ -74,7 +77,7 @@ export interface StageProps {
   onQr: (s: Station) => void;
   onEqualizer: () => void;
   onAddToPlaylist: (s: Station) => void;
-  onSaveTrack: (track?: { title: string; artist?: string }) => void;
+  onSaveTrack: (track?: { title: string; artist?: string; logo?: string }) => void;
   onAddToCatalog: (s: Station) => void;
   onPlayStation: (s: Station) => void;
   onGoSource?: () => void;
@@ -389,7 +392,7 @@ export function Stage(props: StageProps) {
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
                 <div
-                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl"
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
                   style={{ animation: "pop-in .35s var(--spring) both", transformOrigin: "top right" }}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -617,7 +620,7 @@ export function Stage(props: StageProps) {
                     {p.delay.priming ? `Буфер ${Math.min(p.delay.target, Math.round(p.delay.ahead))}/${p.delay.target} с` : `Запас ${Math.round(p.delay.ahead)} с`}
                   </span>
                 )}
-                <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{KIND_LABEL[s.kind]}{s.bitrate ? ` · ${s.bitrate} кбит/с` : ""}</span>
+                <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>
                 {p.equalizerOn && <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider"><SlidersHorizontal size={11} /> EQ</span>}
                 {p.meta?.title && (
                   <button
@@ -634,26 +637,77 @@ export function Stage(props: StageProps) {
               <p className="mt-2 truncate text-[1.05rem] font-medium opacity-70 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
             </div>
 
-            <div style={{ ["--i" as string]: 2 }}>
+            <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2.5">
               {p.isLive ? (
                 <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1"><Ribbon active={playing} loading={loading} height={56} /></div>
-                  <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-60">{loading ? "Связь…" : playing ? "В эфире" : "Пауза"}</span>
+                  <div className="min-w-0 flex-1"><Ribbon active={playing} loading={loading} height={48} /></div>
+                  {!isAmbient && p.delay && !p.delay.priming && p.delay.windowSec >= 1.5 && (
+                    <TimeMachineChip
+                      delay={p.delay}
+                      paused={p.status === "paused"}
+                      onSeekBehind={a.seekBehindLive}
+                      onJumpToLive={a.jumpToLive}
+                    />
+                  )}
+                  <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-60">
+                    {loading ? "Связь…" : playing ? (p.delay && !p.delay.atLiveEdge ? `−${Math.round(p.delay.ahead)} с` : "В эфире") : "Пауза"}
+                  </span>
                 </div>
               ) : (
-                <Waveform seed={s.id} position={p.position} duration={p.duration} onSeek={a.seekTo} />
+                <>
+                  <Waveform seed={s.id} position={p.position} duration={p.duration} onSeek={a.seekTo} />
+                  {!isAmbient && <VodSpeedControl rate={p.rate} onRate={a.setRate} />}
+                </>
               )}
             </div>
+
+            {!isAmbient && (
+              <div style={{ ["--i" as string]: 2.5 }}>
+                <TrackRecognizerCard
+                  stationId={s.id}
+                  disabled={loading || error}
+                  onSaveTrack={props.onSaveTrack}
+                />
+              </div>
+            )}
 
             {/* транспорт */}
             <div className="flex items-center justify-between gap-1 lg:justify-start lg:gap-3" style={{ ["--i" as string]: 3 }}>
               <button type="button" className="stage-btn !h-14 !w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={25} fill="currentColor" strokeWidth={2.2} /></button>
-              {!p.isLive && <button type="button" className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={22} /><span className="-mt-[22px] text-[0.55rem]">15</span></button>}
+              {!p.isLive ? (
+                <button type="button" className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={22} /><span className="-mt-[22px] text-[0.55rem]">15</span></button>
+              ) : p.delay && p.delay.windowSec >= 3 ? (
+                <button
+                  type="button"
+                  className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold disabled:opacity-35"
+                  onClick={() => a.seekBy(-15)}
+                  disabled={p.delay.rewindable < 1}
+                  aria-label="Перемотать эфир на 15 секунд назад"
+                  title="Назад на 15 секунд в эфире"
+                >
+                  <RotateCcw size={22} />
+                  <span className="-mt-[22px] text-[0.55rem]">15</span>
+                </button>
+              ) : null}
               <button type="button" className="stage-play relative h-[4.9rem] w-[4.9rem] lg:h-24 lg:w-24" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"}>
                 {loading && <span className="absolute -inset-1.5 animate-spin rounded-full border-[3px] border-transparent border-t-current opacity-70" />}
                 <PlayPause playing={playing || loading} size={36} />
               </button>
-              {!p.isLive && <button type="button" className="stage-btn !h-14 !w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={22} /><span className="absolute text-[0.55rem] font-extrabold">30</span></button>}
+              {!p.isLive ? (
+                <button type="button" className="stage-btn !h-14 !w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={22} /><span className="absolute text-[0.55rem] font-extrabold">30</span></button>
+              ) : p.delay && p.delay.windowSec >= 3 ? (
+                <button
+                  type="button"
+                  className="stage-btn !h-14 !w-14 disabled:opacity-35"
+                  onClick={() => a.seekBy(15)}
+                  disabled={p.delay.atLiveEdge && p.delay.ahead < 1.2}
+                  aria-label="Вперёд на 15 секунд к прямому эфиру"
+                  title="Вперёд на 15 секунд"
+                >
+                  <RotateCw size={22} />
+                  <span className="absolute text-[0.55rem] font-extrabold">15</span>
+                </button>
+              ) : null}
               <button type="button" className="stage-btn !h-14 !w-14" onClick={a.next} aria-label="Следующая"><SkipForward size={25} fill="currentColor" strokeWidth={2.2} /></button>
             </div>
 
@@ -768,7 +822,7 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, o
       {tab === "about" && (
         <div key="a" className="page-enter">
           <dl className="divide-y divide-current/10 text-sm">
-            {([["Название", s.name], ["Тип", `${KIND_LABEL[s.kind]}${s.bitrate ? ` · ${s.bitrate} кбит/с` : ""}`], ["Жанр", s.genre], ["Настроение", s.mood], ["Город", s.city]] as const).map(([k, v]) => (
+            {([["Название", s.name], ["Тип", `${kindChipLabel(s)}${kindChipBitrate(s) ?? ""}`], ["Жанр", s.genre], ["Настроение", s.mood], ["Город", s.city]] as const).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 py-2.5"><dt className="opacity-60">{k}</dt><dd className="min-w-0 truncate text-right font-semibold">{v || "—"}</dd></div>
             ))}
             {!isAmbient && (
@@ -814,3 +868,294 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, o
     </section>
   );
 }
+
+/* =========================== Машина времени прямого эфира =========================== */
+
+/**
+ * «Машина времени» — бонус-фича, поэтому занимает ровно одну строку с одной кнопкой:
+ * на живом краю кнопка отматывает эфир на 30 с назад; отмотав, той же кнопкой возвращает в эфир.
+ */
+function TimeMachineChip({
+  delay,
+  paused,
+  onSeekBehind,
+  onJumpToLive,
+}: {
+  delay: NonNullable<PlayerSnapshot["delay"]>;
+  paused: boolean;
+  onSeekBehind: (behindSec: number) => void;
+  onJumpToLive: () => void;
+}) {
+  const maxWin = Math.max(5, Math.round(delay.windowSec));
+  const behind = Math.min(maxWin, Math.max(0, delay.ahead));
+  const liveNow = delay.atLiveEdge && !paused && behind < 2.2;
+
+  if (liveNow) {
+    return (
+      <button
+        type="button"
+        data-testid="time-machine-bar"
+        disabled={delay.rewindable < 1.2}
+        onClick={() => onSeekBehind(30)}
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-current/12 px-2 py-1 text-[0.62rem] font-extrabold uppercase tracking-wider transition hover:bg-current/22 active:scale-95 disabled:opacity-35 tnum"
+        title={`Отмотать эфир на 30 секунд назад (буфер ${maxWin} с)`}
+      >
+        <RotateCcw size={11} />
+        −30 с
+      </button>
+    );
+  }
+  return (
+      <button
+        type="button"
+        data-testid="jump-to-live-btn"
+        onClick={onJumpToLive}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--st-fg)] px-2 py-1 text-[0.62rem] font-extrabold uppercase tracking-wider text-[var(--st-bg)] transition hover:opacity-90 active:scale-95 tnum"
+      title={`Вернуться на край живого эфира (отставание −${Math.round(behind)} с)`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+      В эфир
+    </button>
+  );
+}
+
+/* =========================== Скорость выпусков и подкастов =========================== */
+
+const SPEED_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+function VodSpeedControl({ rate, onRate }: { rate: number; onRate: (r: number) => void }) {
+  return (
+    <div
+      data-testid="podcast-speed-bar"
+      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+    >
+      <span className="inline-flex shrink-0 items-center gap-1 text-[0.68rem] font-bold opacity-60">
+        <Gauge size={12} /> Скорость
+      </span>
+      {SPEED_STEPS.map((step) => {
+        const active = Math.abs(rate - step) < 0.03;
+        return (
+          <button
+            key={step}
+            type="button"
+            data-testid={`speed-${step}`}
+            onClick={() => onRate(step)}
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-[0.66rem] font-extrabold transition active:scale-95 tnum",
+              active
+                ? "bg-[var(--st-fg)] text-[var(--st-bg)] shadow-sm"
+                : "bg-current/10 hover:bg-current/18 opacity-75"
+            )}
+            aria-pressed={active}
+          >
+            {step}×
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* =========================== Распознавание трека из эфира =========================== */
+
+function TrackRecognizerCard({
+  stationId,
+  disabled,
+  onSaveTrack,
+}: {
+  stationId: string;
+  disabled?: boolean;
+  onSaveTrack: (track?: { title: string; artist?: string; logo?: string }) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<RecognizeProgress | null>(null);
+  const [matched, setMatched] = useState<RecognizedTrackPayload | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [savedOnce, setSavedOnce] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    setProgress(null);
+    setMatched(null);
+    setStatusNote(null);
+    setLyricsOpen(false);
+    setSavedOnce(false);
+  }, [stationId]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const handleRun = async () => {
+    if (busy) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setBusy(false);
+      setProgress(null);
+      return;
+    }
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    setBusy(true);
+    setStatusNote(null);
+    setLyricsOpen(false);
+    setSavedOnce(false);
+    setProgress({ stage: "capturing", pct: 10, label: "Слушаем эфир…" });
+    try {
+      const res = await player.recognizeTrack(ctl.signal, (p) => setProgress(p));
+      if (ctl.signal.aborted) return;
+      if (res.status === "matched") {
+        setMatched(res.track);
+        setStatusNote(null);
+      } else if (res.status === "no_matches") {
+        setMatched(null);
+        setStatusNote("Не удалось узнать композицию (возможно, в эфире речь, джингл или редкий ремикс)");
+      } else if (res.status === "silent") {
+        setMatched(null);
+        setStatusNote("В потоке сейчас тишина — попробуйте через пару секунд");
+      } else if (res.status === "error") {
+        setMatched(null);
+        setStatusNote(res.message);
+      }
+    } finally {
+      if (abortRef.current === ctl) {
+        abortRef.current = null;
+        setBusy(false);
+        setProgress(null);
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="recognize-track-btn"
+          disabled={disabled && !busy}
+          onClick={() => void handleRun()}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-extrabold transition active:scale-[0.98] disabled:opacity-40",
+            busy
+              ? "border-current/25 bg-[var(--st-fg)] text-[var(--st-bg)] shadow-md"
+              : "border-current/15 bg-current/[0.08] hover:bg-current/[0.14]"
+          )}
+          title="Акустическое распознавание музыки прямо из потока (без микрофона)"
+        >
+          <AudioLines size={15} className={cn(busy && "animate-pulse")} />
+          <span>{busy ? progress?.label || "Слушаем эфир…" : "Распознать трек"}</span>
+          {busy && <X size={13} className="ml-0.5 opacity-75" />}
+        </button>
+
+        {statusNote && !busy && (
+          <span data-testid="recognize-status-note" className="text-xs font-medium opacity-70">
+            {statusNote}
+          </span>
+        )}
+      </div>
+
+      {matched && (
+        <div
+          data-testid="recognized-track-card"
+          className="rounded-2xl border border-current/15 bg-current/[0.08] p-3 backdrop-blur-xl"
+          style={{ animation: "rise .35s var(--ease) both" }}
+        >
+          <div className="flex items-center gap-3">
+            {matched.coverUrl ? (
+              <img
+                src={matched.coverUrl}
+                alt=""
+                className="h-14 w-14 shrink-0 rounded-xl object-cover shadow-md"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-current/12">
+                <AudioLines size={22} />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="mb-0.5 flex items-center gap-1.5">
+                <span className="rounded-full bg-current/15 px-2 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider">
+                  {matched.provider === "shazam" ? "Shazam" : "AudD"}
+                </span>
+                {(matched.album || matched.year) && (
+                  <span className="truncate text-[0.68rem] opacity-65">
+                    {[matched.album, matched.year].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </div>
+              <div className="truncate font-display text-[0.98rem] font-bold leading-tight">{matched.title}</div>
+              <div className="truncate text-xs font-semibold opacity-75">{matched.artist}</div>
+            </div>
+            <button
+              type="button"
+              aria-label="Скрыть карточку распознавания"
+              onClick={() => setMatched(null)}
+              className="stage-btn !h-8 !w-8 shrink-0 opacity-65 hover:opacity-100"
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="save-recognized-btn"
+              onClick={() => {
+                onSaveTrack({
+                  title: matched.title,
+                  artist: matched.artist,
+                  logo: matched.coverUrl ?? undefined,
+                });
+                setSavedOnce(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--st-fg)] px-3 py-1.5 text-xs font-bold text-[var(--st-bg)] transition hover:opacity-90 active:scale-95"
+            >
+              {savedOnce ? <Check size={13} /> : <BookmarkPlus size={13} />}
+              {savedOnce ? "В сохранённых" : "Сохранить в треки"}
+            </button>
+            <button
+              type="button"
+              onClick={() => copyToClipboard(`${matched.artist} — ${matched.title}`, "Название трека скопировано")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-current/12 px-2.5 py-1.5 text-xs font-bold transition hover:bg-current/20"
+            >
+              <Copy size={13} /> Копировать
+            </button>
+            {matched.lyrics && (
+              <button
+                type="button"
+                onClick={() => setLyricsOpen((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition",
+                  lyricsOpen ? "bg-current/25" : "bg-current/12 hover:bg-current/20"
+                )}
+              >
+                <FileText size={13} /> Текст песни
+              </button>
+            )}
+            {(matched.appleMusicUrl || matched.shazamUrl || matched.youtubeSearchUrl) && (
+              <a
+                href={matched.appleMusicUrl || matched.shazamUrl || matched.youtubeSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl bg-current/12 px-2.5 py-1.5 text-xs font-bold transition hover:bg-current/20"
+              >
+                <ExternalLink size={13} /> {matched.appleMusicUrl ? "Apple Music" : matched.shazamUrl ? "Shazam" : "YouTube"}
+              </a>
+            )}
+          </div>
+
+          {lyricsOpen && matched.lyrics && (
+            <pre className="mt-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/20 p-3 font-sans text-xs leading-relaxed opacity-90">
+              {matched.lyrics}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+

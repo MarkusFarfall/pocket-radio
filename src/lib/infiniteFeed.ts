@@ -368,7 +368,7 @@ function mapAlbumToFeed(a: Album): FeedItem {
     title: a.title,
     subtitle: a.creator || "Сборник Archive.org",
     description: [a.year, a.trackCount && a.trackCount > 1 ? `${a.trackCount} дорожек` : "Релиз для скачивания"].filter(Boolean).join(" · "),
-    art: a.cover,
+    art: a.cover || `https://archive.org/services/img/${encodeURIComponent(a.id)}`,
     durationSec: 0,
     publishedAt: a.year ? `${a.year}-01-01` : "",
     canDownload: true,
@@ -422,6 +422,60 @@ export interface FeedBatchResult {
  * Подгружает следующую порцию бесконечной ленты, вращая тематические семена и страницы источников.
  * Устойчива к сбоям отдельных API (`Promise.allSettled`).
  */
+
+/** Медленный/зависший API не должен задерживать всю партию: дедлайн на источник. */
+function withDeadline<T>(p: Promise<T>, fallback: T, ms = 7000): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      }
+    );
+  });
+}
+
+/* --- Прогрев следующей порции ленты: доскроллили — следующая партия уже готова --- */
+
+const batchCache = new Map<string, FeedBatchResult>();
+const batchInFlight = new Map<string, Promise<FeedBatchResult>>();
+const BATCH_CACHE_LIMIT = 24;
+
+function batchCacheKey(cfg: FeedQueryConfig, step: number): string {
+  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), step].join("|");
+}
+
+function rememberBatch(key: string, value: FeedBatchResult) {
+  if (batchCache.size >= BATCH_CACHE_LIMIT) {
+    const oldest = batchCache.keys().next().value;
+    if (oldest !== undefined) batchCache.delete(oldest);
+  }
+  batchCache.set(key, value);
+}
+
+/** Фоново греет следующую порцию ленты для текущей сессии (категория/поиск/фильтры). */
+export function prefetchNextFeedBatch(cfg: FeedQueryConfig, cursor: FeedCursor): void {
+  const key = batchCacheKey(cfg, cursor.step);
+  if (batchCache.has(key) || batchInFlight.has(key)) return;
+  // Клон курсора: prefetch не двигает настоящий курсор и не портит дедупликацию
+  const clone: FeedCursor = { step: cursor.step, seen: new Set(cursor.seen), exhaustedCount: cursor.exhaustedCount };
+  const job = fetchNextFeedBatch(cfg, clone)
+    .then((res) => {
+      rememberBatch(key, res);
+      return res;
+    })
+    .catch(() => ({ items: [], hasMore: true }))
+    .finally(() => {
+      batchInFlight.delete(key);
+    });
+  batchInFlight.set(key, job);
+}
+
 export async function fetchNextFeedBatch(
   cfg: FeedQueryConfig,
   cursor: FeedCursor,
@@ -430,6 +484,15 @@ export async function fetchNextFeedBatch(
   const cat = FEED_CATEGORIES.find((c) => c.id === cfg.category) ?? FEED_CATEGORIES[0];
   const step = cursor.step;
   cursor.step = step + 1;
+
+  // Если порцию уже прогрели фоном (prefetchNextFeedBatch) — отдаем мгновенно
+  const cacheKey = batchCacheKey(cfg, step);
+  const cachedBatch = batchCache.get(cacheKey);
+  if (cachedBatch) {
+    batchCache.delete(cacheKey);
+    registerUnique(cursor, cachedBatch.items);
+    return cachedBatch;
+  }
 
   const activeSources = new Set<FeedSourceId>(cfg.sources.length ? cfg.sources : ALL_FEED_SOURCES);
   const wantPodcasts = cfg.content !== "music" && activeSources.has("podcasts");
@@ -543,10 +606,11 @@ export async function fetchNextFeedBatch(
     }
   }
 
+  // Медленный/зависший API не задерживает всю партию: у каждого источника дедлайн 7 с
   const [epGroups, trGroups, spotGroups] = await Promise.all([
-    Promise.all(epJobs),
-    Promise.all(trJobs),
-    Promise.all(spotJobs),
+    Promise.all(epJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
+    Promise.all(trJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
+    Promise.all(spotJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
   ]);
 
   if (signal?.aborted) {

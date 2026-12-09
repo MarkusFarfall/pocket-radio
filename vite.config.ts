@@ -2,8 +2,8 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type Connect } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Readable } from "node:stream";
-import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import streamHandler from "./api/stream";
+import recognizeHandler from "./api/recognize";
 
 const radioGardenProxy = {
   target: "https://radio.garden",
@@ -62,73 +62,33 @@ const proxy = {
   "/api/archive-file": archiveFileProxy,
 };
 
-/* Same-origin поток-прокси для эквалайзера (prod-вариант — api/stream.ts):
-   браузер не даёт Web Audio обрабатывать cross-origin звук без CORS, поэтому
-   при провале CORS-пробы EQ-элемент играет поток через /api/stream?u=… */
-const PRIVATE_HOST = /^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|\[fc|f[cd][0-9a-f]{2}:)/i;
-const STREAM_PASSTHROUGH = ["content-type", "content-length", "accept-ranges", "content-range", "icy-name", "icy-genre", "icy-br", "icy-url"];
-
-async function streamProxyMiddleware(req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction): Promise<void> {
-  if (!req.url?.startsWith("/api/stream")) return next();
-  const raw = new URL(req.url, "http://proxy.local").searchParams.get("u");
-  if (!raw) {
-    res.writeHead(400).end("missing u");
+async function localApiMiddleware(req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction): Promise<void> {
+  const url = req.url ?? "";
+  if (url.startsWith("/api/stream")) {
+    await streamHandler(req, res);
     return;
   }
-  let target: URL;
-  try {
-    target = new URL(raw);
-  } catch {
-    res.writeHead(400).end("bad u");
+  if (url.startsWith("/api/recognize")) {
+    await recognizeHandler(req, res);
     return;
   }
-  if (!/^https?:$/.test(target.protocol) || PRIVATE_HOST.test(target.hostname)) {
-    res.writeHead(400).end("forbidden");
-    return;
-  }
-  try {
-    const headers: Record<string, string> = { "User-Agent": "PocketRadio/1.0 (equalizer proxy)", Accept: "*/*" };
-    if (req.headers.range) headers.Range = req.headers.range;
-    const upstream = await fetch(target, { headers, redirect: "follow" });
-    const out: Record<string, string> = { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" };
-    for (const name of STREAM_PASSTHROUGH) {
-      const value = upstream.headers.get(name);
-      if (value) out[name] = value;
-    }
-    res.writeHead(upstream.status, out);
-    if (!upstream.body) {
-      res.end();
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      const pipe = Readable.fromWeb(upstream.body as unknown as NodeWebReadableStream<Uint8Array>);
-      pipe.on("error", () => {
-        try { res.end(); } catch { /* уже закрыт */ }
-        resolve();
-      });
-      pipe.pipe(res);
-      res.on("close", () => resolve());
-    });
-  } catch {
-    if (!res.headersSent) res.writeHead(502);
-    res.end("upstream failed");
-  }
+  next();
 }
 
-function streamProxyPlugin(): Plugin {
+function localApiPlugin(): Plugin {
   return {
-    name: "pr-stream-proxy",
+    name: "pr-local-api",
     configureServer(server) {
-      server.middlewares.use(streamProxyMiddleware);
+      server.middlewares.use(localApiMiddleware);
     },
     configurePreviewServer(server) {
-      server.middlewares.use(streamProxyMiddleware);
+      server.middlewares.use(localApiMiddleware);
     },
   };
 }
 
 export default defineConfig({
-  plugins: [streamProxyPlugin(), react(), tailwindcss()],
+  plugins: [localApiPlugin(), react(), tailwindcss()],
   build: {
     rollupOptions: {
       output: {

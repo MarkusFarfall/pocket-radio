@@ -132,6 +132,12 @@
 }
 .modal-panel { animation: modal-in 0.45s var(--ease) both; }
 .modal-panel[data-closing="true"] { animation: modal-out 0.26s ease both; }
+/* Модальные панели под живым фоном — матовое стекло с управляемой размытостью (--bg-blur) */
+:root[data-dynbg="on"] .modal-panel {
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.18);
+  -webkit-backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.18);
+}
 @media (max-width: 767px) {
   .modal-panel { animation: sheet-in 0.5s var(--ease) both; }
   .modal-panel[data-closing="true"] { animation: sheet-out 0.28s cubic-bezier(0.5, 0, 0.9, 0.4) both; }
@@ -293,6 +299,18 @@
   :root[data-dynbg="on"] .hero-soft {
     background: color-mix(in oklab, var(--hero-bg) 78%, transparent);
     box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+  }
+  /* Обложки-плейсхолдеры под живым фоном становятся полупрозрачным стеклом: подкасты,
+     офлайн-музыка и станции выглядят единообразно и просвечивают шейдер, как карточки. */
+  :root[data-dynbg="on"] .art:not([data-has-full]):not(.art-glass) {
+    background: oklch(0.9 0.085 var(--h) / 0.42);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.1) inset;
+  }
+  :root[data-dynbg="on"] .art:not([data-has-full]):not(.art-glass)::before {
+    opacity: 0;
+  }
+  :root.dark[data-dynbg="on"] .art:not([data-has-full]):not(.art-glass) {
+    background: oklch(0.42 0.09 var(--h) / 0.5);
   }
   .card-hover { transition: transform 0.35s var(--spring), border-color 0.2s, background-color 0.2s; }
   .card-hover:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
@@ -593,8 +611,8 @@
   .seg-dock {
     background: color-mix(in oklab, var(--surface) 86%, transparent);
     border-color: color-mix(in oklab, var(--ink) 12%, var(--line));
-    backdrop-filter: blur(18px) saturate(1.28);
-    -webkit-backdrop-filter: blur(18px) saturate(1.28);
+    backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
+    -webkit-backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
     box-shadow: 0 12px 32px -14px rgb(0 0 0 / 0.28), 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
   }
 
@@ -606,8 +624,8 @@
     padding: 0.7rem 0.8rem;
     background: color-mix(in oklab, var(--surface) 88%, transparent);
     border: 1px solid color-mix(in oklab, var(--ink) 11%, var(--line));
-    backdrop-filter: blur(18px) saturate(1.28);
-    -webkit-backdrop-filter: blur(18px) saturate(1.28);
+    backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
+    -webkit-backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
     box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.26), 0 1px 0 0 rgb(255 255 255 / 0.07) inset;
     transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
   }

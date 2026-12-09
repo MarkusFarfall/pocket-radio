@@ -208,7 +208,7 @@ export const Cover = memo(function Cover({
           {Icon ? (
             <Icon strokeWidth={1.7} style={{ width: "46%", height: "46%" }} />
           ) : (
-            <span className="art-monogram font-display font-bold uppercase leading-none tracking-tight" style={{ fontSize: "38cqw" }}>
+            <span className="art-monogram font-display font-bold uppercase leading-none tracking-tight" style={{ fontSize: "round(up, 38cqw, 1px)" }}>
               {initials(s.name)}
             </span>
           )}

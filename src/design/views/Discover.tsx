@@ -140,7 +140,7 @@ export function Discover(p: DiscoverProps) {
       </div>
 
       {/* Планшет / десктоп: парящая полупрозрачная капсула без прямоугольной подложки */}
-      <div className="sticky top-2 z-20 hidden overflow-x-auto py-1 no-scrollbar md:block">
+      <div className="sticky top-2 z-30 hidden overflow-x-auto py-1 no-scrollbar md:block">
         <div
           className="seg seg-dock min-w-max"
           style={{ ["--n" as string]: TABS.length, ["--i" as string]: TABS.findIndex((t) => t[0] === sub) }}

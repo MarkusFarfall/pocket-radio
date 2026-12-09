@@ -946,6 +946,52 @@ export async function inspectAlbum(id: string): Promise<AlbumInspection> {
   return { count: discTracks.length, cover: imageUrl(id, meta.files), source: discTracks.length ? "cd-image" : undefined, issue: discTracks.length ? undefined : unavailableAudio(meta) };
 }
 
+/* --- Ленивая дозагрузка меты альбома для карточек ленты: «сколько треков» + честная обложка --- */
+
+const albumMetaCache = new Map<string, { count?: number; cover?: string }>();
+const albumMetaInFlight = new Map<string, Promise<{ count?: number; cover?: string }>>();
+let albumMetaActive = 0;
+const albumMetaWaiters: (() => void)[] = [];
+
+/** Мягкое ограничение параллелизма (максимум 4 карточки проверяются одновременно) — бережём сеть и IA. */
+async function withAlbumMetaSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (albumMetaActive >= 4) await new Promise<void>((res) => albumMetaWaiters.push(res));
+  albumMetaActive++;
+  try {
+    return await run();
+  } finally {
+    albumMetaActive--;
+    albumMetaWaiters.shift()?.();
+  }
+}
+
+/**
+ * Счетчик треков и обложка альбома для карточки без её открытия.
+ * Результат кэшируется на сессию; обложка мгновенно падает на services/img превью Archive.org.
+ */
+export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: string }> {
+  const cached = albumMetaCache.get(id);
+  if (cached) return Promise.resolve(cached);
+  let inFlight = albumMetaInFlight.get(id);
+  if (!inFlight) {
+    inFlight = withAlbumMetaSlot(() => inspectAlbum(id))
+      .then((r) => {
+        const value = {
+          count: r.count && r.count > 0 ? r.count : undefined,
+          cover: r.cover || `https://archive.org/services/img/${encodeURIComponent(id)}`,
+        };
+        albumMetaCache.set(id, value);
+        return value;
+      })
+      .catch(() => ({ count: undefined, cover: undefined }))
+      .finally(() => {
+        albumMetaInFlight.delete(id);
+      });
+    albumMetaInFlight.set(id, inFlight);
+  }
+  return inFlight;
+}
+
 function hash36(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;

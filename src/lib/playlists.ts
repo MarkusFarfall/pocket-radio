@@ -11,7 +11,7 @@ import { exportM3U } from "./m3u";
 import { isLanUrl, uid } from "./templates";
 import { gotoPlaylist } from "./picker";
 import { toast } from "./toast";
-import type { FallbackInfo, Playlist, PlaylistFollow, PlaylistItem, Station } from "./types";
+import type { FallbackInfo, Playlist, PlaylistFollow, PlaylistItem, PodcastAutoDownloadMode, Station } from "./types";
 import { snapshotImage } from "./images";
 import { markSyncKey } from "./syncBus";
 import { playlistDocKey } from "./syncKeys";
@@ -117,12 +117,22 @@ function dedupe(items: PlaylistItem[]): PlaylistItem[] {
 
 function normalizeFollow(follow?: PlaylistFollow): PlaylistFollow | undefined {
   if (!follow) return undefined;
+  const autoDownload: PodcastAutoDownloadMode | undefined =
+    follow.autoDownload === "latest-1" || follow.autoDownload === "latest-3" || follow.autoDownload === "off"
+      ? follow.autoDownload
+      : undefined;
+  const unseenIds = Array.isArray(follow.unseenIds)
+    ? Array.from(new Set(follow.unseenIds.filter((id): id is string => typeof id === "string" && id.length > 0))).slice(0, 100)
+    : undefined;
   return {
     ...follow,
     name: fixText(follow.name),
     artist: fixText(follow.artist),
     genre: fixText(follow.genre),
     art: usableArtwork(follow.art) ?? "",
+    ...(typeof follow.autoCheck === "boolean" ? { autoCheck: follow.autoCheck } : {}),
+    ...(autoDownload ? { autoDownload } : {}),
+    ...(unseenIds?.length ? { unseenIds } : { unseenIds: undefined }),
   };
 }
 
@@ -495,24 +505,108 @@ export async function removeOffline(items: PlaylistItem[], playlistId: string): 
 
 /* ------------------------------------ подписки на подкасты ------------------------------------ */
 
-/** Подтягивает новые серии подписки и кладёт их в начало. Возвращает число новых. */
-export async function refreshFollow(p: Playlist): Promise<number> {
+/**
+ * Подтягивает метаданные новых серий подписки и кладёт их в начало списка БЕЗ скачивания аудио по умолчанию.
+ * Скачивание MP3 включается исключительно при явном выборе `follow.autoDownload` ("latest-1" | "latest-3").
+ */
+export async function refreshFollow(
+  p: Playlist,
+  opts: { markUnseen?: boolean; honorAutoDownload?: boolean; dataSaver?: boolean } = {}
+): Promise<number> {
   const f = p.follow;
   if (!f) return 0;
   const eps = await showEpisodes({ id: f.showId, name: f.name, artist: f.artist, art: f.art, genre: f.genre, episodes: 0 }, f.country, undefined, 60);
   const have = new Set(p.items.map((i) => i.id));
   const fresh = eps.filter((e) => !have.has(e.id)).map(episodeToItem);
   let coverCandidate: string | undefined;
+  let autoDlMode: PodcastAutoDownloadMode = f.autoDownload ?? "off";
   await mutate(p.id, (pl) => {
     pl.items = [...fresh, ...pl.items];
     if (!pl.cover && f.art) {
       pl.cover = f.art;
       coverCandidate = f.art;
     }
-    if (pl.follow) pl.follow.checkedAt = Date.now();
+    if (pl.follow) {
+      pl.follow.checkedAt = Date.now();
+      autoDlMode = pl.follow.autoDownload ?? "off";
+      if (opts.markUnseen && fresh.length > 0) {
+        const merged = [...fresh.map((i) => i.id), ...(pl.follow.unseenIds ?? [])];
+        pl.follow.unseenIds = Array.from(new Set(merged)).slice(0, 100);
+      }
+    }
   });
   if (coverCandidate) snapshotPlaylistCover(p.id, coverCandidate);
+
+  if (opts.honorAutoDownload && !opts.dataSaver && fresh.length > 0 && (autoDlMode === "latest-1" || autoDlMode === "latest-3")) {
+    const cap = autoDlMode === "latest-3" ? 3 : 1;
+    for (const item of fresh.slice(0, cap)) {
+      if (!quickProgress.has(item.id)) {
+        quickProgress.set(item.id, 0);
+        quickQueue.push({ item, playlistId: p.id });
+      }
+    }
+    emitQuick();
+    void runQuickWorker();
+  }
+
   return fresh.length;
+}
+
+/** Настройка политики проверки и автоскачивания новых выпусков подписки (по умолчанию autoDownload = "off"). */
+export async function setFollowOptions(
+  playlistId: string,
+  patch: { autoCheck?: boolean; autoDownload?: PodcastAutoDownloadMode }
+): Promise<void> {
+  await mutate(playlistId, (pl) => {
+    if (!pl.follow) return;
+    if (typeof patch.autoCheck === "boolean") pl.follow.autoCheck = patch.autoCheck;
+    if (patch.autoDownload) pl.follow.autoDownload = patch.autoDownload;
+  });
+}
+
+/** Снимает отметку «новый выпуск» со всех или указанных серий подписки. */
+export async function markFollowEpisodesSeen(playlistId: string, episodeIds?: string[]): Promise<void> {
+  await mutate(playlistId, (pl) => {
+    if (!pl.follow?.unseenIds?.length) return;
+    if (!episodeIds) {
+      delete pl.follow.unseenIds;
+      return;
+    }
+    const drop = new Set(episodeIds);
+    const left = pl.follow.unseenIds.filter((id) => !drop.has(id));
+    if (left.length) pl.follow.unseenIds = left;
+    else delete pl.follow.unseenIds;
+  });
+}
+
+/**
+ * Фоновая проверка свежих выпусков подписок (только лёгкий JSON метаданных, без загрузки аудио).
+ * Закладывает готовую базу для ленты/бейджей «Новые выпуски» при запуске приложения.
+ */
+export async function checkDuePodcastFollows(
+  opts: { minAgeMs?: number; dataSaver?: boolean } = {}
+): Promise<{ checked: number; added: number }> {
+  if (!connectivity.isOnline()) return { checked: 0, added: 0 };
+  const minAge = opts.minAgeMs ?? 4 * 60 * 60 * 1000;
+  const now = Date.now();
+  const all = await listPlaylists();
+  const due = all.filter((p) => p.follow && p.follow.autoCheck !== false && now - (p.follow.checkedAt || 0) >= minAge);
+  let checked = 0;
+  let added = 0;
+  for (const pl of due) {
+    if (!connectivity.isOnline()) break;
+    try {
+      added += await refreshFollow(pl, {
+        markUnseen: true,
+        honorAutoDownload: true,
+        dataSaver: opts.dataSaver,
+      });
+      checked++;
+    } catch {
+      /* ошибка одного фида не прерывает остальные подписки */
+    }
+  }
+  return { checked, added };
 }
 
 /* ------------------------ Быстрое скачивание в 1 клик (лента Обзора) ------------------------ */

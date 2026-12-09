@@ -89,7 +89,15 @@ export function useDynamicBgStatus(): DynamicBgTelemetry {
 }
 
 let cachedHardwareBaseTier: QualityTier | null = null;
+let cachedSoftwareRender: boolean | null = null;
 const sessionAutoTier: Partial<Record<DynamicBgSceneId, QualityTier>> = {};
+
+/** Программный WebGL (SwiftShader/llvmpipe и т.п.) или отсутствие WebGL: холст рендерим редко и дёшево. */
+function isSoftwareRenderer(): boolean {
+  if (cachedSoftwareRender !== null) return cachedSoftwareRender;
+  detectHardwareBaseTier();
+  return cachedSoftwareRender ?? false;
+}
 
 /** Однократно определяет базовый уровень GPU устройства и сразу отпускает временный контекст. */
 function detectHardwareBaseTier(): QualityTier {
@@ -108,6 +116,7 @@ function detectHardwareBaseTier(): QualityTier {
     probe.height = 1;
     const gl = (probe.getContext("webgl2") || probe.getContext("webgl")) as WebGLRenderingContext | null;
     if (!gl) {
+      cachedSoftwareRender = true;
       cachedHardwareBaseTier = 0;
       return 0;
     }
@@ -116,8 +125,9 @@ function detectHardwareBaseTier(): QualityTier {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
 
     if (/swiftshader|llvmpipe|software|basic render|offscreen|lavapipe/i.test(renderer)) {
-      cachedHardwareBaseTier = 1;
-      return 1;
+      cachedSoftwareRender = true;
+      cachedHardwareBaseTier = 0;
+      return 0;
     }
     const cores = nav.hardwareConcurrency || 6;
     const mem = nav.deviceMemory || 8;
@@ -275,6 +285,11 @@ export function DynamicBackground({
 
     let tier: QualityTier =
       variant === "preview" ? 1 : resolveFixedTier(latestRef.current.qualityMode, scene);
+    // Программный WebGL: даже «auto» стартует с самого лёгкого уровня — иначе первые секунды
+    // рендер съедает весь кадровый бюджет (видно как рваные анимации интерфейса и клики).
+    if (variant !== "preview" && latestRef.current.qualityMode === "auto" && isSoftwareRenderer()) {
+      tier = 0;
+    }
     let ceilingTier: QualityTier = 3;
     let ceilingUnlockAt = 0;
     let lastUpgradeAt = -99999;
@@ -557,6 +572,18 @@ export function DynamicBackground({
     let solidStreak = 0;
     let staticRendered = false;
     let idleSettledFrames = 0;
+    // Аварийный ограничитель для очень слабых рендеров (SwiftShader, слабые телефоны):
+    // если даже на tier 0 FPS < 10, рендерим фон не чаще 10 FPS, но НЕ останавливаем rAF —
+    // страница остаётся отзывчивой, а холст просто обновляется реже.
+    let lowFpsStreak = 0;
+    let sustainedLowPerf = false;
+    let lowPerfProbing = false;
+    let lowPerfCapSince = 0;
+    if (variant !== "preview" && isSoftwareRenderer()) {
+      // SwiftShader/llvmpipe: сразу щадящий темп 10 FPS — страница остаётся отзывчивой.
+      sustainedLowPerf = true;
+      lowPerfCapSince = performance.now();
+    }
 
     const resetFpsCounters = (now: number) => {
       fpsWindowElapsed = 0;
@@ -643,6 +670,11 @@ export function DynamicBackground({
         minFrameMs = 28.5;
         targetFps = 30;
       }
+      if (sustainedLowPerf && !lowPerfProbing && qMode === "auto" && now - lowPerfCapSince >= 12_000) lowPerfProbing = true;
+      if (sustainedLowPerf && !lowPerfProbing) {
+        minFrameMs = 100;
+        targetFps = 10;
+      }
 
       const sinceLastMs = now - lastRenderTs;
       if (minFrameMs > 0 && sinceLastMs < minFrameMs) return;
@@ -703,6 +735,27 @@ export function DynamicBackground({
           const expectedFps = targetFps;
           fpsWindowElapsed = 0;
           fpsWindowFrames = 0;
+
+          // Аварийный ограничитель: на tier 0 всё ещё < 10 FPS — переходим в щадящий режим 10 FPS
+          // с периодической пробой (раз в ~12 с), чтобы умеющие быстрее устройства сами возвращали 60 FPS.
+          if (qMode === "auto" && !reduceMotion) {
+            if (lowPerfProbing) {
+              lowPerfProbing = false;
+              lowPerfCapSince = now;
+              if (measuredFps >= 18 || tier > 0) {
+                lowFpsStreak = 0;
+                sustainedLowPerf = false;
+              }
+            } else if (tier === 0 && measuredFps < 10) {
+              if (++lowFpsStreak >= 2 && staticRendered && !sustainedLowPerf) {
+                sustainedLowPerf = true;
+                lowPerfCapSince = now;
+              }
+            } else if (measuredFps >= 18 || tier > 0) {
+              lowFpsStreak = 0;
+              sustainedLowPerf = false;
+            }
+          }
 
           if (isPrimaryCanvas() && now - lastTelemetryTs > 800) {
             lastTelemetryTs = now;

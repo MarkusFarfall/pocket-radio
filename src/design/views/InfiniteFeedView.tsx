@@ -22,7 +22,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { albumTracks, type Album, type AlbumContents } from "../../lib/archive";
+import { albumTracks, ensureAlbumMeta, type Album, type AlbumContents } from "../../lib/archive";
 import {
   ALL_FEED_SOURCES,
   createFeedCursor,
@@ -30,6 +30,7 @@ import {
   fetchNextFeedBatch,
   filterAndSortFeed,
   getSavedFeedSession,
+  prefetchNextFeedBatch,
   isFeedItemCached,
   setSavedFeedSession,
   type FeedCategoryId,
@@ -228,6 +229,11 @@ export function InfiniteFeed({
         );
         if (ctl.signal.aborted) return;
 
+        // Прогреваем следующую порцию заранее: доскролл откроется мгновенно
+        if (res.hasMore && offlineFilter !== "cached") {
+          prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources }, cursorRef.current);
+        }
+
         setItems((prev) => {
           const next = reset ? res.items : [...prev, ...res.items];
           setSavedFeedSession({
@@ -247,7 +253,7 @@ export function InfiniteFeed({
         }
       }
     },
-    [online, debouncedQ, category, content, country, sources, sessionKey]
+    [online, debouncedQ, category, content, country, sources, sessionKey, offlineFilter]
   );
 
   // Перезапуск потока при смене поискового запроса, темы, типа контента или источников
@@ -407,6 +413,14 @@ export function InfiniteFeed({
   const [openedAlbum, setOpenedAlbum] = useState<Album | null>(null);
   const [albumData, setAlbumData] = useState<AlbumContents | null>(null);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
+  // Активный трек открытого альбома — для честной индикации «играет/пауза» в списке дорожек
+  const albumCurrentTrack = useMemo(() => {
+    if (!albumData?.tracks.length) return undefined;
+    return albumData.tracks.find((t) => {
+      const sid = itemStationId(t.id);
+      return !!activeStation && (activeStation.id === sid || activeStation.id === t.id);
+    });
+  }, [albumData, activeStation]);
 
   useEffect(() => {
     if (!openedAlbum) {
@@ -472,7 +486,7 @@ export function InfiniteFeed({
   return (
     <div className="space-y-4" data-discover-panel="feed">
       {/* Липкая стеклянная панель управления лентой (без острых углов поверх DynamicBG) */}
-      <div className="sticky-bar space-y-2.5">
+      <div className="sticky-bar space-y-2.5 !z-10 md:!top-[3.7rem]">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             className="min-w-full flex-1 sm:min-w-[14rem]"
@@ -524,8 +538,8 @@ export function InfiniteFeed({
           />
         </div>
 
-        {/* Быстрые чипы настроений и рубрик */}
-        <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 no-scrollbar">
+        {/* Быстрые чипы настроений и рубрик — переносятся строками, чтобы не листать их вбок */}
+        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-0.5">
           {FEED_CATEGORIES.map((cat) => (
             <Chip
               key={cat.id}
@@ -709,10 +723,10 @@ export function InfiniteFeed({
 
       {/* Содержимое бесконечной ленты */}
       {initialLoading ? (
-        <div className={cn(layout === "cards" ? "grid gap-3.5 md:grid-cols-2" : "card divide-y divide-line/60 p-1.5")}>
+        <div className={cn(layout === "cards" ? "grid gap-3 sm:grid-cols-2 sm:gap-3.5" : "card divide-y divide-line/60 p-1.5")}>
           {Array.from({ length: 8 }, (_, i) =>
             layout === "cards" ? (
-              <div key={i} className="card flex gap-3.5 p-4">
+              <div key={i} className="card flex gap-3.5 p-3 sm:p-4">
                 <i className="skeleton h-20 w-20 shrink-0 rounded-[22px]" />
                 <div className="min-w-0 flex-1 space-y-2.5 py-1">
                   <i className="skeleton block h-3 w-24 rounded" />
@@ -746,7 +760,7 @@ export function InfiniteFeed({
           </button>
         </EmptyState>
       ) : layout === "cards" ? (
-        <div className="grid gap-3.5 md:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-3.5">
           {visibleItems.map((entry, idx) => (
             <FeedCard
               key={entry.uid}
@@ -962,11 +976,27 @@ export function InfiniteFeed({
                     type="button"
                     className="btn btn-ink btn-pill"
                     onClick={() => {
+                      if (albumCurrentTrack) {
+                        handlePlayEntry(albumCurrentTrack);
+                        return;
+                      }
                       playFeedQueue(albumData.tracks, albumData.tracks[0], albumData.title, false);
                       setOpenedAlbum(null);
                     }}
                   >
-                    <Play size={16} fill="currentColor" strokeWidth={0} /> Слушать альбом
+                    {albumCurrentTrack && playStatus === "playing" ? (
+                      <>
+                        <Pause size={16} fill="currentColor" strokeWidth={0} /> Пауза
+                      </>
+                    ) : albumCurrentTrack ? (
+                      <>
+                        <Play size={16} fill="currentColor" strokeWidth={0} /> Продолжить
+                      </>
+                    ) : (
+                      <>
+                        <Play size={16} fill="currentColor" strokeWidth={0} /> Слушать альбом
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -987,14 +1017,36 @@ export function InfiniteFeed({
                 <ul className="card divide-y divide-line/60 p-1.5">
                   {albumData.tracks.map((tr, i) => {
                     const trCached = cachedIds.has(itemStationId(tr.id)) || cachedIds.has(tr.id);
+                    const trSid = itemStationId(tr.id);
+                    const trCur = !!activeStation && (activeStation.id === trSid || activeStation.id === tr.id);
+                    const trPlaying = trCur && playStatus === "playing";
+                    const trLoading = trCur && playStatus === "loading";
                     return (
-                      <li key={tr.id} className="row-hover flex items-center gap-2.5 rounded-2xl px-3 py-2">
+                      <li
+                        key={tr.id}
+                        className={cn(
+                          "row-hover flex items-center gap-2.5 rounded-2xl px-3 py-2 transition-colors",
+                          trCur && "bg-tint-soft/60 text-tint-strong dark:text-tint"
+                        )}
+                      >
                         <button
                           type="button"
-                          onClick={() => playFeedQueue(albumData.tracks, tr, albumData.title, false)}
+                          onClick={() => {
+                            if (trCur) handlePlayEntry(tr);
+                            else playFeedQueue(albumData.tracks, tr, albumData.title, false);
+                          }}
                           className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                          aria-label={trPlaying ? `Пауза ${tr.title}` : `Слушать ${tr.title}`}
                         >
-                          <span className="w-6 shrink-0 text-center text-xs font-semibold text-muted tnum">{i + 1}</span>
+                          <span className="grid w-6 shrink-0 place-items-center text-xs font-semibold tnum">
+                            {trLoading ? (
+                              <Loader2 size={14} className="animate-spin text-accent" />
+                            ) : trCur ? (
+                              <Eq active={trPlaying} className="!h-3.5 text-accent" />
+                            ) : (
+                              <span className="text-muted">{i + 1}</span>
+                            )}
+                          </span>
                           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{tr.title}</span>
                           {tr.duration ? <span className="text-xs text-muted tnum">{fmtClock(tr.duration)}</span> : null}
                         </button>
@@ -1028,6 +1080,25 @@ export function InfiniteFeed({
 }
 
 /* ------------------------ Карточка бесконечной ленты ------------------------ */
+/** Ленивая мета альбома для карточки: количество треков и обложка (кэш внутри archive.ts). */
+function useAlbumMeta(album: Album | null | undefined) {
+  const [meta, setMeta] = useState<{ count?: number; cover?: string } | null>(null);
+  const id = album?.id;
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    ensureAlbumMeta(id)
+      .then((m) => {
+        if (live) setMeta(m);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return meta;
+}
+
 function FeedCard({
   entry,
   idx,
@@ -1049,6 +1120,7 @@ function FeedCard({
   onOpenEpisodeShow: (ep: Episode, country: string) => void;
   onOpenAlbum: (album: Album) => void;
 }) {
+  const albumMeta = useAlbumMeta(entry.kind === "album" ? entry.album : null);
   // Витринные карточки целых шоу и альбомов
   if (entry.kind === "show" || entry.kind === "album") {
     const isShow = entry.kind === "show";
@@ -1065,7 +1137,7 @@ function FeedCard({
             aria-label={`Открыть ${entry.title}`}
           >
             <Cover
-              s={{ name: entry.title, logo: entry.art, icon: isShow ? "g:podcast" : "g:disc" }}
+              s={{ name: entry.title, logo: albumMeta?.cover || entry.art, icon: isShow ? "g:podcast" : "g:disc" }}
               size={84}
               radius={22}
               className="shadow-md"
@@ -1078,6 +1150,11 @@ function FeedCard({
                 {isShow ? "Подкаст-сериал" : "Альбом · Офлайн"}
               </span>
               <span className="text-xs opacity-65">{entry.sourceLabel}</span>
+              {!isShow && albumMeta?.count ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-0.5 text-[0.66rem] font-bold tnum">
+                  {albumMeta.count} {plural(albumMeta.count, "трек", "трека", "треков")}
+                </span>
+              ) : null}
             </div>
             <button
               type="button"
@@ -1123,7 +1200,7 @@ function FeedCard({
   return (
     <article
       className={cn(
-        "card card-hover rise flex flex-col justify-between gap-3.5 p-4",
+        "card card-hover rise flex flex-col justify-between gap-3.5 p-3 sm:p-4",
         isCurrent && "ring-2 ring-tint-strong/70 bg-tint-soft/35"
       )}
       style={{ ["--i" as string]: Math.min(idx % 10, 8) }}
@@ -1261,6 +1338,7 @@ function FeedListRow({
   onOpenShow: (show: Show, country: string) => void;
   onOpenAlbum: (album: Album) => void;
 }) {
+  const albumMeta = useAlbumMeta(entry.kind === "album" ? entry.album : null);
   if (entry.kind === "show" || entry.kind === "album") {
     const isShow = entry.kind === "show";
     return (
@@ -1274,14 +1352,21 @@ function FeedListRow({
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <Cover
-            s={{ name: entry.title, logo: entry.art, icon: isShow ? "g:podcast" : "g:disc" }}
+            s={{ name: entry.title, logo: albumMeta?.cover || entry.art, icon: isShow ? "g:podcast" : "g:disc" }}
             size={48}
             radius={24}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[0.93rem] font-semibold">{entry.title}</span>
             <span className="block truncate text-xs text-muted">
-              {[isShow ? "Подкаст-шоу" : "Альбом Archive.org", entry.subtitle, entry.description].filter(Boolean).join(" · ")}
+              {[
+                isShow ? "Подкаст-шоу" : "Альбом Archive.org",
+                !isShow && albumMeta?.count ? `${albumMeta.count} ${plural(albumMeta.count, "трек", "трека", "треков")}` : "",
+                entry.subtitle,
+                !albumMeta?.count ? entry.description : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </span>
         </button>

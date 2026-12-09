@@ -162,6 +162,8 @@ function VolumePopoverButton({
  * «Остров» — компактный плеер над контентом + сворачиваемая «Мини-капсула» в углу.
  * Нажатие на обложку/название в любом режиме раскрывает полноэкранную «Сцену» (Stage).
  */
+const MINI_SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75] as const;
+
 export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const compact = useCompactPlayer();
@@ -173,6 +175,34 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const loading = p.status === "loading";
   const error = p.status === "error";
   const delayPriming = !!(p.delay && p.delay.priming);
+  const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
+
+  // Свайп влево/вправо по мини-плееру на телефоне сворачивает его в мини-капсулу
+  const swipeTouch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const [swipeDx, setSwipeDx] = useState(0);
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t0 = e.touches[0];
+    swipeTouch.current = { x: t0.clientX, y: t0.clientY, t: Date.now() };
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    const st = swipeTouch.current;
+    if (!st) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    setSwipeDx(Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(dy) * 1.4 ? Math.max(-130, Math.min(130, dx)) : 0);
+  };
+  const onTouchEnd = () => {
+    const st = swipeTouch.current;
+    swipeTouch.current = null;
+    const dx = swipeDx;
+    setSwipeDx(0);
+    if (st && Math.abs(dx) >= 72 && Date.now() - st.t < 900) setCompactPlayer(true);
+  };
+  const onTouchCancel = () => {
+    swipeTouch.current = null;
+    setSwipeDx(0);
+  };
   const title = error ? "Не удалось подключиться" : p.meta?.title || s.name;
   const sub = error
     ? s.name
@@ -183,8 +213,20 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         : p.meta?.title
           ? p.meta.artist ? `${p.meta.artist} · ${s.name}` : s.name
           : p.isLive
-            ? p.delay ? `Прямой эфир · запас ${Math.round(p.delay.ahead)} с` : "Прямой эфир"
-            : "Выпуск";
+            ? timeShifted
+              ? `Запись эфира · −${Math.round(p.delay!.ahead)} с`
+              : p.delay && p.delay.windowSec >= 3
+                ? `Прямой эфир · буфер ${Math.round(p.delay.windowSec)} с`
+                : "Прямой эфир"
+            : p.rate !== 1
+              ? `Выпуск · ${p.rate}×`
+              : "Выпуск";
+
+  const cycleSpeed = () => {
+    const idx = MINI_SPEEDS.findIndex((v) => Math.abs(v - p.rate) < 0.03);
+    const next = MINI_SPEEDS[(idx + 1) % MINI_SPEEDS.length];
+    a.setRate(next);
+  };
   const open = () => {
     if (ref.current) onOpen(ref.current.getBoundingClientRect());
   };
@@ -274,7 +316,16 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   }
 
   return (
-    <div ref={ref} key="full" className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)} style={{ animation: "pop-in .5s var(--spring) both" }}>
+    <div
+      ref={ref}
+      key="full"
+      className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)}
+      style={{ animation: "pop-in .5s var(--spring) both", transform: swipeDx ? `translateX(${swipeDx}px)` : undefined, touchAction: "pan-y" }}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchCancel}
+    >
       <button type="button" onClick={open} aria-label="Открыть плеер" className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
         <div className="relative">
           <Cover s={s} size={46} radius={26} playing={playing} className="transition-transform duration-500 group-hover:scale-105" />
@@ -293,6 +344,31 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         <PlayPause playing={playing || loading} size={20} />
       </button>
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
+      {!p.isLive && (
+        <button
+          type="button"
+          data-testid="mini-speed-btn"
+          onClick={cycleSpeed}
+          aria-label={`Скорость воспроизведения ${p.rate}x`}
+          title="Переключить скорость выпуска"
+          className={cn(
+            "island-btn hidden shrink-0 !px-2 !w-auto sm:inline-flex",
+            p.rate !== 1 && "bg-tint/20 text-tint-strong dark:text-tint"
+          )}
+        >
+          <span className="text-[0.7rem] font-extrabold tnum">{p.rate}×</span>
+        </button>
+      )}
+      {timeShifted && (
+        <button
+          type="button"
+          onClick={a.jumpToLive}
+          title="Вернуться в прямой эфир"
+          className="hidden shrink-0 items-center gap-1 rounded-full bg-tint px-2.5 py-1 text-[0.65rem] font-extrabold uppercase tracking-wider text-tint-ink transition hover:opacity-90 active:scale-95 sm:inline-flex"
+        >
+          ● В эфир
+        </button>
+      )}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>
 
       {!hardwareVolumeOnly && (
@@ -331,12 +407,33 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       <button type="button" className="island-btn !h-9 !w-9 shrink-0" aria-label="Свернуть в мини-капсулу" title="Свернуть в мини-капсулу" onClick={() => setCompactPlayer(true)}><Minimize2 size={17} /></button>
       <button type="button" className="island-btn hidden lg:grid" aria-label="Развернуть плеер" title="Полноэкранный плеер" onClick={open}><ChevronUp size={20} /></button>
 
-      {/* лента эфира / прогресс подкаста */}
-      <div className="pointer-events-none absolute inset-x-4 bottom-[3px] text-accent dark:text-tint lg:inset-x-5">
+      {/* лента эфира / перематываемый прогресс подкаста и музыки */}
+      <div className="absolute inset-x-4 bottom-[1px] text-accent dark:text-tint lg:inset-x-5">
         {p.isLive ? (
-          <Ribbon active={playing} loading={loading} height={10} thin />
+          <div className="pointer-events-none">
+            <Ribbon active={playing} loading={loading} height={10} thin />
+          </div>
+        ) : p.duration > 0 ? (
+          <div className="relative h-[3px]">
+            <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-current/20">
+              <i
+                className="block h-full rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-150"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              aria-label="Позиция воспроизведения"
+              min={0}
+              max={Math.max(1, Math.round(p.duration))}
+              step={1}
+              value={Math.min(Math.max(0, Math.round(p.position)), Math.round(p.duration))}
+              onChange={(e) => a.seekTo(Number(e.target.value))}
+              className="absolute -inset-y-2 inset-x-0 h-[22px] w-full cursor-pointer opacity-0"
+            />
+          </div>
         ) : (
-          <div className="h-[3px] overflow-hidden rounded-full bg-current/15"><i className="block h-full origin-left rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
+          <div className="pointer-events-none h-[3px] overflow-hidden rounded-full bg-current/15"><i className="block h-full origin-left rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
         )}
       </div>
     </div>

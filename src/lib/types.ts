@@ -118,6 +118,8 @@ export interface PlaylistItem {
   addedAt: number;
 }
 
+export type PodcastAutoDownloadMode = "off" | "latest-1" | "latest-3";
+
 /** Подписка на подкаст: плейлист, который умеет подтягивать новые серии. */
 export interface PlaylistFollow {
   showId: number;
@@ -127,6 +129,12 @@ export interface PlaylistFollow {
   art: string;
   genre: string;
   checkedAt: number;
+  /** Автоматически проверять и добавлять новые серии в список (без обязательного скачивания MP3). */
+  autoCheck?: boolean;
+  /** Режим фонового скачивания новых серий (по умолчанию "off" — только поток/метаданные). */
+  autoDownload?: PodcastAutoDownloadMode;
+  /** ID новых непросмотренных серий подписки для индикации свежих выпусков. */
+  unseenIds?: string[];
 }
 
 export interface Playlist {

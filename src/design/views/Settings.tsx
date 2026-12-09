@@ -16,6 +16,7 @@ import { download, exportM3U } from "../../lib/m3u";
 import { cacheSupported, removeVod, storageEstimate } from "../../lib/offline";
 import { offlineLibrary } from "../../lib/offlineLibrary";
 import { player, usePlayer } from "../../lib/player";
+import { getAuddToken, setAuddToken } from "../../lib/trackRecognizer";
 import { resilience, setResilience, useResilience, type RecoveryMode } from "../../lib/resilience";
 import { pullFromCloud, pushToCloud, setAutoSync, syncAvailable, syncNow, useSyncState } from "../../lib/sync";
 import {
@@ -622,6 +623,26 @@ function Appearance() {
               </div>
             </SettingRow>
 
+        <SettingRow
+          title="Размытость стекла"
+          desc="Насколько сильно живой фон просвечивает сквозь карточки, панели и модальные окна. Меньше размытие — выше скорость на слабых устройствах."
+          stack
+        >
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-muted">Резко</span>
+                <Slider
+                  label="Размытость стекла интерфейса"
+                  value={ap.dynamicBgBlur}
+                  min={0}
+                  max={100}
+                  onChange={(v) => setAppearance({ dynamicBgBlur: v })}
+                />
+                <span className="w-10 shrink-0 text-right text-xs font-bold tnum">
+                  {ap.dynamicBgBlur}%
+                </span>
+              </div>
+            </SettingRow>
+
             <SettingRow
               title="Чувствительность к звуку"
               desc={`Сила реакции волн, частиц и вспышек на бас и биты: ${ap.dynamicBgReactivity.toFixed(2)}×`}
@@ -753,26 +774,82 @@ function Appearance() {
 function Playback({ onEqualizer }: { onEqualizer: () => void }) {
   const pl = usePlayer();
   const prefs = useAppPrefs();
+  const [auddKey, setAuddKey] = useState(() => getAuddToken());
+
   return (
     <>
       <SettingGroup title="Воспроизведение">
-        <SettingRow title="Экономия трафика" desc="HLS — самое низкое качество, меньший буфер, без опроса метаданных">
+        <SettingRow
+          title="Плавный кроссфейд станций"
+          desc={
+            pl.crossfadeSec > 0
+              ? `При переключении новая станция мягко вступает поверх предыдущей за ${pl.crossfadeSec} с без резкого обрыва`
+              : "Выключен — станции переключаются мгновенно без наложения"
+          }
+          stack
+        >
+          <Segmented
+            className="w-full sm:w-auto"
+            value={String(pl.crossfadeSec)}
+            onChange={(v) => player.setCrossfade(Number(v))}
+            options={[
+              { id: "0", label: "Выкл" },
+              { id: "1.5", label: "1.5 с" },
+              { id: "2.5", label: "2.5 с" },
+              { id: "4", label: "4 с" },
+              { id: "6", label: "6 с" },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          title="Машина времени прямого эфира"
+          desc="Кольцевой буфер до 90 секунд: позволяет поставить живое радио на паузу, отмотать пропущенный трек на −15/−30 с и мгновенно распознать песню"
+        >
+          <Toggle
+            checked={pl.timeMachine}
+            onChange={(v) => player.setTimeMachine(v)}
+            label="Машина времени прямого эфира"
+          />
+        </SettingRow>
+
+        <SettingRow
+          title="Скорость выпусков и подкастов"
+          desc={`Ускорение и замедление речи с сохранением естественного тембра голоса (сейчас: ${pl.rate}×)`}
+          stack
+        >
+          <Segmented
+            className="w-full sm:w-auto"
+            value={String(pl.rate)}
+            onChange={(v) => player.setRate(Number(v))}
+            options={[
+              { id: "0.75", label: "0.75×" },
+              { id: "1", label: "1×" },
+              { id: "1.25", label: "1.25×" },
+              { id: "1.5", label: "1.5×" },
+              { id: "1.75", label: "1.75×" },
+              { id: "2", label: "2×" },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow title="Экономия трафика" desc="HLS — самое низкое качество, меньший буфер, без опроса метаданных и буфера перемотки">
           <Toggle checked={pl.dataSaver} onChange={(v) => player.setDataSaver(v)} label="Экономия трафика" />
         </SettingRow>
         <SettingRow
-          title="Задержка эфира"
+          title="Предварительный запас эфира"
           desc={
             pl.delaySec
               ? pl.delay
                 ? pl.delay.priming
                   ? `Набираем буфер: ${Math.round(pl.delay.ahead)} из ${pl.delay.target} с`
                   : `Эфир идёт с запасом ${Math.round(pl.delay.ahead)} с — сбои сети почти не слышны`
-                : `Эфир идёт с отставанием ${pl.delaySec} с — сбои сети почти не слышны`
-              : "Выключена — минимальная задержка"
+                : `Эфир стартует с запасом ${pl.delaySec} с — сбои сети почти не слышны`
+              : "0 с — мгновенный старт станции, а буфер «Машины времени» копится позади вас по мере прослушивания"
           }
           stack
         >
-          <Slider label="Задержка эфира" value={pl.delaySec} max={30} onChange={(sec) => player.setDelay(sec)} />
+          <Slider label="Задержка эфира" value={pl.delaySec} max={60} onChange={(sec) => player.setDelay(sec)} />
         </SettingRow>
         <SettingRow title="Не гасить экран" desc={wakeSupported ? "Пока играет эфир, экран не засыпает: удобно для настольного режима" : "Браузер не поддерживает Screen Wake Lock"}>
           <Toggle checked={prefs.wake} disabled={!wakeSupported} onChange={(wake) => setAppPrefs({ wake })} label="Не гасить экран" />
@@ -782,11 +859,36 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
         </SettingRow>
         <SettingRow title="Таймер сна" desc="Включается в полноэкранном плеере; звук плавно затихает последние 20 секунд." />
       </SettingGroup>
-      <SettingGroup title="Звук">
+      <SettingGroup title="Звук и распознавание">
         <SettingRow icon={Activity} title="Эквалайзер" desc="10 полос, профили, предусиление и режим сравнения A/B" stackMobile>
           <div className="flex items-center justify-between gap-3 sm:justify-end">
             <button className="btn btn-ghost btn-sm" onClick={onEqualizer} aria-label="Настроить эквалайзер">Настроить</button>
             <Toggle checked={pl.equalizer.enabled} onChange={(enabled) => player.updateEqualizer({ ...pl.equalizer, enabled })} label="Включить эквалайзер" />
+          </div>
+        </SettingRow>
+        <SettingRow
+          title="Резервный ключ AudD (необязательно)"
+          desc="Встроенное распознавание треков Shazam работает сразу и бесплатно без ключей. При желании можно указать API-токен audd.io как дополнительный резервный движок."
+          stack
+        >
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="password"
+              value={auddKey}
+              onChange={(e) => setAuddKey(e.target.value)}
+              placeholder="Токен audd.io (необязательно)"
+              className="field flex-1 text-sm"
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm shrink-0"
+              onClick={() => {
+                setAuddToken(auddKey);
+                toast(auddKey.trim() ? "Ключ AudD сохранён" : "Ключ AudD очищен", "ok");
+              }}
+            >
+              Сохранить
+            </button>
           </div>
         </SettingRow>
       </SettingGroup>

@@ -1720,6 +1720,8 @@ function PlaylistDetail({
   };
   const [actions, setActions] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  /** Защита от случайного удаления: перед «убрать трек» спрашиваем подтверждение */
+  const [confirmRemove, setConfirmRemove] = useState<{ itemId: string; title: string } | null>(null);
   const [reorder, setReorder] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [relinking, setRelinking] = useState(false);
@@ -2218,7 +2220,7 @@ function PlaylistDetail({
                           <button
                             className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
                             aria-label={`Убрать «${it.title}»`}
-                            onClick={() => onRemoveItem(pl.id, it.id)}
+                            onClick={() => setConfirmRemove({ itemId: it.id, title: it.title })}
                           >
                             <X size={15} />
                           </button>
@@ -2298,6 +2300,18 @@ function PlaylistDetail({
         onConfirm={() => {
           onBack();
           onDelete(pl.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={!!confirmRemove}
+        onClose={() => setConfirmRemove(null)}
+        title="Убрать трек из плейлиста?"
+        text={confirmRemove ? `«${confirmRemove.title}» будет убран из «${pl.name}». Скачанный файл останется в памяти устройства.` : ""}
+        confirm="Убрать"
+        onConfirm={() => {
+          if (confirmRemove) onRemoveItem(pl.id, confirmRemove.itemId);
+          setConfirmRemove(null);
         }}
       />
     </div>
