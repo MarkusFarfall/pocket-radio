@@ -239,7 +239,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const enrichedRef = useRef(false);
   useEffect(() => {
     if (!loaded || !online || enrichedRef.current) return;
-    const want = stations.filter((s) => /^rb-/.test(s.id) && (!s.logo || !s.homepage));
+    const want = stations.filter((s) => (!s.logo || !s.homepage) && !!s.url);
     if (!want.length) return;
     enrichedRef.current = true;
     window.setTimeout(() => {

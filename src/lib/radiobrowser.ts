@@ -372,14 +372,25 @@ const ENRICH_CHUNK = 60;
 const httpsUp = (u: string) => u.trim().replace(/^http:\/\//i, "https://");
 
 export async function enrichStationMeta(
-  stations: { id: string; logo?: string; homepage?: string }[],
+  stations: { id: string; url?: string; logo?: string; homepage?: string }[],
 ): Promise<StationMetaUpdate[]> {
-  const want = stations
-    .filter((s) => /^rb-[0-9a-f-]{20,}$/i.test(s.id) && (!s.logo || !s.homepage))
-    .slice(0, 240);
+  const want = stations.filter((s) => !s.logo || !s.homepage).slice(0, 240);
   if (!want.length) return [];
-  const byUuid = new Map(want.map((s) => [s.id.slice(3).toLowerCase(), s]));
   const out: StationMetaUpdate[] = [];
+
+  const updFrom = (target: { id: string; logo?: string; homepage?: string }, s: RbStation): StationMetaUpdate | null => {
+    const upd: StationMetaUpdate = { id: target.id };
+    const favicon = httpsUp(s.favicon || "");
+    if (!target.logo && /^https:\/\//i.test(favicon)) upd.logo = favicon;
+    const home = httpsUp(s.homepage || "");
+    if (!target.homepage && /^https:\/\//i.test(home)) upd.homepage = home;
+    return upd.logo || upd.homepage ? upd : null;
+  };
+
+  // 1) станции Radio Browser — батчем по uuid
+  const byUuid = new Map(
+    want.filter((s) => /^rb-[0-9a-f-]{20,}$/i.test(s.id)).map((s) => [s.id.slice(3).toLowerCase(), s]),
+  );
   const uuids = [...byUuid.keys()];
   for (let i = 0; i < uuids.length; i += ENRICH_CHUNK) {
     const chunk = uuids.slice(i, i + ENRICH_CHUNK);
@@ -388,16 +399,35 @@ export async function enrichStationMeta(
       for (const s of found) {
         const target = byUuid.get(s.stationuuid.toLowerCase());
         if (!target) continue;
-        const upd: StationMetaUpdate = { id: target.id };
-        const favicon = httpsUp(s.favicon || "");
-        if (!target.logo && /^https:\/\//i.test(favicon)) upd.logo = favicon;
-        const home = httpsUp(s.homepage || "");
-        if (!target.homepage && /^https:\/\//i.test(home)) upd.homepage = home;
-        if (upd.logo || upd.homepage) out.push(upd);
+        const upd = updFrom(target, s);
+        if (upd) out.push(upd);
       }
     } catch {
       break; // каталог недоступен — тихо откладываем до следующего раза
     }
+  }
+
+  // 2) станции из других источников (глобус, ручные) — по адресу потока, небольшими пачками
+  const normUrl = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+  const byUrl = want
+    .filter((s) => !/^rb-[0-9a-f-]{20,}$/i.test(s.id) && s.url)
+    .slice(0, 120);
+  for (let i = 0; i < byUrl.length; i += 4) {
+    const group = byUrl.slice(i, i + 4);
+    const results = await Promise.all(
+      group.map(async (target) => {
+        try {
+          const found = await rb<RbStation[]>(`/json/stations/byurl?url=${encodeURIComponent(target.url!)}`);
+          if (!found.length) return null;
+          const norm = normUrl(target.url!);
+          const hit = found.find((s) => normUrl(s.url_resolved || s.url) === norm) ?? found[0];
+          return updFrom(target, hit);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const r of results) if (r) out.push(r);
   }
   return out;
 }
