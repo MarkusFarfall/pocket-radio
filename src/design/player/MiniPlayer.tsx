@@ -177,7 +177,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const delayPriming = !!(p.delay && p.delay.priming);
   const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
 
-  // Свайп влево/вправо по мини-плееру на телефоне сворачивает его в мини-капсулу
+  // Свайп по мини-плееру на телефоне: вправо — закрыть плеер (stop, остров исчезает), влево — мини-капсула
   const swipeTouch = useRef<{ x: number; y: number; t: number } | null>(null);
   const [swipeDx, setSwipeDx] = useState(0);
   const onTouchStart = (e: React.TouchEvent) => {
@@ -197,7 +197,10 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
     swipeTouch.current = null;
     const dx = swipeDx;
     setSwipeDx(0);
-    if (st && Math.abs(dx) >= 72 && Date.now() - st.t < 900) setCompactPlayer(true);
+    if (st && Math.abs(dx) >= 72 && Date.now() - st.t < 900) {
+      if (dx > 0) a.close();
+      else setCompactPlayer(true);
+    }
   };
   const onTouchCancel = () => {
     swipeTouch.current = null;
@@ -320,7 +323,12 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       ref={ref}
       key="full"
       className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)}
-      style={{ animation: "pop-in .5s var(--spring) both", transform: swipeDx ? `translateX(${swipeDx}px)` : undefined, touchAction: "pan-y" }}
+      style={{
+        animation: "pop-in .5s var(--spring) both",
+        transform: swipeDx ? `translateX(${swipeDx}px)` : undefined,
+        opacity: swipeDx ? String(1 - Math.min(Math.abs(swipeDx) / 190, 0.55)) : undefined,
+        touchAction: "pan-y",
+      }}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}

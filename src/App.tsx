@@ -528,6 +528,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       retry: () => {
         if (p.station) void player.play(p.station, p.queue);
       },
+      close: () => player.stop(),
     }),
     [activeStation, p.station, p.queue]
   );

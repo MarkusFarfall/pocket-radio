@@ -603,26 +603,6 @@ function Appearance() {
               />
             </SettingRow>
 
-            <SettingRow
-              title="Яркость на фоне интерфейса"
-              desc={`Баланс между насыщенностью шейдера и матовой вуалью карточек: ${Math.round(ap.dynamicBgIntensity * 100)}%`}
-              stack
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-muted">Мягко</span>
-                <Slider
-                  label="Яркость динамического фона"
-                  value={Math.round(ap.dynamicBgIntensity * 100)}
-                  min={25}
-                  max={100}
-                  onChange={(v) => setAppearance({ dynamicBgIntensity: v / 100 })}
-                />
-                <span className="w-10 shrink-0 text-right text-xs font-bold tnum">
-                  {Math.round(ap.dynamicBgIntensity * 100)}%
-                </span>
-              </div>
-            </SettingRow>
-
         <SettingRow
           title="Размытость стекла"
           desc="Насколько сильно живой фон просвечивает сквозь карточки, панели и модальные окна. Меньше размытие — выше скорость на слабых устройствах."
@@ -639,26 +619,6 @@ function Appearance() {
                 />
                 <span className="w-10 shrink-0 text-right text-xs font-bold tnum">
                   {ap.dynamicBgBlur}%
-                </span>
-              </div>
-            </SettingRow>
-
-            <SettingRow
-              title="Чувствительность к звуку"
-              desc={`Сила реакции волн, частиц и вспышек на бас и биты: ${ap.dynamicBgReactivity.toFixed(2)}×`}
-              stack
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-muted">Спокойно</span>
-                <Slider
-                  label="Чувствительность к звуку"
-                  value={Math.round(ap.dynamicBgReactivity * 100)}
-                  min={30}
-                  max={220}
-                  onChange={(v) => setAppearance({ dynamicBgReactivity: v / 100 })}
-                />
-                <span className="w-11 shrink-0 text-right text-xs font-bold tnum">
-                  {ap.dynamicBgReactivity.toFixed(2)}×
                 </span>
               </div>
             </SettingRow>

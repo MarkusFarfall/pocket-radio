@@ -630,6 +630,12 @@
     transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
   }
 
+  /* При дин. фоне --surface сам полупрозрачен; панель навигации не должна зависеть
+     от настройки размытия — подмешиваем непрозрачный --bg до ~0.95 alpha (текст-суп под панелью недопустим). */
+  :root[data-dynbg="on"] .sticky-bar {
+    background: color-mix(in oklab, var(--bg) 76%, var(--surface));
+  }
+
   .btn-back {
     display: inline-flex;
     align-items: center;

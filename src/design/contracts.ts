@@ -89,4 +89,6 @@ export interface PlayerActions {
   setSleep: (minutes: number | null) => void;
   toggleFavorite: () => void;
   retry: () => void;
+  /** Закрыть плеер: полностью остановить станцию/трек (остров исчезает). */
+  close: () => void;
 }
