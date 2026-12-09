@@ -2,7 +2,7 @@
 
 Интернет-радио, подкаст-плеер и музыкальная медиатека в формате PWA. Поддерживает пользовательские потоки, глобальный поиск радиостанций, параметрический эквалайзер, офлайн-кэширование аудио и автоматическую синхронизацию медиатеки между устройствами.
 
-🔗 **Живая версия:** [pocket-radio-iota.vercel.app](https://pocket-radio-iota.vercel.app)
+🔗 **Живая версия:** [pocket-radio.markow39.online](https://pocket-radio.markow39.online) (Cloudflare Pages, функции в `functions/`)
 
 **Стек:** React 19 · Vite 7 · TypeScript 5.9 · Tailwind CSS 4 · Dexie (IndexedDB) · HLS.js · Web Audio API · Supabase (Auth + RLS Sync) · Playwright
 

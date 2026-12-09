@@ -31,7 +31,9 @@ export interface HomeProps extends ViewProps {
 }
 
 const Rail = ({ children }: { children: React.ReactNode }) => (
-  <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pb-2 no-scrollbar [scroll-padding-left:1rem] [scroll-padding-right:1rem] lg:-mx-10 lg:px-10 lg:[scroll-padding-left:2.5rem] lg:[scroll-padding-right:2.5rem] [&>*]:snap-start [&>*:last-child]:mr-4">{children}</div>
+  // pt-1.5: кольцо выделения (ring-offset 3px + ring 2px) рисуется снаружи карточки,
+  // а overflow-x-auto клипует и по вертикали — без верхнего резерва срезается верх кольца.
+  <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pt-1.5 pb-2 no-scrollbar [scroll-padding-left:1rem] [scroll-padding-right:1rem] lg:-mx-10 lg:px-10 lg:[scroll-padding-left:2.5rem] lg:[scroll-padding-right:2.5rem] [&>*]:snap-start [&>*:last-child]:mr-4">{children}</div>
 );
 
 function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel?: string; value: number; unit?: string; i: number }) {
