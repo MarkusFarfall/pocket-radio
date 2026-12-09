@@ -12,6 +12,7 @@ import { PlaylistCard } from "../ui/Playlist";
 import { Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives";
 import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
+import { PlanetCard } from "./PlanetCard";
 
 export interface HomeProps extends ViewProps {
   activeStation?: Station | null;
@@ -28,6 +29,7 @@ export interface HomeProps extends ViewProps {
   onOpenPlaylist: (id: string) => void;
   onPlayPlaylist?: (pl: Playlist) => void;
   onRemoveTrack: (id: number) => void;
+  onOpenGlobe?: () => void;
 }
 
 const Rail = ({ children }: { children: React.ReactNode }) => (
@@ -151,7 +153,7 @@ function SavedTrackRow({
 const cleanUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
 
 export function Home(props: HomeProps) {
-  const { stations, activeStation, activeQueue, playStatus, lastPlayed, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks } = props;
+  const { stations, activeStation, activeQueue, playStatus, lastPlayed, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks, onOpenGlobe } = props;
   const [spin, setSpin] = useState(false);
   const [justAddedUrl, setJustAddedUrl] = useState<string | null>(null);
   const recent = useMemo(() => stations.filter((s) => s.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!), [stations]);
@@ -388,6 +390,9 @@ export function Home(props: HomeProps) {
         <Stat label="Серия" value={streak} unit="дн." i={3} />
         <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." i={4} />
       </section>
+
+      {/* ---------- радио планета (мини-витрина глобуса) ---------- */}
+      {onOpenGlobe && <PlanetCard onOpen={onOpenGlobe} />}
 
       {favs.length > 0 && (
         <section>

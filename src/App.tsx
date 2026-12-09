@@ -5,6 +5,7 @@ import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contract
 import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
 import { MiniPlayer } from "./design/player/MiniPlayer";
+import { GlobeOverlay } from "./design/globe/GlobeOverlay";
 import { Stage } from "./design/player/Stage";
 import { Home, HomeEmpty } from "./design/views/Home";
 import { StationForm, StationMenu } from "./design/modals/Station";
@@ -136,6 +137,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const recoveryOffer = useRecoveryOffer();
 
   const [stageOpen, setStageOpen] = useState(false);
+  const [globeOpen, setGlobeOpen] = useState(false);
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -834,6 +836,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   onRemoveTrack={(id) =>
                     void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))
                   }
+                  onOpenGlobe={() => setGlobeOpen(true)}
                 />
               ))}
             {tab !== "home" && (
@@ -950,6 +953,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
           <EqualizerModal open={eqOpen} onClose={() => setEqOpen(false)} />
         </Suspense>
       )}
+
+      {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
+      <GlobeOverlay open={globeOpen} onClose={() => setGlobeOpen(false)} p={baseSnap} stations={stations} />
 
       <StationMenu
         station={menuStation}

@@ -1,0 +1,8 @@
+{
+  "jazz": "jazz|blues|swing|bossa|bebop|big band|nu jazz|soul jazz|smooth",
+  "electronic": "electro|techno|house|trance|edm|ambient|chill|lounge|downtempo|drum ?(and|&|n) ?bass|dnb|dubstep|synth|idm|breakbeat|psy|minimal|dance",
+  "rock": "rock|metal|punk|grunge|alternative|indie|hard|garage|shoegaze|new wave|post-",
+  "folk": "folk|ethnic|world|traditional|country|latin|celtic|flamenco|bollywood|afro|reggae|regional|national|tango|salsa|cumbia|fado|polka|etno|народн|этн",
+  "classical": "classic(al)? ?(music)?$|^classic$|classical|opera|orchestra|baroque|symphon|chamber|piano|choral|violin|клас",
+  "talk": "news|talk|politic|information|discussion|speech|spoken|podcast|sport|public radio|новост|разговор"
+}
