@@ -59,4 +59,4 @@
 
 - [x] `npm run typecheck` (0 ошибок) и `npx vite build`
 - [x] Playwright: tint-ui 4/4, equalizer-engine 7/7, equalizer 6/6, connectivity 4/4, archive-formats 8/8, sync-utils 4/4, import-sync 6/6, cloud-sync 4/4 (обновлены отставшие ожидания pref-документов). Спеки на выбывший DOM-контракт (`data-tab-panel`/«Раздел обзора» — back-navigation, archive-search, discography, music-sources, offline-playlists и др.) падают давним дрейфом тестов, вне скоупа.
-- [ ] Коммит + пуш в `origin/main`, перезапуск live-preview (5173)
+- [x] Коммит + пуш в `origin/main` (35c8267), live-preview перезапущен (4175 и 5173)
