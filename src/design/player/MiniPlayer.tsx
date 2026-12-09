@@ -177,14 +177,21 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const delayPriming = !!(p.delay && p.delay.priming);
   const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
 
-  // Свайп по мини-плееру на телефоне: вправо — закрыть плеер (stop, остров исчезает), влево — мини-капсула
+  // Свайп по мини-плееру на телефоне: вправо — закрыть плеер (stop, остров исчезает), влево — мини-капсула.
+  // Касания контролов (перемотка, громкость, кнопки) свайп не перехватывает.
   const swipeTouch = useRef<{ x: number; y: number; t: number } | null>(null);
   const [swipeDx, setSwipeDx] = useState(0);
+  const [swipeDrag, setSwipeDrag] = useState(false);
+  const [swipeFly, setSwipeFly] = useState<"right" | "left" | null>(null);
   /** Перетаскивание полоски перемотки: аудио мотаем только на отпускании. */
   const [scrub, setScrub] = useState<{ active: boolean; value: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
+    // исключаем только зоны перемотки и громкости — там жест означает скраб;
+    // кнопки разрешаем: свайп начинается где угодно на острове, тап остаётся тапом
+    if ((e.target as HTMLElement).closest("input, [role='slider']")) return;
     const t0 = e.touches[0];
     swipeTouch.current = { x: t0.clientX, y: t0.clientY, t: Date.now() };
+    setSwipeDrag(true);
   };
   const onTouchMove = (e: React.TouchEvent) => {
     const st = swipeTouch.current;
@@ -198,14 +205,23 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
     const st = swipeTouch.current;
     swipeTouch.current = null;
     const dx = swipeDx;
-    setSwipeDx(0);
+    setSwipeDrag(false);
     if (st && Math.abs(dx) >= 72 && Date.now() - st.t < 900) {
-      if (dx > 0) a.close();
-      else setCompactPlayer(true);
+      // дожимаем жест: остров улетает из-под пальца в ту же сторону и только потом закрывается
+      setSwipeFly(dx > 0 ? "right" : "left");
+      window.setTimeout(() => {
+        if (dx > 0) a.close();
+        else setCompactPlayer(true);
+        setSwipeFly(null);
+        setSwipeDx(0);
+      }, 250);
+    } else {
+      setSwipeDx(0);
     }
   };
   const onTouchCancel = () => {
     swipeTouch.current = null;
+    setSwipeDrag(false);
     setSwipeDx(0);
   };
   const title = error ? "Не удалось подключиться" : p.meta?.title || s.name;
@@ -327,8 +343,9 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)}
       style={{
         animation: "island-in .34s cubic-bezier(0.22, 1, 0.36, 1) both",
-        transform: swipeDx ? `translateX(${swipeDx}px)` : undefined,
-        opacity: swipeDx ? String(1 - Math.min(Math.abs(swipeDx) / 190, 0.55)) : undefined,
+        transform: swipeFly === "right" ? "translateX(135%)" : swipeFly === "left" ? "translateX(-135%)" : swipeDx ? `translateX(${swipeDx}px)` : undefined,
+        opacity: swipeFly ? "0" : swipeDx ? String(1 - Math.min(Math.abs(swipeDx) / 190, 0.55)) : undefined,
+        transition: swipeDrag ? undefined : "transform .27s cubic-bezier(0.22, 1, 0.36, 1), opacity .27s cubic-bezier(0.22, 1, 0.36, 1)",
         touchAction: "pan-y",
       }}
       onTouchStart={onTouchStart}

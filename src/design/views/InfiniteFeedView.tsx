@@ -11,6 +11,7 @@ import {
   Loader2,
   Mic2,
   Music2,
+  Globe2,
   Pause,
   Play,
   Plus,
@@ -61,6 +62,8 @@ export interface InfiniteFeedProps {
   activeStation?: Station | null;
   playStatus?: PlayStatus;
   initialContent?: FeedContentFilter;
+  /** Открыть глобус с поиском города по запросу. */
+  onGlobeSearch?: (query: string) => void;
 }
 
 const SOURCE_LABELS: [FeedSourceId, string][] = [
@@ -154,6 +157,7 @@ export function InfiniteFeed({
   activeStation,
   playStatus,
   initialContent = "all",
+  onGlobeSearch,
 }: InfiniteFeedProps) {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -538,8 +542,21 @@ export function InfiniteFeed({
           />
         </div>
 
-        {/* Быстрые чипы настроений и рубрик — переносятся строками, чтобы не листать их вбок */}
-        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-0.5">
+        {/* глобус: искать запрос ленты на радио-планете */}
+        {q.trim() && onGlobeSearch && (
+          <button
+            type="button"
+            className="flex w-full items-center gap-2.5 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:border-tint hover:text-ink active:scale-[0.99]"
+            onClick={() => onGlobeSearch(q.trim())}
+          >
+            <Globe2 size={16} className="shrink-0 text-tint" />
+            Искать «{q.trim()}» на радио-планете — эфир всего мира
+          </button>
+        )}
+
+        {/* Быстрые чипы настроений и рубрик: на телефоне — одна строка со скроллом (экономит полэкрана),
+            на планшете/десктопе — переносятся строками */}
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 no-scrollbar [&>*]:shrink-0 sm:flex-wrap sm:overflow-visible">
           {FEED_CATEGORIES.map((cat) => (
             <Chip
               key={cat.id}

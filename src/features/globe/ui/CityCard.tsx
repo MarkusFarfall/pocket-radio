@@ -17,6 +17,8 @@ interface Props {
   isSaved(id: string): boolean;
   onPlay(s: GlobeStation): void;
   onToggleSave(s: GlobeStation): void;
+  /** Открыть модалку «О станции». */
+  onStationInfo?(s: GlobeStation): void;
   onRandom(): void;
   onLatitude(dir: 1 | -1): void;
   onRecognize?(): void;
@@ -161,6 +163,16 @@ export function CityCard(p: Props) {
                       </span>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => p.onStationInfo?.(s)}
+                    aria-label={`Подробнее: ${s.name}`}
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/35 transition-colors outline-none hover:text-white focus-visible:ring-2 focus-visible:ring-white/70"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden>
+                      <circle cx="12" cy="5.2" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="18.8" r="1.6" />
+                    </svg>
+                  </button>
                   <button
                     type="button"
                     onClick={() => p.onToggleSave(s)}

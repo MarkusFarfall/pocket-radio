@@ -77,6 +77,8 @@ export interface DiscoverProps extends ViewProps {
   activeStation?: Station | null;
   playStatus?: PlayStatus;
   nowMetaTitle?: string | null;
+  /** Открыть глобус с поиском города по запросу из ленты. */
+  onGlobeSearch?: (query: string) => void;
 }
 
 export function Discover(p: DiscoverProps) {
@@ -174,6 +176,7 @@ export function Discover(p: DiscoverProps) {
             activeStation={p.activeStation}
             playStatus={p.playStatus}
             initialContent={feedPreset}
+            onGlobeSearch={p.onGlobeSearch}
           />
         )}
         {sub === "packs" && <Packs {...p} />}

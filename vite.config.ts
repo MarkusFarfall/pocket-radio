@@ -89,6 +89,10 @@ function localApiPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [localApiPlugin(), react(), tailwindcss()],
+  // Модульные воркеры (парсинг слепка городов вне main-потока) требуют es-формата при code-splitting.
+  worker: {
+    format: "es",
+  },
   build: {
     rollupOptions: {
       output: {

@@ -1,42 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Globe2, Play } from "lucide-react";
-import { loadHubs, type HubIndex } from "../../features/globe/data/hubs";
-import type { Hub } from "../../features/globe/types";
+import { useEffect, useRef, useState } from "react";
+import { Play } from "lucide-react";
+import type { HubWorkerPayload } from "./hubWorker";
 
 /**
- * «Радио планета» — мини-витрина Глобуса эфира на Главной.
- * Лёгкая SVG-планета (без WebGL): два полушария перекрестно проявляются,
- * города пульсируют, тикер показывает местное время и станции.
- * Тап открывает настоящий WebGL-глобус (ленивый чанк).
+ * «Радио планета» — витрина Глобуса эфира на Главной.
+ * Фон — реальный скрин WebGL-глобуса (public/globe-hero.jpg), поверх — градиент,
+ * живой тикер городов с местным временем и счётчики из слепка.
+ * Слепок парсится в Web Worker — не блокирует интерфейс при заходе.
+ * Тап открывает настоящий 3D-глобус (ленивый чанк).
  */
 
-const R = 52;
-const CX = 96;
-const CY = 64;
-
-interface Dot {
-  x: number;
-  y: number;
-  size: number;
-  i: number;
-}
-
-function project(hubs: Hub[], centerLon: number): Dot[] {
-  const out: Dot[] = [];
-  for (const h of hubs) {
-    const lat = (h.lat * Math.PI) / 180;
-    const dLon = ((h.lon - centerLon) * Math.PI) / 180;
-    const cosN = Math.cos(lat) * Math.cos(dLon);
-    if (cosN <= 0.08) continue; // обратная сторона сферы
-    const depth = 0.45 + 0.55 * cosN;
-    out.push({
-      x: CX + R * Math.cos(lat) * Math.sin(dLon),
-      y: CY - R * Math.sin(lat),
-      size: Math.min(3.4, 1.1 + Math.sqrt(h.count) * 0.28) * depth,
-      i: out.length,
-    });
-  }
-  return out;
+interface CityRow {
+  name: string;
+  tz: string;
+  count: number;
 }
 
 const fmtTime = (tz: string): string => {
@@ -48,41 +25,32 @@ const fmtTime = (tz: string): string => {
 };
 
 export function PlanetCard({ onOpen }: { onOpen: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
-  const [index, setIndex] = useState<HubIndex | null>(null);
+  const [stats, setStats] = useState<HubWorkerPayload["stats"]>(null);
+  const [top, setTop] = useState<CityRow[]>([]);
   const [tick, setTick] = useState(0);
 
-  // Слепок городов подтягивается лениво, только когда карточка видна (он же греет кэш глобуса)
+  // Карточка в зоне видимости → просим воркер разобрать слепок (вне main-потока)
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => setInView(entries.some((e) => e.isIntersecting)),
-      { rootMargin: "200px" }
-    );
+    const io = new IntersectionObserver((entries) => setInView(entries.some((e) => e.isIntersecting)), { rootMargin: "200px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);
 
   useEffect(() => {
-    if (!inView || index) return;
-    let alive = true;
-    void loadHubs().then((i) => {
-      if (alive) setIndex(i);
-    });
-    return () => {
-      alive = false;
+    if (!inView) return;
+    const worker = new Worker(new URL("./hubWorker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<HubWorkerPayload>) => {
+      setStats(e.data.stats);
+      setTop(e.data.top);
+      worker.terminate();
     };
-  }, [inView, index]);
-
-  const top = useMemo(() => {
-    if (!index) return [] as Hub[];
-    return [...index.hubs].sort((a, b) => b.count - a.count).slice(0, 14);
-  }, [index]);
-
-  const dotsA = useMemo(() => (index ? project(index.hubs.filter((h) => h.count >= 6).slice(0, 140), 25) : []), [index]);
-  const dotsB = useMemo(() => (index ? project(index.hubs.filter((h) => h.count >= 6).slice(0, 140), 145) : []), [index]);
+    worker.postMessage("load");
+    return () => worker.terminate();
+  }, [inView]);
 
   useEffect(() => {
     if (!top.length || !inView) return;
@@ -91,12 +59,6 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
   }, [top.length, inView]);
 
   const city = top.length ? top[tick % top.length] : null;
-  const stats = useMemo(() => {
-    if (!index) return null;
-    const stations = index.hubs.reduce((acc, h) => acc + h.count, 0);
-    const countries = new Set(index.hubs.map((h) => h.cc)).size;
-    return { stations, countries, cities: index.hubs.length };
-  }, [index]);
 
   return (
     <section ref={ref} className="mb-7">
@@ -114,107 +76,40 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
         type="button"
         onClick={onOpen}
         aria-label="Открыть глобус эфира — вращайте планету и слушайте станции всего мира"
-        className="group relative block w-full overflow-hidden rounded-[28px] border border-line text-left shadow-[0_20px_60px_-30px_rgb(0_0_0/0.7)] transition-transform duration-500 active:scale-[0.985]"
-        style={{
-          background: "radial-gradient(120% 130% at 72% 30%, color-mix(in oklab, var(--tint) 16%, #05070d) 0%, #04060c 62%, #020308 100%)",
-          transitionTimingFunction: "var(--spring)",
-        }}
+        className="group relative block h-[232px] w-full overflow-hidden rounded-[28px] border border-line text-left shadow-[0_24px_70px_-32px_rgb(0_0_0/0.8)] transition-transform duration-500 active:scale-[0.985] sm:h-[264px]"
+        style={{ transitionTimingFunction: "var(--spring)" }}
       >
-        {/* звёздный фон */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-70"
-          style={{
-            backgroundImage:
-              "radial-gradient(1px 1px at 12% 30%, rgba(255,255,255,.55) 50%, transparent 51%), radial-gradient(1px 1px at 30% 70%, rgba(255,255,255,.4) 50%, transparent 51%), radial-gradient(1.5px 1.5px at 55% 22%, rgba(255,255,255,.5) 50%, transparent 51%), radial-gradient(1px 1px at 74% 58%, rgba(255,255,255,.35) 50%, transparent 51%), radial-gradient(1px 1px at 88% 34%, rgba(255,255,255,.5) 50%, transparent 51%), radial-gradient(1.5px 1.5px at 44% 84%, rgba(255,255,255,.3) 50%, transparent 51%)",
-          }}
+        {/* реальный скрин WebGL-глобуса */}
+        <img
+          src="/globe-hero.jpg"
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full scale-[1.02] object-cover transition-transform duration-[1.6s] group-hover:scale-[1.06]"
+          style={{ objectPosition: "58% 42%" }}
         />
+        {/* кинематографичный градиент: снизу плотный, сверху лёгкая виньетка */}
+        <span aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(2,4,10,0.88) 0%, rgba(2,4,10,0.42) 34%, rgba(2,4,10,0.06) 62%, rgba(2,4,10,0.22) 100%)" }} />
 
-        <div className="relative flex items-center gap-3 px-4 py-4 sm:gap-5 sm:px-6 sm:py-5">
-          {/* мини-планета */}
-          <svg viewBox="0 0 192 128" className="h-28 w-44 shrink-0 sm:h-32 sm:w-52" aria-hidden>
-            <defs>
-              <radialGradient id="pc-ocean" cx="38%" cy="30%" r="80%">
-                <stop offset="0%" stopColor="color-mix(in oklab, var(--tint) 38%, #0b1e33)" />
-                <stop offset="55%" stopColor="color-mix(in oklab, var(--tint) 14%, #071527)" />
-                <stop offset="100%" stopColor="#020a14" />
-              </radialGradient>
-              <radialGradient id="pc-rim" cx="50%" cy="50%" r="50%">
-                <stop offset="82%" stopColor="transparent" />
-                <stop offset="97%" stopColor="color-mix(in oklab, var(--tint) 45%, transparent)" />
-                <stop offset="100%" stopColor="transparent" />
-              </radialGradient>
-              <clipPath id="pc-clip">
-                <circle cx={CX} cy={CY} r={R} />
-              </clipPath>
-            </defs>
+        {/* верхняя плашка-жанры (как в глобусе) — завлекалка */}
+        <span aria-hidden className="absolute left-3 top-3 hidden gap-1.5 sm:flex">
+          {["🌍 Всё", "🎷 Джаз", "🎛 Электро", "🎸 Рок"].map((t) => (
+            <span key={t} className="rounded-full border border-white/12 bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white/80 backdrop-blur-md">{t}</span>
+          ))}
+        </span>
 
-            <circle cx={CX} cy={CY} r={R} fill="url(#pc-ocean)" />
-            <g clipPath="url(#pc-clip)" className="pc-hemi-a">
-              {/* меридианы и параллели */}
-              <g stroke="color-mix(in oklab, var(--tint) 30%, transparent)" strokeWidth="0.7" fill="none">
-                <ellipse cx={CX} cy={CY} rx={R * 0.33} ry={R} />
-                <ellipse cx={CX} cy={CY} rx={R * 0.72} ry={R} />
-                <ellipse cx={CX} cy={CY} rx={R} ry={R} />
-                <line x1={CX - R} y1={CY} x2={CX + R} y2={CY} />
-                <line x1={CX - R * 0.72} y1={CY - R * 0.55} x2={CX + R * 0.72} y2={CY - R * 0.55} />
-                <line x1={CX - R * 0.72} y1={CY + R * 0.55} x2={CX + R * 0.72} y2={CY + R * 0.55} />
-              </g>
-              {dotsA.map((d) => (
-                <circle
-                  key={`a${d.i}`}
-                  cx={d.x}
-                  cy={d.y}
-                  r={d.size}
-                  fill="color-mix(in oklab, var(--tint) 88%, white)"
-                  className="pc-dot"
-                  style={{ animationDelay: `${(d.i % 9) * 0.55}s`, opacity: 0.5 + (d.i % 5) * 0.1 }}
-                />
-              ))}
-            </g>
-            <g clipPath="url(#pc-clip)" className="pc-hemi-b" opacity={0}>
-              <g stroke="color-mix(in oklab, var(--tint) 30%, transparent)" strokeWidth="0.7" fill="none">
-                <ellipse cx={CX} cy={CY} rx={R * 0.33} ry={R} />
-                <ellipse cx={CX} cy={CY} rx={R * 0.72} ry={R} />
-                <ellipse cx={CX} cy={CY} rx={R} ry={R} />
-                <line x1={CX - R} y1={CY} x2={CX + R} y2={CY} />
-                <line x1={CX - R * 0.72} y1={CY - R * 0.55} x2={CX + R * 0.72} y2={CY - R * 0.55} />
-                <line x1={CX - R * 0.72} y1={CY + R * 0.55} x2={CX + R * 0.72} y2={CY + R * 0.55} />
-              </g>
-              {dotsB.map((d) => (
-                <circle
-                  key={`b${d.i}`}
-                  cx={d.x}
-                  cy={d.y}
-                  r={d.size}
-                  fill="color-mix(in oklab, var(--tint) 88%, white)"
-                  className="pc-dot"
-                  style={{ animationDelay: `${(d.i % 9) * 0.55}s`, opacity: 0.5 + (d.i % 5) * 0.1 }}
-                />
-              ))}
-            </g>
-            <circle cx={CX} cy={CY} r={R} fill="url(#pc-rim)" />
-            {/* орбита спутника-эфира */}
-            <g className="pc-orbit">
-              <ellipse cx={CX} cy={CY} rx={R + 14} ry={(R + 14) * 0.42} fill="none" stroke="color-mix(in oklab, var(--tint) 22%, transparent)" strokeWidth="0.8" strokeDasharray="2 5" transform="rotate(-16 96 64)" />
-              <circle r="2.6" fill="var(--tint)">
-                <animateMotion dur="9s" repeatCount="indefinite" path="M 96,12 a 66,27.7 0 1,0 0.1,0 z" rotate="auto" />
-              </circle>
-            </g>
-          </svg>
-
-          {/* подписи */}
-          <div className="min-w-0 flex-1">
-            <p className="text-[0.95rem] font-bold leading-snug text-white sm:text-base">
+        {/* контент снизу */}
+        <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-5">
+          <span className="block min-w-0">
+            <span className="block text-[1.15rem] font-extrabold leading-tight text-white sm:text-[1.3rem]">
               Крутите планету — слушайте мир
-            </p>
-            <p className="mt-1 line-clamp-2 text-xs leading-snug text-white/55">
+            </span>
+            <span className="mt-1 block text-xs text-white/60 sm:text-[13px]">
               {stats
                 ? `${stats.cities.toLocaleString("ru-RU")} городов · ${stats.countries} стран · ${stats.stations.toLocaleString("ru-RU")} живых станций`
-                : "Тысячи живых станций со всех континентов — от Рейкьявика до Веллингтона"}
-            </p>
+                : "Тысячи живых станций со всех континентов"}
+            </span>
 
-            <div className="mt-2.5 flex min-h-[2.6rem] items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-1.5 backdrop-blur-sm">
+            <span className="mt-2.5 flex min-h-[2.35rem] max-w-[300px] items-center gap-2 rounded-2xl border border-white/10 bg-black/40 px-3 py-1.5 backdrop-blur-md sm:max-w-none">
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[color:var(--tint)] opacity-60" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-[color:var(--tint)]" />
@@ -225,31 +120,20 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
                     <b className="font-semibold text-white">{city.name}</b>
                     <span className="text-white/45"> · </span>
                     <span className="tnum">{fmtTime(city.tz)}</span>
-                    <span className="text-white/45"> · {city.count} ст.</span>
+                    <span className="hidden text-white/45 sm:inline"> · {city.count} ст.</span>
                   </>
                 ) : (
                   "Ищем города на планете…"
                 )}
               </span>
-            </div>
-
-            <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[color:var(--tint)] px-3.5 py-1.5 text-xs font-bold text-[color:var(--tint-ink)] transition group-hover:brightness-110">
-              <Play size={12} className="fill-current" />
-              Смотреть планету
             </span>
-          </div>
+          </span>
 
-          <Globe2 className="absolute right-3 top-3 h-4 w-4 text-white/25" aria-hidden />
-        </div>
-
-        <style>{`
-          .pc-dot { animation: pc-pulse 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-          @keyframes pc-pulse { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
-          .pc-hemi-a { animation: pc-fade 16s ease-in-out infinite; }
-          .pc-hemi-b { animation: pc-fade-b 16s ease-in-out infinite; }
-          @keyframes pc-fade { 0%,42% { opacity: 1; } 50%,92% { opacity: 0; } 100% { opacity: 1; } }
-          @keyframes pc-fade-b { 0%,42% { opacity: 0; } 50%,92% { opacity: 1; } 100% { opacity: 0; } }
-        `}</style>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--tint)] px-4 py-2.5 text-[13px] font-bold text-[color:var(--tint-ink)] shadow-[0_8px_28px_-8px_var(--tint)] transition group-hover:brightness-110">
+            <Play size={13} className="fill-current" />
+            Смотреть планету
+          </span>
+        </span>
       </button>
     </section>
   );

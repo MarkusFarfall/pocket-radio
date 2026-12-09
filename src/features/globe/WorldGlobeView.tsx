@@ -6,6 +6,7 @@ import { fetchCityStations } from "./data/stationsApi";
 import { countryName, dayPart, flagEmoji, localTime, plural, type DayKind } from "./data/time";
 import { useThemeTokens } from "./useThemeTokens";
 import { SearchBox } from "./ui/SearchBox";
+import { StationModal } from "./ui/StationModal";
 import { ExpeditionBar, GenreChips, HelpPanel, Hud } from "./ui/Controls";
 import { CityCard } from "./ui/CityCard";
 import { GLASS, cx } from "./ui/cx";
@@ -61,6 +62,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
 
   const [selectedIdx, setSelectedIdx] = useState(-1);
   const [city, setCity] = useState<CityData | null>(null);
+  const [infoStation, setInfoStation] = useState<{ s: GlobeStation; hub: Hub } | null>(null);
   const [genre, setGenre] = useState(-1);
   const [night, setNight] = useState(false);
   const [mine, setMine] = useState(false);
@@ -627,12 +629,32 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
             isSaved={host.isSaved}
             onPlay={(s) => (s.id === playingId ? host.togglePlay() : playStation(s, cityHub))}
             onToggleSave={(s) => host.toggleSave(s, originOf(cityHub))}
+            onStationInfo={(s) => setInfoStation({ s, hub: cityHub })}
             onRandom={randomWave}
             onLatitude={nextOnLatitude}
             onRecognize={host.onRecognize}
             onClose={closeCity}
           />
         </div>
+      )}
+
+      {/* модалка «О станции» */}
+      {infoStation && (
+        <StationModal
+          station={infoStation.s}
+          hub={infoStation.hub}
+          status={host.status}
+          now={now}
+          isPlaying={infoStation.s.id === playingId && host.status !== "idle"}
+          isSaved={host.isSaved(infoStation.s.id)}
+          onToggle={() => {
+            if (infoStation.s.id === playingId) host.togglePlay();
+            else playStation(infoStation.s, infoStation.hub);
+            setInfoStation(null);
+          }}
+          onToggleSave={() => host.toggleSave(infoStation.s, originOf(infoStation.hub))}
+          onClose={() => setInfoStation(null)}
+        />
       )}
 
       {/* «сейчас в эфире» — в полноэкранном режиме, где нет плеера хоста */}

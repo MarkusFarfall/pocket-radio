@@ -884,6 +884,10 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   <Discover
                     {...viewProps}
                     isAdded={isAddedDraft}
+                    onGlobeSearch={(query) => {
+                      setGlobeQuery(query);
+                      setGlobeOpen(true);
+                    }}
                     onAddDrafts={handleAddDrafts}
                     onToggleDraft={handleToggleDraft}
                     onPreview={handlePreviewDraft}
