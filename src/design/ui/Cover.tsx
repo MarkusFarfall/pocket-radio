@@ -1,6 +1,6 @@
 import { memo, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
-import { stationLogoFallback } from "../../lib/stationLogo";
+import { proxiedLogoUrl, stationLogoFallback } from "../../lib/stationLogo";
 import { cn } from "../../utils/cn";
 import { hueOf, initials } from "../util";
 import { glyphIcon } from "./glyphs";
@@ -83,8 +83,9 @@ export const Cover = memo(function Cover({
 }) {
   useSyncExternalStore(subscribeArtworkMeta, getArtworkMetaVersion, getArtworkMetaVersion);
 
-  // Логотип с фолбэком «по адресу»: нет сохранённой картинки — ищем favicon домена станции/трека.
-  const cleanLogo = artworkUrl(s.logo) ?? stationLogoFallback(s) ?? undefined;
+  // Логотип с фолбэком «по адресу»: сохранённые gstatic-ссылки переписываем через
+  // /api/logo (фильтр заглушек), нет сохранённой картинки — ищем favicon домена.
+  const cleanLogo = proxiedLogoUrl(artworkUrl(s.logo)) ?? stationLogoFallback(s) ?? undefined;
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
   const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
     cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null

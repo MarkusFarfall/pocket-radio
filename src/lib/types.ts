@@ -34,6 +34,8 @@ export interface Station {
   health?: Health;
   /** https-адрес логотипа станции (необязателен) */
   logo?: string;
+  /** Сайт станции: по нему подбирается иконка, если логотипа нет (stationLogoFallback). */
+  homepage?: string;
 }
 
 export interface Session {
@@ -168,4 +170,6 @@ export interface Draft {
   note?: string;
   bitrate?: number;
   logo?: string;
+  /** Сайт станции — источник иконки, если логотипа нет. */
+  homepage?: string;
 }

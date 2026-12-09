@@ -35,9 +35,8 @@ function candidates(s: GlobeStation): string[] {
   const domain = domainOf(s);
   if (domain) {
     out.push(`https://${domain}/favicon.ico`);
-    out.push(
-      `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`,
-    );
+    // наш /api/logo — тот же gstatic, но с фильтром заглушек (глобус «нет иконки»)
+    out.push(`/api/logo?d=${encodeURIComponent(domain)}`);
   }
   return out;
 }

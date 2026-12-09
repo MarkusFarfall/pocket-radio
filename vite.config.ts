@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import streamHandler from "./api/stream";
 import recognizeHandler from "./api/recognize";
 import nowPlayingHandler from "./api/nowplaying";
+import logoHandler from "./api/logo";
 
 const radioGardenProxy = {
   target: "https://radio.garden",
@@ -75,6 +76,10 @@ async function localApiMiddleware(req: IncomingMessage, res: ServerResponse, nex
   }
   if (url.startsWith("/api/nowplaying")) {
     await nowPlayingHandler(req, res);
+    return;
+  }
+  if (url.startsWith("/api/logo")) {
+    await logoHandler(req, res);
     return;
   }
   next();

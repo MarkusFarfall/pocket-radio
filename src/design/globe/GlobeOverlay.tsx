@@ -12,6 +12,7 @@ import { useGlobeLibrary } from "./useGlobeLibrary";
 const WorldGlobeView = lazy(() => import("../../features/globe/WorldGlobeView"));
 
 const cleanUrl = (u: string) => u.replace(/\/+$/, "").toLowerCase();
+const httpsUp = (u: string) => u.trim().replace(/^http:\/\//i, "https://");
 
 const primaryGenre = (tags?: string): string => {
   const first = (tags ?? "").split(",")[0]?.trim();
@@ -92,6 +93,9 @@ export function GlobeOverlay({
       city,
       tags: parseTags(s.tags),
       bitrate: s.bitrate,
+      // иконка и сайт станции — по ним Cover подбирает логотип «по адресу»
+      logo: s.favicon ? httpsUp(s.favicon) : undefined,
+      homepage: s.homepage ? httpsUp(s.homepage) : undefined,
     });
     const ephemeralOf = (s: GlobeStation, city: string): Station => ({
       id: `globest:${cleanUrl(s.url)}`,
@@ -103,6 +107,8 @@ export function GlobeOverlay({
       city,
       tags: parseTags(s.tags),
       icon: "",
+      logo: s.favicon ? httpsUp(s.favicon) : undefined,
+      homepage: s.homepage ? httpsUp(s.homepage) : undefined,
       note: "",
       bitrate: s.bitrate ?? 0,
       favorite: false,

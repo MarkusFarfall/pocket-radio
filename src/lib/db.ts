@@ -193,6 +193,17 @@ export function draftToStation(d: Draft, existing?: Station): Station {
       const l = d.logo ?? existing?.logo;
       return artworkUrl(l);
     })(),
+    homepage: (() => {
+      const h = (d.homepage ?? existing?.homepage ?? "").trim();
+      if (!h) return undefined;
+      // http апгрейдим; невалидную строку не сохраняем
+      try {
+        const u = new URL(/^https?:\/\//i.test(h) ? h : `https://${h.replace(/^\/+/, "")}`);
+        return u.protocol === "https:" ? u.href.replace(/\/$/, "") : undefined;
+      } catch {
+        return undefined;
+      }
+    })(),
     note: fixText(d.note ?? existing?.note ?? ""),
     bitrate: d.bitrate ?? existing?.bitrate ?? TEMPLATES.find((t) => t.kind === kind)?.bitrate ?? 128,
     favorite: existing?.favorite ?? false,

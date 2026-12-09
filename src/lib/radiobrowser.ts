@@ -46,6 +46,7 @@ interface RbStation {
   bitrate: number;
   hls: number;
   clickcount: number;
+  homepage?: string;
 }
 
 /** Результат поиска из любого источника. */
@@ -345,6 +346,7 @@ function mapStation(s: RbStation, url: string): Found {
     tags: tagList.slice(0, 4),
     icon: "",
     logo: logoUrl,
+    homepage: (s.homepage || "").trim().replace(/^http:\/\//i, "https://") || undefined,
     note: `Из каталога Radio Browser · ${s.codec || "?"}${s.bitrate ? ` ${s.bitrate} кбит/с` : ""}`,
     bitrate: s.bitrate > 0 && s.bitrate <= 512 ? s.bitrate : isHls ? 96 : 128,
     votes: s.votes,
@@ -353,4 +355,49 @@ function mapStation(s: RbStation, url: string): Found {
     countryCode: s.countrycode,
     language: s.language,
   };
+}
+
+/**
+ * Фоновое обогащение уже сохранённых станций: у добавленных раньше `rb-*` станций
+ * могли не сохраниться favicon (logo) и сайт (homepage) — по ним Cover подбирает
+ * иконку «по адресу». Возвращает список обновлений; применение — в вызывающем коде.
+ */
+export interface StationMetaUpdate {
+  id: string;
+  logo?: string;
+  homepage?: string;
+}
+
+const ENRICH_CHUNK = 60;
+const httpsUp = (u: string) => u.trim().replace(/^http:\/\//i, "https://");
+
+export async function enrichStationMeta(
+  stations: { id: string; logo?: string; homepage?: string }[],
+): Promise<StationMetaUpdate[]> {
+  const want = stations
+    .filter((s) => /^rb-[0-9a-f-]{20,}$/i.test(s.id) && (!s.logo || !s.homepage))
+    .slice(0, 240);
+  if (!want.length) return [];
+  const byUuid = new Map(want.map((s) => [s.id.slice(3).toLowerCase(), s]));
+  const out: StationMetaUpdate[] = [];
+  const uuids = [...byUuid.keys()];
+  for (let i = 0; i < uuids.length; i += ENRICH_CHUNK) {
+    const chunk = uuids.slice(i, i + ENRICH_CHUNK);
+    try {
+      const found = await rb<RbStation[]>(`/json/stations/byuuid?uuids=${chunk.join(",")}`);
+      for (const s of found) {
+        const target = byUuid.get(s.stationuuid.toLowerCase());
+        if (!target) continue;
+        const upd: StationMetaUpdate = { id: target.id };
+        const favicon = httpsUp(s.favicon || "");
+        if (!target.logo && /^https:\/\//i.test(favicon)) upd.logo = favicon;
+        const home = httpsUp(s.homepage || "");
+        if (!target.homepage && /^https:\/\//i.test(home)) upd.homepage = home;
+        if (upd.logo || upd.homepage) out.push(upd);
+      }
+    } catch {
+      break; // каталог недоступен — тихо откладываем до следующего раза
+    }
+  }
+  return out;
 }

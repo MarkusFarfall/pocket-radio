@@ -36,6 +36,7 @@ import {
   addItems, checkDuePodcastFollows, createPlaylist, deletePlaylist, downloadItems, markFollowEpisodesSeen, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
 } from "./lib/playlists";
 import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience";
+import { enrichStationMeta } from "./lib/radiobrowser";
 import { installStarter } from "./lib/starter";
 import { surpriseFromCatalog } from "./lib/surprise";
 import { startSync, syncAvailable } from "./lib/sync";
@@ -231,6 +232,29 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       });
     }
   }, [stations, loaded]);
+
+  // Фоновое обогащение старых станций из Radio Browser: дозаполняем logo/homepage,
+  // чтобы Cover подбирал иконку «по адресу» (stationLogoFallback). Один заход за сессию,
+  // с задержкой — чтобы не соревноваться со стартовой загрузкой.
+  const enrichedRef = useRef(false);
+  useEffect(() => {
+    if (!loaded || !online || enrichedRef.current) return;
+    const want = stations.filter((s) => /^rb-/.test(s.id) && (!s.logo || !s.homepage));
+    if (!want.length) return;
+    enrichedRef.current = true;
+    window.setTimeout(() => {
+      void enrichStationMeta(want).then((updates) => {
+        void Promise.all(
+          updates.map((u) => {
+            const patch: { logo?: string; homepage?: string } = {};
+            if (u.logo) patch.logo = u.logo;
+            if (u.homepage) patch.homepage = u.homepage;
+            return db.stations.update(u.id, patch);
+          })
+        );
+      });
+    }, 5000);
+  }, [loaded, online, stations]);
 
   // Сверка офлайн-кэша с IndexedDB
   useEffect(() => {
