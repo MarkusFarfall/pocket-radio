@@ -4,6 +4,7 @@ import { defineConfig, type Plugin, type Connect } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import streamHandler from "./api/stream";
 import recognizeHandler from "./api/recognize";
+import nowPlayingHandler from "./api/nowplaying";
 
 const radioGardenProxy = {
   target: "https://radio.garden",
@@ -70,6 +71,10 @@ async function localApiMiddleware(req: IncomingMessage, res: ServerResponse, nex
   }
   if (url.startsWith("/api/recognize")) {
     await recognizeHandler(req, res);
+    return;
+  }
+  if (url.startsWith("/api/nowplaying")) {
+    await nowPlayingHandler(req, res);
     return;
   }
   next();

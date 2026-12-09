@@ -37,7 +37,23 @@ const normId = (id: string) =>
     .replace(/\/+$/, "")
     .toLowerCase();
 
-const BOOKMARK_D = "M7 3.5h10A1.5 1.5 0 0 1 18.5 5v15.6a.6.6 0 0 1-.94.5L12 17.1l-5.56 4a.6.6 0 0 1-.94-.5V5A1.5 1.5 0 0 1 7 3.5Z";
+/** «В каталог»: плюс, когда станции там ещё нет; галочка — когда уже сохранена. */
+function CatalogIcon({ saved, className }: { saved: boolean; className: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={saved ? 2.4 : 2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {saved ? <path d="M4 12.5l5 5L20 6.5" /> : <path d="M12 5v14M5 12h14" />}
+    </svg>
+  );
+}
 
 /**
  * Модалка города — центральный «городской ресивер» в стиле сайта.
@@ -218,9 +234,7 @@ export function CityCard(p: Props) {
               currentSaved ? "text-[color:var(--tint)]" : "text-white/45 hover:text-white",
             )}
           >
-            <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill={currentSaved ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden>
-              <path d={BOOKMARK_D} />
-            </svg>
+            <CatalogIcon saved={currentSaved} className="h-[18px] w-[18px]" />
           </button>
         </div>
       )}
@@ -314,9 +328,7 @@ export function CityCard(p: Props) {
                       saved ? "text-[color:var(--tint)]" : "text-white/30 hover:bg-white/10 hover:text-white",
                     )}
                   >
-                    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden>
-                      <path d={BOOKMARK_D} />
-                    </svg>
+                    <CatalogIcon saved={saved} className="h-[17px] w-[17px]" />
                   </button>
                 </div>
               </li>

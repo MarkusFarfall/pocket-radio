@@ -45,6 +45,7 @@ import { useHotkeys } from "./lib/useHotkeys";
 
 const loadCatalog = () => import("./design/views/Catalog").then((m) => ({ default: m.Catalog }));
 const loadPlaylists = () => import("./design/views/Playlists").then((m) => ({ default: m.Playlists }));
+const loadTracks = () => import("./design/views/Tracks").then((m) => ({ default: m.Tracks }));
 const loadDiscover = () => import("./design/views/Discover").then((m) => ({ default: m.Discover }));
 const loadStats = () => import("./design/views/Stats").then((m) => ({ default: m.Stats }));
 const loadSettings = () => import("./design/views/Settings").then((m) => ({ default: m.Settings }));
@@ -53,6 +54,7 @@ const loadShareModals = () => import("./design/modals/Share");
 
 const Catalog = lazy(loadCatalog);
 const Playlists = lazy(loadPlaylists);
+const Tracks = lazy(loadTracks);
 const Discover = lazy(loadDiscover);
 const Stats = lazy(loadStats);
 const Settings = lazy(loadSettings);
@@ -118,7 +120,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const sessions = useSessions(tab === "home" || tab === "stats");
   const events = useEvents(tab === "stats");
-  const savedTracks = useSavedTracks(tab === "home");
+  const savedTracks = useSavedTracks(tab === "home" || tab === "tracks");
   const lastPlayed = useLastPlayedStation(tab === "home");
 
   const p = usePlayer();
@@ -861,6 +863,15 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                       );
                     }}
                     onFavMany={(ids, fav) => void handleFavMany(ids, fav)}
+                  />
+                )}
+                {tab === "tracks" && (
+                  <Tracks
+                    online={online}
+                    tracks={savedTracks}
+                    activeStation={activeStation}
+                    playStatus={playStatus}
+                    onRemoveTrack={(id) => void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))}
                   />
                 )}
                 {tab === "playlists" && (

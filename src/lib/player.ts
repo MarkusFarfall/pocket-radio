@@ -201,6 +201,8 @@ class Engine {
   private loadAbort: AbortController | null = null;
   private seekAbort: AbortController | null = null;
   private metaTimer: number | null = null;
+  /** Отложенный возврат названия станции после переопределения метаданных распознаванием. */
+  private metaRevertTimer: number | null = null;
   private sleepTimer: number | null = null;
   private lastResumeSave = 0;
   private switching = false;
@@ -1106,6 +1108,10 @@ class Engine {
     this.bufferSince = null;
     const q = queue ?? this.state.queue;
     const nextRate = station.kind === "vod" ? this.targetRateFor(station) : this.podcastRate;
+    if (this.metaRevertTimer !== null) {
+      window.clearTimeout(this.metaRevertTimer);
+      this.metaRevertTimer = null;
+    }
     this.set({
       station,
       status: "loading",
@@ -2251,6 +2257,9 @@ class Engine {
         const nextMeta = this.state.meta?.title ? this.state.meta : { title, artist: artist || undefined };
         this.set({ meta: nextMeta, history });
         this.updateMediaSession();
+        // Название трека показывается ~9 секунд, затем плавно возвращаем реальные
+        // данные эфира (или название станции) — трек «проходит», и заголовок не залипает.
+        this.scheduleMetaRevert(st, 9000);
       }
     }
     return outcome;
@@ -2784,12 +2793,40 @@ class Engine {
   }
 
   /* ------------------------------- метаданные ------------------------------- */
+  /**
+   * Плавный возврат к реальным метаданным эфира после распознавания: через ms секунд
+   * спрашиваем поток снова; если он отдал свежий трек — показываем его, если нет —
+   * возвращаем null (интерфейс покажет название станции). Историю не трогаем.
+   */
+  private scheduleMetaRevert(st: Station, ms: number) {
+    if (this.metaRevertTimer !== null) window.clearTimeout(this.metaRevertTimer);
+    const my = this.token;
+    const sid = st.id;
+    this.metaRevertTimer = window.setTimeout(() => {
+      this.metaRevertTimer = null;
+      void (async () => {
+        if (my !== this.token) return;
+        const cur = this.state.station;
+        if (!cur || cur.id !== sid) return;
+        const fresh = (await fetchMetaViaApi(cur)) ?? (await fetchMeta(cur));
+        if (my !== this.token || this.state.station?.id !== sid) return;
+        const clean =
+          fresh && fixText(fresh.title)
+            ? { title: fixText(fresh.title), artist: fresh.artist ? fixText(fresh.artist) : undefined }
+            : null;
+        if ((this.state.meta?.title ?? null) === (clean?.title ?? null)) return;
+        this.set({ meta: clean });
+        this.updateMediaSession();
+      })();
+    }, ms);
+  }
+
   private startMetaPolling() {
     if (this.metaTimer) return;
     const run = async () => {
       const st = this.state.station;
       if (!st || !this.state.isLive || this.state.dataSaver || !connectivity.isOnline() || st.kind === "hls") return;
-      const meta = await fetchMeta(st);
+      const meta = (await fetchMetaViaApi(st)) ?? (await fetchMeta(st));
       if (this.state.station?.id === st.id && meta) {
         const cur = this.state.meta;
         if (cur?.title !== meta.title || cur?.artist !== meta.artist) {
@@ -2847,6 +2884,31 @@ class Engine {
     } catch {
       /* ignore */
     }
+  }
+}
+
+/** Метаданные эфира через наш серверный шлюз: CORS и mixed content больше не помеха. */
+async function fetchMetaViaApi(st: Station): Promise<Meta | null> {
+  if (st.kind === "lan" || isLanUrl(st.url)) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch("/api/nowplaying", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: st.url }),
+      signal: ctl.signal,
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { title?: string; artist?: string };
+    const title = fixText(j.title ?? "");
+    if (!title) return null;
+    return { title, artist: j.artist ? fixText(j.artist) : undefined };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

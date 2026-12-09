@@ -112,7 +112,7 @@ function SavedTrackRow({
       style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
       className="del-row row-hover flex items-center gap-3 px-3.5 py-2.5"
     >
-      <Cover s={{ name: t.title, logo: t.logo }} size={46} radius={24} />
+      <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.95rem] font-semibold">{t.title}</div>
         <div className="truncate text-xs text-muted">
@@ -500,13 +500,18 @@ export function Home(props: HomeProps) {
           <SectionTitle
             eyebrow="Услышали и сохранили"
             action={
-              <button
-                type="button"
-                className="pill-link"
-                onClick={() => copyText(savedTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
-              >
-                <Copy size={14} /> Скопировать всё
-              </button>
+              <span className="inline-flex items-center gap-1">
+                <button type="button" className="pill-link" onClick={() => go("tracks")}>
+                  Все треки →
+                </button>
+                <button
+                  type="button"
+                  className="pill-link"
+                  onClick={() => copyText(savedTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
+                >
+                  <Copy size={14} /> Скопировать
+                </button>
+              </span>
             }
           >
             <span className="inline-flex items-center gap-2">

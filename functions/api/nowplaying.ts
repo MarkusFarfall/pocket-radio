@@ -1,0 +1,210 @@
+// Cloudflare Pages Function: POST /api/nowplaying
+// Порт серверного шлюза «что сейчас в эфире» (исходник — api/nowplaying.ts под Vercel).
+// Браузер не может читать статусы Icecast/SHOUTcast чужих потоков (CORS, mixed content),
+// поэтому метаданные забирает наш домен: status-json.xsl → /stats → /7.html → ICY-проба.
+
+const UA =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+interface NowPlayingBody {
+  url?: string;
+}
+
+const PRIVATE_HOST =
+  /^(localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$|\.local$|\.home$|\.lan$)/i;
+
+const json = (body: unknown, code = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status: code,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+
+export const onRequestOptions = (): Response =>
+  new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
+  });
+
+function splitTitle(raw: string): { title: string; artist?: string } {
+  const s = raw.replace(/\s+/g, " ").trim();
+  const i = s.indexOf(" - ");
+  return i > 0 ? { artist: s.slice(0, i).trim(), title: s.slice(i + 3).trim() } : { title: s };
+}
+
+function junkTitle(t: string, hostname: string): boolean {
+  const s = t.trim().toLowerCase();
+  if (s.length < 2) return true;
+  if (s === "." || s === "-" || s === "/" || s === "stream" || s === "unnamed") return true;
+  return s === hostname.toLowerCase() || s.endsWith(`.${hostname.toLowerCase()}`);
+}
+
+async function fetchTimeout(url: string, ms: number, headers?: Record<string, string>): Promise<Response | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal, redirect: "follow" });
+    if (!res.ok) return null;
+    return res;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeIcecast(origin: string, pathname: string): Promise<{ title: string; artist?: string } | null> {
+  const res = await fetchTimeout(`${origin}/status-json.xsl`, 4500);
+  if (!res) return null;
+  try {
+    const j = (await res.json()) as { icestats?: { source?: unknown } };
+    const src = j?.icestats?.source;
+    const arr = Array.isArray(src) ? src : src ? [src] : [];
+    const mounts = arr as Array<{ listenurl?: string; title?: string; artist?: string; yp_currently_playing?: string }>;
+    const mount = mounts.find((m) => m.listenurl && m.listenurl.endsWith(pathname)) ?? mounts[0];
+    const rawTitle = mount?.title || mount?.yp_currently_playing;
+    if (!rawTitle) return null;
+    if (mount?.artist && mount.artist.trim()) {
+      const title = rawTitle.replace(new RegExp(`^${mount.artist.trim()}\\s*-\\s*`), "").trim() || rawTitle;
+      return { artist: mount.artist.trim(), title };
+    }
+    return splitTitle(rawTitle);
+  } catch {
+    return null;
+  }
+}
+
+async function probeShoutcast(origin: string): Promise<{ title: string; artist?: string } | null> {
+  const stats = await fetchTimeout(`${origin}/stats?sid=1&json=1`, 4000);
+  if (stats) {
+    try {
+      const j = (await stats.json()) as { currentSong?: string; songtitle?: string };
+      const raw = (j.currentSong || j.songtitle || "").trim();
+      if (raw && !raw.includes("<")) return splitTitle(raw);
+    } catch {
+      /* не JSON — идём дальше */
+    }
+  }
+  const v1 = await fetchTimeout(`${origin}/7.html`, 4000);
+  if (v1) {
+    try {
+      const body = (await v1.text()).replace(/<[^>]*>/g, " ").trim();
+      const parts = body.split(",");
+      if (parts.length >= 7) {
+        const raw = parts.slice(6).join(",").trim();
+        if (raw) return splitTitle(raw);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+/** ICY-проба: читаем поток до первого блока метаданных StreamTitle. */
+async function probeIcy(url: string): Promise<{ title: string; artist?: string } | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 7000);
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
+      signal: ctl.signal,
+      redirect: "follow",
+    });
+    const metaint = Number(res.headers.get("icy-metaint") || 0);
+    if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
+
+    const reader = res.body.getReader();
+    let buffer = new Uint8Array(0);
+    const read = async (need: number): Promise<Uint8Array | null> => {
+      while (buffer.length < need) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        const merged = new Uint8Array(buffer.length + value.length);
+        merged.set(buffer);
+        merged.set(value, buffer.length);
+        buffer = merged;
+      }
+      const out = buffer.slice(0, need);
+      buffer = buffer.slice(need);
+      return out;
+    };
+
+    // Первый блок метаданных бывает пустым — читаем дальше, пока не появится StreamTitle.
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    for (let block = 0; block < 12; block++) {
+      const audio = await read(metaint);
+      if (!audio) return null;
+      const lenByte = await read(1);
+      if (!lenByte) return null;
+      const metaLen = lenByte[0] * 16;
+      if (metaLen <= 0) continue;
+      const meta = await read(metaLen);
+      if (!meta) return null;
+      const m = decoder.decode(meta).match(/StreamTitle\s*=\s*'([^']*)'/i);
+      const raw = m?.[1]?.trim();
+      if (raw) {
+        try {
+          await reader.cancel();
+        } catch {
+          /* ignore */
+        }
+        return splitTitle(raw);
+      }
+    }
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore */
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function onRequest(context: { request: Request }): Promise<Response> {
+  const { request } = context;
+  if (request.method === "OPTIONS") return onRequestOptions();
+  if (request.method !== "POST") return json({ status: "error", message: "Method not allowed" }, 405);
+
+  let body: NowPlayingBody;
+  try {
+    const raw = await request.text();
+    if (raw.length > 16_000) return json({ status: "error", message: "payload_too_large" }, 400);
+    body = raw ? (JSON.parse(raw) as NowPlayingBody) : {};
+  } catch {
+    return json({ status: "error", message: "invalid_json" }, 400);
+  }
+
+  const target = (body.url ?? "").trim();
+  if (!target) return json({ status: "error", message: "url_required" }, 400);
+
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return json({ status: "error", message: "invalid_url" }, 400);
+  }
+  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname)) {
+    return json({ status: "error", message: "unreachable_url" }, 422);
+  }
+
+  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
+    u.protocol === "https:"
+      ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)]
+      : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
+
+  for (const p of probes) {
+    const meta = await p;
+    if (meta?.title && !junkTitle(meta.title, u.hostname)) {
+      return json({ status: "ok", title: meta.title, artist: meta.artist, source: "stream" });
+    }
+  }
+  return json({ status: "no_meta" });
+}

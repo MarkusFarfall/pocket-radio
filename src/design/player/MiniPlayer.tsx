@@ -293,7 +293,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <span className="pointer-events-none absolute inset-0 m-auto h-2.5 w-2.5 rounded-full bg-[var(--island-bg)] ring-1 ring-current/25" />
           </div>
           <div className="min-w-0 max-w-[7.5rem] sm:max-w-[10rem]">
-            <div className="truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
+            <div key={title} className="fade-in truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
             <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
               <Eq active={playing} className="!h-2.5 text-accent" />
               <span className="truncate">{error ? "Сбой" : delayPriming ? `Буфер ${Math.round(p.delay!.ahead)}с` : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}</span>
@@ -360,7 +360,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         </div>
         <div className="min-w-0 flex-1">
           <Marquee key={s.id + title} className="text-[0.95rem] font-semibold leading-tight">{title}</Marquee>
-          <div className={cn("mt-0.5 truncate text-[0.78rem]", error ? "text-bad" : "opacity-65")}>{sub}</div>
+          <div key={sub} className={cn("fade-in mt-0.5 truncate text-[0.78rem]", error ? "text-bad" : "opacity-65")}>{sub}</div>
         </div>
       </button>
 

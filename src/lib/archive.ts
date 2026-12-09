@@ -660,6 +660,21 @@ async function verifiedSubjectFiles(doc: Doc, variants: string[], signal?: Abort
   }
 }
 
+/**
+ * Свободный поиск аудио для вкладки «Треки»: сначала точная фраза (как в Обзоре),
+ * затем мягкий запрос по словам — чтобы «исполнитель + название» тоже что-то находило.
+ */
+export async function searchArchiveAudio(text: string, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
+  const phrase = await searchTextAlbums(text, "all", page, signal);
+  if (phrase.albums.length || signal?.aborted) return phrase;
+  const STOP = new Set(["the", "a", "an", "of", "и", "в", "на", "с"]);
+  const tokens = normalizeSearchText(text).split(/\s+/).filter((t) => t.length > 1 && !STOP.has(t)).slice(0, 5);
+  if (tokens.length < 2) return phrase;
+  const and = tokens.join(" AND ");
+  const { docs } = await requestAlbumDocs(`(title:(${and}) OR creator:(${and}))`, page, SEARCH_PAGE_SIZE, signal);
+  return { albums: docs.map((d) => toAlbum(d)), hasMore: false, limited: false };
+}
+
 /** Exact phrase search: performer first, then artist-led titles and subject tags when metadata is sparse. */
 export async function searchTextAlbums(text: string, scope: AlbumSearchScope, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
   const variants = searchVariants(text);

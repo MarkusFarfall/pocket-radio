@@ -1,0 +1,539 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AudioLines, CircleAlert, Disc3, Loader2, Play, Plus, Search, Trash2 } from "lucide-react";
+import { saveTrack } from "../../lib/db";
+import { player, usePlayer } from "../../lib/player";
+import { itemStationId, itemToStation } from "../../lib/playlistModel";
+import {
+  albumTracks,
+  ensureAlbumMeta,
+  searchArchiveAudio,
+  searchRelease,
+  type Album,
+} from "../../lib/archive";
+import { useDeleteMotion, savedTrackDeleteKey } from "../../lib/deleteMotion";
+import { cn } from "../../utils/cn";
+import type { PlaylistItem, PlayStatus, SavedTrack, Station } from "../types";
+import { Cover } from "../ui/Cover";
+import { toast } from "../ui/Modal";
+import { EmptyState, PageHeader, SearchInput } from "../ui/primitives";
+import { fmtClock, plural } from "../util";
+
+export interface TracksViewProps {
+  online: boolean;
+  tracks: SavedTrack[];
+  activeStation?: Station | null;
+  playStatus?: PlayStatus;
+  onRemoveTrack(id: number): void;
+}
+
+interface AlbumRowState {
+  loading: boolean;
+  tracks: PlaylistItem[];
+  issue?: string;
+}
+
+/** ID трека из плейлист-айтема — тот же, что в «Обзоре», чтобы состояния игры совпадали. */
+const sidOf = (item: PlaylistItem) => itemStationId(item.id);
+
+function useAlbumCover(album: Album): string | undefined {
+  const [cover, setCover] = useState<string | undefined>(album.cover);
+  useEffect(() => {
+    let alive = true;
+    if (album.cover) return;
+    void ensureAlbumMeta(album.id).then((m) => alive && setCover(m.cover));
+    return () => {
+      alive = false;
+    };
+  }, [album.id, album.cover]);
+  return cover;
+}
+
+function AlbumCover({ album, size = 52 }: { album: Album; size?: number }) {
+  const cover = useAlbumCover(album);
+  return (
+    <Cover
+      s={{ name: album.title, logo: cover, icon: "g:disc" }}
+      size={size}
+      radius={24}
+    />
+  );
+}
+
+/** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском и добавлением. */
+export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [searched, setSearched] = useState<string | null>(null);
+  const [searchNote, setSearchNote] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Record<string, AlbumRowState>>({});
+  const [savedTitles, setSavedTitles] = useState<Set<string>>(new Set());
+  const searchFor = useRef<AbortController | null>(null);
+  const albumFor = useRef<AbortController | null>(null);
+
+  const pState = usePlayer();
+  const p: "idle" | "loading" | "playing" | "paused" | "error" =
+    pState.status === "buffering" ? "loading" : pState.status;
+
+  useEffect(() => () => {
+    searchFor.current?.abort();
+    albumFor.current?.abort();
+  }, []);
+
+  const currentSid = activeStation?.id ?? null;
+
+  /* ---------------- Archive.org: поиск ---------------- */
+
+  const runSearch = useCallback(
+    async (text: string, opts?: { silent?: boolean }) => {
+      const q = text.trim();
+      if (!q) return;
+      searchFor.current?.abort();
+      const ctl = new AbortController();
+      searchFor.current = ctl;
+      if (!opts?.silent) setSearching(true);
+      setSearchNote(null);
+      try {
+        const page = await searchArchiveAudio(q, 0, ctl.signal);
+        if (ctl.signal.aborted) return;
+        setAlbums(page.albums);
+        setSearched(q);
+        setSearchNote(
+          page.albums.length === 0
+            ? "На Archive.org по этому запросу аудио не нашлось"
+            : page.limited
+              ? "Архив ответил частично — показаны первые совпадения"
+              : null,
+        );
+      } catch (e) {
+        if (!ctl.signal.aborted) setSearchNote(online ? "Archive.org не отвечает — попробуйте ещё раз" : "Нет сети");
+      } finally {
+        if (!opts?.silent) setSearching(false);
+      }
+    },
+    [online],
+  );
+
+  /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза. */
+  const findForTrack = useCallback(
+    async (t: SavedTrack) => {
+      const q = t.artist ? `${t.artist} ${t.title}` : t.title;
+      setQuery(q);
+      await runSearch(q);
+      // Точный релиз ставим первым: searchRelease сопоставляет исполнителя и название
+      if (t.artist) {
+        try {
+          const rel = await searchRelease(t.artist, t.title);
+          if (rel.albums.length) {
+            setAlbums((prev) => {
+              const ids = new Set(prev.map((a) => a.id));
+              const exact = rel.albums.filter((a) => !ids.has(a.id));
+              return [...exact.slice(0, 3), ...prev];
+            });
+          }
+        } catch {
+          /* поиск уже дал результат */
+        }
+      }
+    },
+    [runSearch],
+  );
+
+  /* ---------------- Archive.org: альбом ---------------- */
+
+  const openAlbum = useCallback(async (album: Album) => {
+    if (opened[album.id]?.tracks.length || opened[album.id]?.loading) {
+      setOpened((prev) => {
+        const next = { ...prev };
+        delete next[album.id];
+        return next;
+      });
+      return;
+    }
+    albumFor.current?.abort();
+    const ctl = new AbortController();
+    albumFor.current = ctl;
+    setOpened((prev) => ({ ...prev, [album.id]: { loading: true, tracks: [] } }));
+    try {
+      const contents = await albumTracks(album.id, ctl.signal, { title: album.title, creator: album.creator, year: album.year });
+      setOpened((prev) => ({
+        ...prev,
+        [album.id]: {
+          loading: false,
+          tracks: contents.tracks,
+          issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined,
+        },
+      }));
+    } catch {
+      if (!ctl.signal.aborted) {
+        setOpened((prev) => ({ ...prev, [album.id]: { loading: false, tracks: [], issue: "Не удалось получить список треков" } }));
+      }
+    }
+  }, [opened]);
+
+  const playAlbum = useCallback((album: Album, items: PlaylistItem[]) => {
+    const playable = items.filter((it) => it.url);
+    if (!playable.length) return;
+    const stations = playable.map(itemToStation);
+    const start = stations[0];
+    player.pin(stations);
+    void player.play(start, stations.map((s) => s.id), {
+      sourceContext: { kind: "collection", title: album.title },
+    });
+  }, []);
+
+  const playOne = useCallback((items: PlaylistItem[], start: PlaylistItem, title: string) => {
+    const playable = items.filter((it) => it.url);
+    if (!playable.length) return;
+    const stations = playable.map(itemToStation);
+    const startId = sidOf(start);
+    const first = stations.find((s) => s.id === startId) ?? stations[0];
+    player.pin(stations);
+    void player.play(first, stations.map((s) => s.id), {
+      sourceContext: { kind: "collection", title },
+    });
+  }, []);
+
+  /* ---------------- сохранение в «Треки» ---------------- */
+
+  const rememberArchiveTrack = useCallback(async (item: PlaylistItem, album: Album, cover?: string) => {
+    const ok = await saveTrack({
+      title: item.title,
+      artist: item.subtitle || album.creator || undefined,
+      station: "Archive.org",
+      stationId: "archive",
+      logo: cover || item.logo,
+      url: item.url,
+      source: "archive",
+      album: album.title,
+    });
+    setSavedTitles((prev) => new Set(prev).add(sidOf(item)));
+    toast(ok ? `«${item.title}» — в Треках` : `«${item.title}» уже в Треках`, ok ? "ok" : "info");
+  }, []);
+
+  /* ---------------- сохранённые треки ---------------- */
+
+  const playSaved = useCallback((t: SavedTrack) => {
+    if (!t.url) return;
+    const item: PlaylistItem = {
+      id: `trk:${t.id ?? t.title}`,
+      title: t.title,
+      subtitle: t.artist,
+      url: t.url,
+      kind: "vod",
+      logo: t.logo,
+      addedAt: t.ts,
+    };
+    playOne([item], item, "Треки");
+  }, [playOne]);
+
+  const savedPlayable = useMemo(() => tracks.filter((t) => !!t.url).length, [tracks]);
+
+  return (
+    <div className="pb-24">
+      <PageHeader
+        eyebrow="Услышал — сохранил"
+        title="Треки"
+        subtitle={`${tracks.length ? `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")} · ` : ""}${savedPlayable} ${plural(savedPlayable, "доступен", "доступны", "доступно")} для прослушивания`}
+        actions={
+          tracks.length > 0 && savedPlayable > 1 ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-pill btn-soft"
+              onClick={() => {
+                const items: PlaylistItem[] = tracks
+                  .filter((t) => t.url)
+                  .sort((a, b) => b.ts - a.ts)
+                  .map((t) => ({
+                    id: `trk:${t.id ?? t.title}`,
+                    title: t.title,
+                    subtitle: t.artist,
+                    url: t.url!,
+                    kind: "vod",
+                    logo: t.logo,
+                    addedAt: t.ts,
+                  }));
+                if (items.length) playAlbum({ id: "", title: "Треки", creator: "", year: "", downloads: 0 }, items);
+              }}
+            >
+              <Play size={14} fill="currentColor" strokeWidth={0} /> Слушать всё
+            </button>
+          ) : null
+        }
+      />
+
+      {/* ---------- поиск на Archive.org ---------- */}
+      <section className="card p-3.5">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tint-soft text-tint">
+            <Disc3 size={17} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold leading-tight">Найти на Archive.org</p>
+            <p className="truncate text-xs text-muted">Бесплатные аудио: исполнитель, трек или сборник</p>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Исполнитель или название…"
+              onEnter={() => void runSearch(query)}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-pill btn-ink shrink-0"
+            onClick={() => void runSearch(query)}
+            disabled={!online || !query.trim() || searching}
+          >
+            {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+            Найти
+          </button>
+        </div>
+
+        {searchNote && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+            <CircleAlert size={13} /> {searchNote}
+          </p>
+        )}
+
+        {searched && (
+          <div className="mt-3">
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              Нашлось по «{searched}»
+            </p>
+            {albums.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted">Пусто</p>
+            ) : (
+              <ul className="divide-y divide-line/60">
+                {albums.slice(0, 12).map((a) => (
+                  <li key={a.id}>
+                    <AlbumResultRow
+                      album={a}
+                      state={opened[a.id]}
+                      onToggle={() => void openAlbum(a)}
+                      onPlayAll={() => {
+                        const st = opened[a.id];
+                        if (st?.tracks.length) playAlbum(a, st.tracks);
+                      }}
+                      onSaveTrack={rememberArchiveTrack}
+                      onPlayItem={(item, items) => playOne(items, item, a.title)}
+                      savedTitles={savedTitles}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ---------- сохранённые треки ---------- */}
+      <section className="mt-6">
+        <PageHeader eyebrow="Копилка" title={<span className="text-lg">Сохранённые</span>} />
+        {tracks.length === 0 ? (
+          <EmptyState
+            icon={AudioLines}
+            title="Копилка пуста"
+            text="Нажмите «В треки» в плеере во время эфира, добавьте трек из Обзора — или найдите его на Archive.org и сохраните прямо здесь."
+          />
+        ) : (
+          <div className="card divide-y divide-line overflow-hidden">
+            {[...tracks]
+              .sort((a, b) => b.ts - a.ts)
+              .map((t) => (
+                <SavedTrackRowView
+                  key={t.id ?? `${t.title}:${t.ts}`}
+                  t={t}
+                  current={currentSid === `trk:${t.id ?? t.title}`}
+                  playing={currentSid === `trk:${t.id ?? t.title}` && p === "playing"}
+                  loading={currentSid === `trk:${t.id ?? t.title}` && p === "loading"}
+                  onPlay={() => playSaved(t)}
+                  onFind={() => void findForTrack(t)}
+                  onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
+                />
+              ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------ строка результата архива ------------------------------ */
+
+function AlbumResultRow({
+  album,
+  state,
+  onToggle,
+  onPlayAll,
+  onPlayItem,
+  onSaveTrack,
+  savedTitles,
+}: {
+  album: Album;
+  state?: AlbumRowState;
+  onToggle(): void;
+  onPlayAll(): void;
+  onPlayItem(item: PlaylistItem, items: PlaylistItem[]): void;
+  onSaveTrack(item: PlaylistItem, album: Album, cover?: string): Promise<void>;
+  savedTitles: Set<string>;
+}) {
+  const cover = useAlbumCover(album);
+  return (
+    <div className="py-1.5">
+      <div className="row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2">
+        <button type="button" onClick={onToggle} className="shrink-0" aria-label={`Треки релиза: ${album.title}`}>
+          <AlbumCover album={{ ...album, cover }} size={52} />
+        </button>
+        <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left">
+          <span className="block truncate text-[0.95rem] font-semibold">{album.title}</span>
+          <span className="block truncate text-xs text-muted">
+            {[album.creator, album.year, album.match === "artist" ? "исполнитель" : undefined].filter(Boolean).join(" · ")}
+          </span>
+        </button>
+        {state?.tracks.length ? (
+          <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onPlayAll}>
+            <Play size={13} fill="currentColor" strokeWidth={0} /> Альбом
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onToggle}>
+            {state?.loading ? <Loader2 size={13} className="animate-spin" /> : <Plus size={14} />}
+            {state?.loading ? "Читаем" : "Треки"}
+          </button>
+        )}
+      </div>
+
+      {state?.issue && <p className="px-3 pb-1 text-xs text-muted">{state.issue}</p>}
+
+      {state?.tracks.length ? (
+        <ul className="mt-1 ml-3 space-y-0.5 border-l border-line/70 pl-3">
+          {state.tracks.map((item) => {
+            const sid = sidOf(item);
+            const saved = savedTitles.has(sid);
+            return (
+              <li key={item.id} className="row-hover flex items-center gap-2.5 rounded-xl px-2 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => onPlayItem(item, state.tracks)}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint-soft hover:text-tint"
+                  aria-label={`Слушать: ${item.title}`}
+                >
+                  <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[0.88rem] font-medium">{item.title}</p>
+                  {item.duration ? <p className="text-[11px] text-muted tnum">{fmtClock(item.duration)}</p> : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onSaveTrack(item, album, cover)}
+                  className={cn(
+                    "btn btn-sm btn-pill shrink-0",
+                    saved ? "btn-soft text-tint" : "btn-ghost",
+                  )}
+                  aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
+                  title={saved ? "Уже в Треках" : "В Треки"}
+                >
+                  {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
+                  {saved ? "В треках" : "В Треки"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------ строка сохранённого трека ------------------------------ */
+
+function SavedTrackRowView({
+  t,
+  current,
+  playing,
+  loading,
+  onPlay,
+  onFind,
+  onRemove,
+}: {
+  t: SavedTrack;
+  current: boolean;
+  playing: boolean;
+  loading: boolean;
+  onPlay(): void;
+  onFind(): void;
+  onRemove(): void;
+}) {
+  const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
+  return (
+    <div
+      data-deleting={del.deleting || undefined}
+      style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
+      className={cn(
+        "del-row row-hover flex items-center gap-3 px-3.5 py-2.5",
+        current && "bg-tint-soft/35",
+      )}
+    >
+      <button
+        type="button"
+        onClick={t.url ? onPlay : onFind}
+        className={cn("group relative shrink-0", !t.url && "opacity-90")}
+        aria-label={t.url ? (playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`) : `Найти на Archive.org: ${t.title}`}
+        title={t.url ? undefined : "Нет прямого аудио — найти на Archive.org"}
+      >
+        <Cover s={{ name: t.title, logo: t.logo, url: t.url, icon: t.source === "archive" ? "g:disc" : undefined }} size={46} radius={24} playing={playing} />
+        <span
+          className={cn(
+            "absolute inset-0 grid place-items-center rounded-[24%] bg-black/45 text-white transition-opacity",
+            current ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+          )}
+        >
+          {loading ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : playing ? (
+            <span className="eqbars is-paused" style={{ animationPlayState: "running" }} aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+          )}
+        </span>
+      </button>
+
+      <div className="min-w-0 flex-1">
+        <div className={cn("truncate text-[0.95rem] font-semibold", current && "text-tint")}>{t.title}</div>
+        <div className="truncate text-xs text-muted">
+          {[t.artist, t.album, t.station !== "Archive.org" ? `с эфира · ${t.station}` : "Archive.org"].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+
+      {!t.url && (
+        <button
+          type="button"
+          onClick={onFind}
+          className="btn btn-sm btn-pill btn-ghost shrink-0"
+          title="Найти аудио на Archive.org"
+        >
+          <Search size={13} /> <span className="max-sm:hidden">Archive</span>
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+        aria-label={`Удалить из Треков: ${t.title}`}
+        title="Удалить"
+      >
+        <Trash2 size={15} />
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------ локальные хуки ------------------------------ */

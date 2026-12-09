@@ -162,9 +162,15 @@ export function StationModal({ station, hub, status, now, isPlaying, isSaved, on
                 isSaved ? "border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] text-[color:var(--tint)]" : "border-white/15 bg-white/[0.06] text-white/55 hover:text-white",
               )}
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill={isSaved ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden>
-                <path d="M7 3.5h10A1.5 1.5 0 0 1 18.5 5v15.6a.6.6 0 0 1-.94.5L12 17.1l-5.56 4a.6.6 0 0 1-.94-.5V5A1.5 1.5 0 0 1 7 3.5Z" />
-              </svg>
+              {isSaved ? (
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M4 12.5l5 5L20 6.5" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              )}
             </button>
 
             <button

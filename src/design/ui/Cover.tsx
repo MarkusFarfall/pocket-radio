@@ -1,5 +1,6 @@
 import { memo, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
+import { stationLogoFallback } from "../../lib/stationLogo";
 import { cn } from "../../utils/cn";
 import { hueOf, initials } from "../util";
 import { glyphIcon } from "./glyphs";
@@ -11,6 +12,9 @@ export interface CoverSource {
   kind?: StreamKind;
   genre?: string;
   icon?: string;
+  /** Адрес источника: по домену можно найти иконку, если логотипа нет (см. stationLogoFallback). */
+  url?: string;
+  homepage?: string;
 }
 
 /** Если у картинки натуральная ширина ≥ этого значения — считаем её «настоящей обложкой» и растягиваем на плитку. */
@@ -79,7 +83,8 @@ export const Cover = memo(function Cover({
 }) {
   useSyncExternalStore(subscribeArtworkMeta, getArtworkMetaVersion, getArtworkMetaVersion);
 
-  const cleanLogo = artworkUrl(s.logo);
+  // Логотип с фолбэком «по адресу»: нет сохранённой картинки — ищем favicon домена станции/трека.
+  const cleanLogo = artworkUrl(s.logo) ?? stationLogoFallback(s) ?? undefined;
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
   const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
     cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null

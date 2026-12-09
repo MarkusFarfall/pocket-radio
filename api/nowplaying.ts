@@ -1,0 +1,240 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+// Keep this serverless function self-contained; Vercel bundles `api/` separately from the Vite client.
+//
+// Серверный шлюз «что сейчас в эфире»: браузер не может читать метаданные чужих потоков
+// (CORS + mixed content), поэтому статусы Icecast/SHOUTcast и ICY-теги забирает наш домен:
+// 1) Icecast /status-json.xsl → icestats.source[].title / yp_currently_playing
+// 2) SHOUTcast v2 /stats?sid=1&json=1 → currentSong
+// 3) SHOUTcast v1 /7.html → 7-е поле CSV
+// 4) ICY-проба самого потока: Icy-MetaData: 1 → первый блок метаданных → StreamTitle
+//
+// Защита от SSRF: внутренние адреса не запрашиваем.
+
+const UA =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+interface NowPlayingBody {
+  url?: string;
+}
+
+const PRIVATE_HOST =
+  /^(localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$|\.local$|\.home$|\.lan$)/i;
+
+function sendJson(res: ServerResponse, code: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.statusCode = code;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(data);
+}
+
+function readJsonBody(req: IncomingMessage, maxBytes = 16_000): Promise<NowPlayingBody> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > maxBytes) {
+        reject(new Error("payload_too_large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as NowPlayingBody) : {});
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error("invalid_json"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+/** Разбор «Artist - Title» / «Title» в аккуратную пару. */
+function splitTitle(raw: string): { title: string; artist?: string } {
+  const s = raw.replace(/\s+/g, " ").trim();
+  const i = s.indexOf(" - ");
+  return i > 0
+    ? { artist: s.slice(0, i).trim(), title: s.slice(i + 3).trim() }
+    : { title: s };
+}
+
+function junkTitle(t: string, hostname: string): boolean {
+  const s = t.trim().toLowerCase();
+  if (s.length < 2) return true;
+  if (s === "." || s === "-" || s === "/" || s === "stream" || s === "unnamed") return true;
+  return s === hostname.toLowerCase() || s.endsWith(`.${hostname.toLowerCase()}`);
+}
+
+async function fetchTimeout(url: string, ms: number, headers?: Record<string, string>): Promise<Response | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal, redirect: "follow" });
+    if (!res.ok) return null;
+    return res;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeIcecast(origin: string, pathname: string): Promise<{ title: string; artist?: string } | null> {
+  const res = await fetchTimeout(`${origin}/status-json.xsl`, 4500);
+  if (!res) return null;
+  try {
+    const j = (await res.json()) as {
+      icestats?: { source?: unknown };
+    };
+    const src = j?.icestats?.source;
+    const arr = Array.isArray(src) ? src : src ? [src] : [];
+    const mounts = arr as Array<{ listenurl?: string; title?: string; artist?: string; yp_currently_playing?: string }>;
+    const mount = mounts.find((m) => m.listenurl && m.listenurl.endsWith(pathname)) ?? mounts[0];
+    const rawTitle = mount?.title || mount?.yp_currently_playing;
+    if (!rawTitle) return null;
+    if (mount?.artist && mount.artist.trim()) {
+      const title = rawTitle.replace(new RegExp(`^${mount.artist.trim()}\\s*-\\s*`), "").trim() || rawTitle;
+      return { artist: mount.artist.trim(), title };
+    }
+    return splitTitle(rawTitle);
+  } catch {
+    return null;
+  }
+}
+
+async function probeShoutcast(origin: string): Promise<{ title: string; artist?: string } | null> {
+  const stats = await fetchTimeout(`${origin}/stats?sid=1&json=1`, 4000);
+  if (stats) {
+    try {
+      const j = (await stats.json()) as { currentSong?: string; songtitle?: string };
+      const raw = (j.currentSong || j.songtitle || "").trim();
+      if (raw && !raw.includes("<")) return splitTitle(raw);
+    } catch {
+      /* не JSON — идём дальше */
+    }
+  }
+  const v1 = await fetchTimeout(`${origin}/7.html`, 4000);
+  if (v1) {
+    try {
+      const body = (await v1.text()).replace(/<[^>]*>/g, " ").trim();
+      const parts = body.split(",");
+      if (parts.length >= 7) {
+        const raw = parts.slice(6).join(",").trim();
+        if (raw) return splitTitle(raw);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+/** Читаем первые байты потока с ICY-метаданными до первого блока StreamTitle. */
+async function probeIcy(url: string): Promise<{ title: string; artist?: string } | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 7000);
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
+      signal: ctl.signal,
+      redirect: "follow",
+    });
+    const metaint = Number(res.headers.get("icy-metaint") || 0);
+    if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
+
+    const reader = res.body.getReader();
+    let buffer = new Uint8Array(0);
+    const read = async (need: number): Promise<Uint8Array | null> => {
+      while (buffer.length < need) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        const merged = new Uint8Array(buffer.length + value.length);
+        merged.set(buffer);
+        merged.set(value, buffer.length);
+        buffer = merged;
+      }
+      const out = buffer.slice(0, need);
+      buffer = buffer.slice(need);
+      return out;
+    };
+
+    // Первый блок метаданных бывает пустым — читаем дальше, пока не появится StreamTitle.
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    for (let block = 0; block < 12; block++) {
+      const audio = await read(metaint);
+      if (!audio) return null;
+      const lenByte = await read(1);
+      if (!lenByte) return null;
+      const metaLen = lenByte[0] * 16;
+      if (metaLen <= 0) continue;
+      const meta = await read(metaLen);
+      if (!meta) return null;
+      const m = decoder.decode(meta).match(/StreamTitle\s*=\s*'([^']*)'/i);
+      const raw = m?.[1]?.trim();
+      if (raw) {
+        try {
+          await reader.cancel();
+        } catch {
+          /* ignore */
+        }
+        return splitTitle(raw);
+      }
+    }
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore */
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method !== "POST" && req.method !== "GET") {
+    sendJson(res, 405, { status: "error", message: "Method not allowed" });
+    return;
+  }
+  let target = "";
+  try {
+    const body = req.method === "POST" ? await readJsonBody(req) : {};
+    target = (body.url ?? new URL(req.url ?? "", "http://x").searchParams.get("url") ?? "").trim();
+  } catch {
+    sendJson(res, 400, { status: "error", message: "invalid_json" });
+    return;
+  }
+  if (!target) {
+    sendJson(res, 400, { status: "error", message: "url_required" });
+    return;
+  }
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    sendJson(res, 400, { status: "error", message: "invalid_url" });
+    return;
+  }
+  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname) || (u.port === "80" && u.hostname === "")) {
+    sendJson(res, 422, { status: "error", message: "unreachable_url" });
+    return;
+  }
+
+  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
+    u.protocol === "https:" ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)] : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
+
+  for (const p of probes) {
+    const meta = await p;
+    if (meta?.title && !junkTitle(meta.title, u.hostname)) {
+      sendJson(res, 200, { status: "ok", title: meta.title, artist: meta.artist, source: u.protocol === "https:" ? "stream" : "stream" });
+      return;
+    }
+  }
+  sendJson(res, 200, { status: "no_meta" });
+}
