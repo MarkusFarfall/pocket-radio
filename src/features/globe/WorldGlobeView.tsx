@@ -503,11 +503,9 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
   }, []);
   useEffect(() => {
     const eng = engineRef.current;
-    const stage = stageRef.current;
-    if (!eng || !stage) return;
-    if (!showCard) eng.setViewOffset(0, 0);
-    else if (wide) eng.setViewOffset(-(372 + 16) / 2, 0);
-    else eng.setViewOffset(0, -stage.clientHeight * 0.15);
+    if (!eng) return;
+    // карточка города — центральная модалка, глобус не сдвигаем
+    eng.setViewOffset(0, 0);
   }, [showCard, wide, engineReady, fullscreen]);
 
   return (
@@ -603,7 +601,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
       </div>
 
       {/* низ-лево: статистика + HUD */}
-      <div className={cx("pointer-events-none absolute left-3 z-10 flex flex-col gap-2 sm:left-4", showCard ? "max-md:bottom-[calc(54%+0.75rem)] bottom-4" : "bottom-3 sm:bottom-4")}>
+      <div className={cx("pointer-events-none absolute left-3 z-10 flex flex-col gap-2 sm:left-4", "bottom-3 sm:bottom-4")}>
         <p className="pointer-events-auto w-fit rounded-full bg-black/25 px-3 py-1 text-[11px] tabular-nums text-white/55 backdrop-blur-md" aria-live="off">
           {counts.hubs.toLocaleString("ru-RU")} {plural(counts.hubs, "город", "города", "городов")} · {counts.stations.toLocaleString("ru-RU")} {plural(counts.stations, "станция", "станции", "станций")}
           {night && " · сейчас ночь"}
@@ -612,11 +610,14 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
         <Hud className="pointer-events-auto" level={level} compass={compass} onZoom={(f) => engineRef.current?.zoomBy(f)} onLevel={zoomToLevel} onNorth={() => engineRef.current?.resetNorth()} />
       </div>
 
-      {/* карточка города: справа на десктопе, нижний «лист» на телефоне */}
+      {/* карточка города: центральная модалка в стиле сайта */}
       {showCard && cityHub && city && (
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 h-[54%] md:inset-x-auto md:bottom-4 md:right-4 md:top-[4.25rem] md:h-auto md:w-[372px]">
+        <div
+          className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[6px] sm:p-4"
+          onClick={(e) => e.target === e.currentTarget && closeCity()}
+        >
           <CityCard
-            className="h-full animate-[cardIn_.35s_cubic-bezier(.2,.8,.2,1)]"
+            className="max-h-[min(88dvh,780px)] w-full max-w-[460px]"
             hub={cityHub}
             now={now}
             stations={city.stations}
@@ -662,13 +663,13 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
         <button
           type="button"
           onClick={() => host.togglePlay()}
-          className={cx("absolute bottom-4 left-1/2 z-10 flex max-w-[min(420px,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-2 pr-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/70", GLASS, showCard && "max-md:hidden md:translate-x-[-70%]")}
+          className={cx("absolute bottom-4 left-1/2 z-10 flex max-w-[min(420px,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-2 pr-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/70", GLASS, showCard && "max-md:hidden")}
         >
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--tint)_30%,transparent)] text-white">
             {host.status === "buffering" ? (
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
             ) : host.status === "playing" ? (
-              <span className="eq" aria-hidden>
+              <span className="eqbars" aria-hidden>
                 <i />
                 <i />
                 <i />

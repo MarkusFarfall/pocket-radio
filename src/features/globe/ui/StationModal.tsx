@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { GlobeStation, Hub, PlayerStatus } from "../types";
 import { countryName, flagEmoji, localTime } from "../data/time";
 import { GENRES } from "../data/hubs";
+import { StationArt } from "./StationArt";
 import { GLASS, cx } from "./cx";
 
 /**
@@ -96,26 +97,13 @@ export function StationModal({ station, hub, status, now, isPlaying, isSaved, on
 
           <div className="relative flex items-start gap-3.5">
             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-white/[0.07] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)]">
-              {station.favicon ? (
-                <img
-                  src={station.favicon}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  loading="lazy"
-                  onError={(e) => (e.currentTarget.style.display = "none")}
-                />
-              ) : null}
-              {!station.favicon && (
-                <span className="grid h-full w-full place-items-center text-xl font-extrabold text-white/85">
-                  {station.name.trim().charAt(0).toUpperCase()}
-                </span>
-              )}
+              <StationArt station={station} letterClass="text-xl" />
               {isPlaying && (
                 <span className="absolute bottom-1 left-1 grid h-6 w-6 place-items-center rounded-full bg-black/55 backdrop-blur-sm">
                   {buffering ? (
                     <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                   ) : (
-                    <span className="eq" aria-hidden>
+                    <span className="eqbars" aria-hidden>
                       <i />
                       <i />
                       <i />
@@ -171,11 +159,11 @@ export function StationModal({ station, hub, status, now, isPlaying, isSaved, on
               aria-label={isSaved ? "Убрать из каталога" : "В каталог"}
               className={cx(
                 "grid h-11 w-12 shrink-0 place-items-center rounded-2xl border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/70",
-                isSaved ? "border-rose-400/40 bg-rose-400/10 text-rose-400" : "border-white/15 bg-white/[0.06] text-white/55 hover:text-white",
+                isSaved ? "border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_16%,transparent)] text-[color:var(--tint)]" : "border-white/15 bg-white/[0.06] text-white/55 hover:text-white",
               )}
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill={isSaved ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden>
-                <path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.6 3.7 4.5 7 4.5c1.9 0 3.5 1 5 3 1.5-2 3.1-3 5-3 3.3 0 5.4 3.1 4.2 6.6-1.7 4.8-9.2 9.4-9.2 9.4Z" />
+                <path d="M7 3.5h10A1.5 1.5 0 0 1 18.5 5v15.6a.6.6 0 0 1-.94.5L12 17.1l-5.56 4a.6.6 0 0 1-.94-.5V5A1.5 1.5 0 0 1 7 3.5Z" />
               </svg>
             </button>
 
