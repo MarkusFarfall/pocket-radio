@@ -1312,20 +1312,8 @@ async function buildAlbumTracks(
       const zipCover = cover || zipCatalog?.cover;
       const zipTracks = zipCover ? zipTracksRaw.map((t) => (t.logo ? t : { ...t, logo: zipCover })) : zipTracksRaw;
       if (zipTracks.length) {
-        if (!zipCover) {
-          // cover.png/jpg внутри архива — используем прямую ссылку на члена
-          try {
-            const members = await zipAudioMembers(id, zips[0].name, signal);
-            const img = members.find((m) => /\.(?:png|jpe?g|webp)$/i.test(m.name) && !/thumb/i.test(m.name));
-            if (img) {
-              zipTracks.forEach((t) => {
-                t.logo = `${BASE}/download/${encodeURIComponent(id)}/${zips[0].name.split("/").map(encodeURIComponent).join("/")}/${img.name.split("/").map(encodeURIComponent).join("/")}`;
-              });
-            }
-          } catch {
-            /* без обложки */
-          }
-        }
+        // zipAudioMembers отдаёт только аудио-члены, поэтому поиск картинки здесь невозможен —
+        // обложку даёт embeddedCover/каталог (zipCover выше); иначе Cover рисует плитку.
         return { title: album, creator, cover: zipCover, source: "zip", tracks: zipTracks };
       }
       return { title: album, creator, cover, source: "zip", tracks: [], issue: { kind: "archive", label: "ZIP", title: "В ZIP нет поддерживаемого аудио", detail: "Архив прочитан, но внутри нет файлов MP3/FLAC/OGG/M4A/WAV. Возможно, звук лежит в другом формате или в другом архиве." } };

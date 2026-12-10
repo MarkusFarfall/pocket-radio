@@ -458,8 +458,17 @@ function ReleaseModal({
         </div>
 
         {state?.loading ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
-            <Loader2 size={18} className="animate-spin" /> Читаем список дорожек…
+          <div className="space-y-1.5" aria-hidden>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="flex items-center gap-3 rounded-2xl bg-surface-2/40 px-3 py-2" style={{ animation: `rise .4s var(--ease) ${i * 55}ms both` }}>
+                <span className="shimmer grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="shimmer block h-3 w-2/5 rounded-full bg-surface-2 text-muted" style={{ width: `${34 + ((i * 13) % 22)}%` }} />
+                  <span className="shimmer block h-2.5 w-1/5 rounded-full bg-surface-2 text-muted" />
+                </div>
+              </div>
+            ))}
+            <p className="pt-1 text-center text-xs text-muted">Читаем список дорожек…</p>
           </div>
         ) : state?.issue && !tracks.length ? (
           <div className="rounded-2xl bg-warn/12 p-4 text-sm">

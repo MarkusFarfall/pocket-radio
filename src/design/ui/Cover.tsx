@@ -1,4 +1,4 @@
-import { memo, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
 import { proxiedLogoUrl, stationLogoFallback } from "../../lib/stationLogo";
 import { cn } from "../../utils/cn";
@@ -96,6 +96,10 @@ export const Cover = memo(function Cover({
   const [rejected, setRejected] = useState<string | null>(() =>
     cleanLogo && cachedMeta?.rejected ? cleanLogo : null
   );
+  // Пока картинка едет — на плитке живёт мягкий шиммер; доехала — плавно проявляется.
+  // Если метаданные уже в кеше (картинка проверена ранее) — считаем готовой сразу,
+  // чтобы не мигать шиммером поверх уже загруженной картинки.
+  const [ready, setReady] = useState(() => !!(cleanLogo && cachedMeta && !cachedMeta.rejected));
 
   // Если любой экземпляр Cover (например, в полном плеере) успешно загрузил обложку,
   // временная сетевая/CORS-ошибка на других плитках (Главная / Мини-плеер) автоматически снимается.
@@ -105,6 +109,9 @@ export const Cover = memo(function Cover({
   );
   const logo = cleanLogo && !isRejected ? cleanLogo : undefined;
   const effectiveCors = logo && corsFallbackUrl !== logo ? corsAttr(logo) : undefined;
+  useEffect(() => {
+    setReady(false);
+  }, [logo]);
   const imgLoading = playing || motion ? "eager" : "lazy";
 
   // Явно заданный глиф уважаем; автоматически нотный стан для vod не подставляем —
@@ -122,6 +129,7 @@ export const Cover = memo(function Cover({
         return;
       }
       if (!nat || nat.url !== url) setNat({ url, w: known.w });
+      setReady(true);
       return;
     }
     // Обложки бывают 1:1, 3:2 и 4:3 — а вот автопревью Archive всегда экстремально
@@ -137,6 +145,7 @@ export const Cover = memo(function Cover({
     if (!nat || nat.url !== url) {
       setNat({ url, w: el.naturalWidth });
     }
+    setReady(true);
   };
 
   const handleImgError = (url: string) => {
@@ -168,10 +177,11 @@ export const Cover = memo(function Cover({
       data-has-full={logo && big ? "true" : undefined}
     >
       {motion && <Motion />}
+      {logo && !ready && <span className="shimmer absolute inset-0 z-[1]" aria-hidden />}
       {logo && big && (
         <img
           key={effectiveCors ? "full-cors" : "full-plain"}
-          className="art-full"
+          className={cn("art-full", ready && "art-in")}
           src={logo}
           alt=""
           loading={imgLoading}
@@ -198,6 +208,7 @@ export const Cover = memo(function Cover({
           <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)` }}>
             <img
               key={effectiveCors ? "plate-cors" : "plate-plain"}
+              className={cn(ready && "art-in")}
               src={logo}
               alt=""
               decoding="async"

@@ -4,6 +4,25 @@
 
 /* ----------------------------- анимации ----------------------------- */
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* Красивая прогрузка: мягкий шиммер на местах будущих картинок/строк */
+.shimmer { position: relative; overflow: hidden; }
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-130%);
+  background: linear-gradient(100deg, transparent 30%, color-mix(in oklab, currentColor 22%, transparent) 50%, transparent 70%);
+  animation: shimmer-sweep 1.6s ease-in-out infinite;
+}
+@keyframes shimmer-sweep { to { transform: translateX(130%); } }
+
+/* Обложка плавно проявляется, когда картинка доехала */
+.art-in { animation: art-in 0.55s var(--ease) both; }
+@keyframes art-in {
+  from { opacity: 0; transform: scale(0.93); filter: blur(10px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
 @keyframes island-in { from { opacity: 0; transform: translateY(20px) scale(0.97); } to { opacity: 1; transform: none; } }
@@ -146,6 +165,8 @@
 }
 
 .rise { animation: rise 0.65s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms); }
+/* строки, доехавшие скроллом (виртуальное окно): появляются сразу, без задержки партии */
+.rise-soft { animation-duration: 0.3s; animation-delay: 0ms; }
 .page-enter { animation: page-in 0.5s var(--ease) both; }
 .pop-in { animation: pop-in 0.35s var(--spring) both; }
 .fade-in { animation: fade-in 0.3s ease both; }

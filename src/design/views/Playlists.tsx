@@ -1692,15 +1692,18 @@ function useVirtualWindow(
   enabled: boolean,
 ) {
   const [rowH, setRowH] = useState(estimate);
-  const [range, setRange] = useState({ start: 0, end: count });
+  // первый кадр не должен монтировать весь список: стартуем с 24 строк, эффект сузит/расширит
+  const [range, setRange] = useState(() => ({ start: 0, end: enabled ? Math.min(count, 24) : count }));
   // калибровка высоты строки по факту (режимы comfortable/compact, шрифты, мобильные)
   useEffect(() => {
     if (!enabled) return;
     const ul = ref.current;
     if (!ul) return;
     const ro = new ResizeObserver(() => {
-      const li = ul.firstElementChild as HTMLElement | null;
-      if (li && li.offsetHeight > 10) setRowH((h) => (Math.abs(h - li.offsetHeight) > 2 ? li.offsetHeight : h));
+      // первый НАСТОЯЩИЙ ряд: распорки-заполнители (data-pad) не являются строками
+      const li = [...ul.children].find((c) => !(c instanceof HTMLElement && c.dataset.pad === "1")) as HTMLElement | undefined;
+      const h = li?.offsetHeight ?? 0;
+      if (h > 10 && h < 200) setRowH((prev) => (Math.abs(prev - h) > 2 ? h : prev));
     });
     ro.observe(ul);
     return () => ro.disconnect();
@@ -1854,6 +1857,12 @@ function PlaylistDetail({
   // 600+ треков не должны монтироваться целиком: окно видимых строк + распорки
   const virtual = useVirtualWindow(listRef, items.length, tracksView === "compact" ? 46 : 66, !reorder && items.length > 60);
   const visibleItems = virtual.padTop === 0 && virtual.padBottom === 0 ? items : items.slice(virtual.start, virtual.end);
+  // красивый каскад — только в момент открытия плейлиста; дальше скролл без задержек
+  const cascadeRef = useRef(true);
+  useEffect(() => {
+    const t = setTimeout(() => (cascadeRef.current = false), 1400);
+    return () => clearTimeout(t);
+  }, []);
 
   const handleRelinkOne = async (files: FileList | null) => {
     const file = files?.[0];
@@ -2199,7 +2208,7 @@ function PlaylistDetail({
             </EmptyState>
           ) : (
             <ul ref={listRef} className="card divide-y divide-line/60 p-1.5">
-              {virtual.padTop > 0 && <li aria-hidden style={{ height: virtual.padTop }} />}
+              {virtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: virtual.padTop }} />}
               {visibleItems.map((it, offset) => {
                 const n = virtual.padTop === 0 && virtual.padBottom === 0 ? offset : virtual.start + offset;
                 const current = it.id === nowItemId;
@@ -2212,6 +2221,7 @@ function PlaylistDetail({
                 return (
                   <PlaylistItemRowWrapper
                     key={it.id}
+                    cascadeDelay={cascadeRef.current && n < 12 ? n * 45 : undefined}
                     plId={pl.id}
                     itemId={it.id}
                     n={n}
@@ -2337,7 +2347,7 @@ function PlaylistDetail({
                   </PlaylistItemRowWrapper>
                 );
               })}
-              {virtual.padBottom > 0 && <li aria-hidden style={{ height: virtual.padBottom }} />}
+              {virtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: virtual.padBottom }} />}
             </ul>
           )}
           {reorder && (
@@ -2432,6 +2442,7 @@ function PlaylistItemRowWrapper({
   n,
   compact,
   current,
+  cascadeDelay,
   children,
 }: {
   plId: string;
@@ -2439,6 +2450,8 @@ function PlaylistItemRowWrapper({
   n: number;
   compact: boolean;
   current: boolean;
+  /** Каскад появления при открытии плейлиста (мс); undefined — строка доехала скроллом и появляется мгновенно. */
+  cascadeDelay?: number;
   children: React.ReactNode;
 }) {
   const del = useDeleteMotion(playlistItemDeleteKey(plId, itemId));
@@ -2447,11 +2460,13 @@ function PlaylistItemRowWrapper({
       data-deleting={del.deleting || undefined}
       className={cn(
         "del-row row-hover group flex items-center gap-2.5 rounded-2xl px-2.5 rise sm:gap-3",
+        cascadeDelay === undefined && "rise-soft",
         compact ? "py-1.5" : "py-2",
         current && "bg-tint-soft"
       )}
       style={{
         ["--i" as string]: Math.min(n, 12),
+        ...(cascadeDelay !== undefined ? { animationDelay: `${cascadeDelay}ms` } : undefined),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
       }}
     >
