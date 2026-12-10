@@ -51,6 +51,7 @@ async function loadAll(): Promise<Playlist[]> {
     .sort((a, b) => b.updatedAt - a.updatedAt);
   // Старые плейлисты получают одну главную обложку с первого трека и пытаются сохранить её локально.
   for (const p of lists) {
+    if (!p.cover) scheduleCoverLookup(p);
     if (!p.cover || coverMigrations.has(p.id)) continue;
     const raw = rows.find((r) => r.key === PL + p.id)?.value as Playlist | undefined;
     if (raw?.cover) continue;
@@ -87,6 +88,37 @@ export async function getPlaylist(id: string): Promise<Playlist | undefined> {
 const save = (p: Playlist) => setSetting(PL + p.id, p);
 
 /** Сохраняет сетевую обложку в playlist data, но не перезаписывает выбор пользователя. */
+/**
+ * Старые плейлисты, собранные до передачи обложек в пикер, не имеют ни cover,
+ * ни логотипов у треков (их вырезал санитайзер на записи). Если треки ведут на
+ * archive.org/download/{id}/ — один запрос ensureAlbumMeta достаёт настоящую
+ * обложку релиза и вписывает её (и трекам — для мозаики) навсегда.
+ */
+const coverLookups = new Set<string>();
+
+function scheduleCoverLookup(p: Playlist): void {
+  if (coverLookups.has(p.id)) return;
+  const archiveId = p.items
+    .map((item) => /archive\.org\/download\/([^/]+)\//i.exec(item.url ?? "")?.[1] ?? "")
+    .find(Boolean);
+  if (!archiveId) return;
+  coverLookups.add(p.id);
+  setTimeout(() => {
+    void import("./archive")
+      .then((m) => m.ensureAlbumMeta(archiveId))
+      .then((meta) => {
+        const cover = usableArtwork(meta.cover);
+        if (!cover) return;
+        return mutate(p.id, (current) => {
+          if (current.cover) return;
+          current.cover = cover;
+          for (const item of current.items) if (!item.logo) item.logo = cover;
+        });
+      })
+      .catch(() => coverLookups.delete(p.id));
+  }, 1500);
+}
+
 function snapshotPlaylistCover(id: string, source: string): void {
   if (!source || source.startsWith("data:") || isPlaceholderArtwork(source)) return;
   void snapshotImage(source)
@@ -160,7 +192,8 @@ function normalizePlaylist(playlist: Playlist): Playlist {
 export async function createPlaylist(name: string, items: PlaylistItem[] = [], extra: { desc?: string; follow?: PlaylistFollow; cover?: string } = {}): Promise<Playlist> {
   const now = Date.now();
   const normalizedItems = dedupe(items);
-  const candidate = usableArtwork(extra.cover) || usableArtwork(extra.follow?.art) || normalizedItems.find((item) => item.logo)?.logo;
+  const candidate =
+    usableArtwork(extra.cover) || usableArtwork(extra.follow?.art) || normalizedItems.map((item) => usableArtwork(item.logo)).find(Boolean);
   const follow = normalizeFollow(extra.follow);
   const p: Playlist = {
     id: uid(),
@@ -196,7 +229,7 @@ export async function addItems(id: string, items: PlaylistItem[], extra: { cover
     added = fresh.length;
     p.items = [...p.items, ...fresh];
     if (!p.cover) {
-      coverCandidate = usableArtwork(extra.cover) ?? fresh.find((i) => i.logo)?.logo;
+      coverCandidate = usableArtwork(extra.cover) ?? fresh.map((i) => usableArtwork(i.logo)).find(Boolean);
       if (coverCandidate) p.cover = coverCandidate;
     }
   });

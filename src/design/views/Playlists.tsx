@@ -1680,6 +1680,81 @@ function OfflineTrackRowItem({
 type DetailFilter = "all" | "offline" | "not_offline" | "local" | "other_device" | "stream";
 type DetailSort = "manual" | "title" | "duration" | "date";
 
+/**
+ * Виртуальное окно для длинных списков: рендерим только видимые строки (+overscan),
+ * остальная высота — распорки. Порог 60 треков: короткие списки живут как раньше
+ * (проще DOM, стабильные якоря), длинные (600+) больше не монтируются целиком.
+ */
+function useVirtualWindow(
+  ref: React.RefObject<HTMLUListElement | null>,
+  count: number,
+  estimate: number,
+  enabled: boolean,
+) {
+  const [rowH, setRowH] = useState(estimate);
+  const [range, setRange] = useState({ start: 0, end: count });
+  // калибровка высоты строки по факту (режимы comfortable/compact, шрифты, мобильные)
+  useEffect(() => {
+    if (!enabled) return;
+    const ul = ref.current;
+    if (!ul) return;
+    const ro = new ResizeObserver(() => {
+      const li = ul.firstElementChild as HTMLElement | null;
+      if (li && li.offsetHeight > 10) setRowH((h) => (Math.abs(h - li.offsetHeight) > 2 ? li.offsetHeight : h));
+    });
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [enabled, ref]);
+  useEffect(() => {
+    if (!enabled) {
+      setRange({ start: 0, end: count });
+      return;
+    }
+    let raf = 0;
+    const compute = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el) return;
+      // скроллится ближайший overflow-y предок (<main> оболочки), не window
+      let scroller: HTMLElement | null = el.parentElement;
+      while (scroller && !/(?:auto|scroll|overlay)/.test(getComputedStyle(scroller).overflowY)) {
+        scroller = scroller.parentElement;
+      }
+      const rect = el.getBoundingClientRect();
+      const viewH = scroller?.getBoundingClientRect().height || window.innerHeight || 800;
+      const relTop = rect.top - (scroller?.getBoundingClientRect().top ?? 0);
+      const over = rowH * 8;
+      const start = Math.max(0, Math.floor((-relTop - over) / rowH));
+      const end = Math.min(count, Math.ceil((viewH - relTop + over) / rowH));
+      setRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(compute);
+    };
+    compute();
+    let scroller: HTMLElement | null = ref.current?.parentElement ?? null;
+    while (scroller && !/(?:auto|scroll|overlay)/.test(getComputedStyle(scroller).overflowY)) {
+      scroller = scroller.parentElement;
+    }
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      scroller?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [count, rowH, enabled, ref]);
+  const safeStart = Math.min(range.start, Math.max(0, count - 1));
+  const safeEnd = Math.max(range.end, Math.min(count, safeStart + 1));
+  return {
+    start: safeStart,
+    end: safeEnd,
+    rowH,
+    padTop: safeStart * rowH,
+    padBottom: Math.max(0, (count - safeEnd) * rowH),
+  };
+}
+
 function PlaylistDetail({
   pl,
   offlineSizeByStationId,
@@ -1774,6 +1849,11 @@ function PlaylistDetail({
       return 0;
     });
   }, [pl.items, q, itemFilter, itemSort, cachedIds, reorder]);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  // 600+ треков не должны монтироваться целиком: окно видимых строк + распорки
+  const virtual = useVirtualWindow(listRef, items.length, tracksView === "compact" ? 46 : 66, !reorder && items.length > 60);
+  const visibleItems = virtual.padTop === 0 && virtual.padBottom === 0 ? items : items.slice(virtual.start, virtual.end);
 
   const handleRelinkOne = async (files: FileList | null) => {
     const file = files?.[0];
@@ -2118,8 +2198,10 @@ function PlaylistDetail({
               </button>
             </EmptyState>
           ) : (
-            <ul className="card divide-y divide-line/60 p-1.5">
-              {items.map((it, n) => {
+            <ul ref={listRef} className="card divide-y divide-line/60 p-1.5">
+              {virtual.padTop > 0 && <li aria-hidden style={{ height: virtual.padTop }} />}
+              {visibleItems.map((it, offset) => {
+                const n = virtual.padTop === 0 && virtual.padBottom === 0 ? offset : virtual.start + offset;
                 const current = it.id === nowItemId;
                 const playing = current && !!nowPlaying;
                 const itemOffline = playableOffline(it, cachedIds);
@@ -2255,6 +2337,7 @@ function PlaylistDetail({
                   </PlaylistItemRowWrapper>
                 );
               })}
+              {virtual.padBottom > 0 && <li aria-hidden style={{ height: virtual.padBottom }} />}
             </ul>
           )}
           {reorder && (
