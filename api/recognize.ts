@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
+import { clientKey } from "./_net.node";
+import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard";
+
+/** Публичный, но не безлимитный: 10 распознаваний в минуту на IP (аудит №37). */
+const rateLimit = createRateLimiter(10, 60_000);
 
 // Keep this serverless function self-contained; Vercel bundles `api/` separately from the Vite client.
 //
@@ -76,7 +81,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
+
   });
   res.end(payload);
 }
@@ -318,17 +323,23 @@ async function queryAuddFallback(
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // same-origin only: открытый релей к Shazam/AudD без ограничений — дорогой для квот (аудит №37)
   if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    });
+    res.writeHead(204, { "Cache-Control": "no-store" });
     res.end();
     return;
   }
   if (req.method !== "POST") {
     sendJson(res, 405, { status: "error", message: "Method not allowed" });
+    return;
+  }
+  if (!sameOriginFetchSite(req.headers as Record<string, string>)) {
+    sendJson(res, 403, { status: "error", message: "cross_origin" });
+    return;
+  }
+  if (!rateLimit(clientKey(req))) {
+    res.setHeader("Retry-After", "30");
+    sendJson(res, 429, { status: "error", message: "rate_limited" });
     return;
   }
 
@@ -341,6 +352,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   const sig = typeof body.signatureUri === "string" ? body.signatureUri.trim() : "";
+  if (sig.length > 8192) {
+    sendJson(res, 413, { status: "error", message: "signature_too_large" });
+    return;
+  }
   const sampleMs = typeof body.sampleMs === "number" && Number.isFinite(body.sampleMs) ? body.sampleMs : 8000;
 
   if (!sig.startsWith("data:audio/vnd.shazam.sig;base64,") || sig.length < 64 || sig.length > 120_000) {

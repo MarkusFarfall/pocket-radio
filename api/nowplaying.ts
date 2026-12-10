@@ -1,4 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { guardedFetch, guardedFetchText, clientKey } from "./_net.node";
+import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard";
+
+/** Лимит запросов на IP: шлюз «что в эфире» публичный, но не безлимитный (аудит №2). */
+const rateLimit = createRateLimiter(60, 60_000);
 
 // Keep this serverless function self-contained; Vercel bundles `api/` separately from the Vite client.
 //
@@ -54,8 +59,7 @@ async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string }
   return null;
 }
 
-const PRIVATE_HOST =
-  /^(localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$|\.local$|\.home$|\.lan$)/i;
+import { isProxyableUrl, isPrivateHostname } from "../src/lib/netGuard";
 
 function sendJson(res: ServerResponse, code: number, body: unknown): void {
   const data = JSON.stringify(body);
@@ -115,16 +119,13 @@ function junkTitle(t: string, hostname: string): boolean {
 }
 
 async function fetchTimeout(url: string, ms: number, headers?: Record<string, string>): Promise<Response | null> {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal, redirect: "follow" });
+    // SSRF-guard: DNS-резолв всех адресов, соединение с проверенным IP, редиректы вручную (аудит №1/2/6).
+    const res = await guardedFetchText(new URL(url), { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, headerTimeoutMs: ms, idleTimeoutMs: 10_000 });
     if (!res.ok) return null;
     return res;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -183,10 +184,10 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
   try {
-    const res = await fetch(url, {
+    const res = await guardedFetch(new URL(url), {
       headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
-      signal: ctl.signal,
-      redirect: "follow",
+      headerTimeoutMs: 7000,
+      idleTimeoutMs: 8000,
     });
     const metaint = Number(res.headers.get("icy-metaint") || 0);
     if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
@@ -243,14 +244,24 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (req.method !== "POST" && req.method !== "GET") {
+  // Только POST+JSON с нашего сайта: GET-форма вызывалась чужими <img> без preflight (аудит №2).
+  if (req.method !== "POST") {
     sendJson(res, 405, { status: "error", message: "Method not allowed" });
+    return;
+  }
+  if (!sameOriginFetchSite(req.headers as Record<string, string>)) {
+    sendJson(res, 403, { status: "error", message: "cross_origin" });
+    return;
+  }
+  if (!rateLimit(clientKey(req))) {
+    res.setHeader("Retry-After", "30");
+    sendJson(res, 429, { status: "error", message: "rate_limited" });
     return;
   }
   let target = "";
   try {
-    const body = req.method === "POST" ? await readJsonBody(req) : {};
-    target = (body.url ?? new URL(req.url ?? "", "http://x").searchParams.get("url") ?? "").trim();
+    const body = await readJsonBody(req);
+    target = (body.url ?? "").trim();
   } catch {
     sendJson(res, 400, { status: "error", message: "invalid_json" });
     return;
@@ -266,7 +277,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     sendJson(res, 400, { status: "error", message: "invalid_url" });
     return;
   }
-  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname) || (u.port === "80" && u.hostname === "")) {
+  if (!isProxyableUrl(u) || isPrivateHostname(u.hostname)) {
     sendJson(res, 422, { status: "error", message: "unreachable_url" });
     return;
   }

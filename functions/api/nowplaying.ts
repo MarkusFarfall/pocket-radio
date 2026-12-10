@@ -46,24 +46,18 @@ async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string }
   return null;
 }
 
-const PRIVATE_HOST =
-  /^(localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$|\.local$|\.home$|\.lan$)/i;
+import { isProxyableUrl, isPrivateHostname, sameOriginFetchSite, createRateLimiter, fetchWithGuardedRedirects } from "../../src/lib/netGuard";
 
-const json = (body: unknown, code = 200): Response =>
+/** Лимит на IP (в пределах изолята workerd): публичный шлюз, но не безлимитный. */
+const rateLimit = createRateLimiter(60, 60_000);
+
+const json = (body: unknown, code = 200, extraHeaders: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), {
     status: code,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extraHeaders },
   });
 
-export const onRequestOptions = (): Response =>
-  new Response(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    },
-  });
+export const onRequestOptions = (): Response => new Response(null, { status: 204 });
 
 function splitTitle(raw: string): { title: string; artist?: string } {
   const s = raw.replace(/\s+/g, " ").trim();
@@ -91,7 +85,7 @@ async function fetchTimeout(url: string, ms: number, headers?: Record<string, st
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal, redirect: "follow" });
+    const res = await fetchWithGuardedRedirects(fetch, new URL(url), { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal });
     if (!res.ok) return null;
     return res;
   } catch {
@@ -154,10 +148,9 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithGuardedRedirects(fetch, new URL(url), {
       headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
       signal: ctl.signal,
-      redirect: "follow",
     });
     const metaint = Number(res.headers.get("icy-metaint") || 0);
     if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
@@ -217,6 +210,14 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const { request } = context;
   if (request.method === "OPTIONS") return onRequestOptions();
   if (request.method !== "POST") return json({ status: "error", message: "Method not allowed" }, 405);
+  // Только same-origin (GET-форма вызывалась чужими <img>, аудит №2) + лимит на IP.
+  if (!sameOriginFetchSite(Object.fromEntries(request.headers))) {
+    return json({ status: "error", message: "cross_origin" }, 403);
+  }
+  const clientIp = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for") ?? "unknown";
+  if (!rateLimit(clientIp)) {
+    return json({ status: "error", message: "rate_limited" }, 429, { "Retry-After": "30" });
+  }
 
   let body: NowPlayingBody;
   try {
@@ -236,7 +237,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
   } catch {
     return json({ status: "error", message: "invalid_url" }, 400);
   }
-  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname)) {
+  if (!isProxyableUrl(u) || isPrivateHostname(u.hostname)) {
     return json({ status: "error", message: "unreachable_url" }, 422);
   }
 

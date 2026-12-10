@@ -14,12 +14,12 @@ const PASSTHROUGH_HEADERS = [
   "icy-url",
 ] as const;
 
-const PRIVATE_HOST = /^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|\[fc|f[cd][0-9a-f]{2}:)/i;
+import { isProxyableUrl, isBlockedProxyType, fetchWithGuardedRedirects } from "../../src/lib/netGuard";
 
+// DNS-пиннинг в workerd недоступен, но платформа Cloudflare сама блокирует внутренние адреса;
+// литеральные приватные/служебные хосты отсекает общий guard (та же логика, что в api/).
 function isProxyable(target: URL): boolean {
-  if (!/^https?:$/.test(target.protocol)) return false;
-  if (PRIVATE_HOST.test(target.hostname)) return false;
-  return true;
+  return isProxyableUrl(target);
 }
 
 type SocketsModule = typeof import("cloudflare:sockets");
@@ -141,7 +141,6 @@ async function pipeLegacyIcyStream(target: URL): Promise<Response | null> {
     headers: {
       "Content-Type": contentType,
       "Cache-Control": "no-store",
-      "Access-Control-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -151,7 +150,13 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const { request } = context;
   const url = new URL(request.url);
   const raw = url.searchParams.get("u");
+  // Диагностический зонд клиента — без сети и без 400 в консоли.
+  if (raw === "probe") return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   if (!raw) return new Response("missing u", { status: 400, headers: { "content-type": "text/plain" } });
+  // Релей — только чтение аудио: GET/HEAD (аудит №7).
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("method not allowed", { status: 405, headers: { "content-type": "text/plain" } });
+  }
 
   let target: URL;
   try {
@@ -159,7 +164,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
   } catch {
     return new Response("bad u", { status: 400, headers: { "content-type": "text/plain" } });
   }
-  if (!isProxyable(target)) return new Response("forbidden", { status: 400, headers: { "content-type": "text/plain" } });
+  if (!isProxyable(target)) return new Response("forbidden", { status: 403, headers: { "content-type": "text/plain" } });
 
   const headers: Record<string, string> = {
     "User-Agent": "PocketRadio/1.0 (stream relay)",
@@ -170,10 +175,10 @@ export async function onRequest(context: { request: Request }): Promise<Response
   if (range) headers.Range = range;
 
   try {
-    const upstream = await fetch(target, { headers, redirect: "follow" });
+    // Редиректы — вручную с перепроверкой каждого хопа общим guard'ом (аудит №6).
+    const upstream = await fetchWithGuardedRedirects(fetch, target, { headers });
     const out: Record<string, string> = {
       "Cache-Control": "no-store",
-      "Access-Control-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",
     };
     for (const name of PASSTHROUGH_HEADERS) {
@@ -182,6 +187,11 @@ export async function onRequest(context: { request: Request }): Promise<Response
     }
     if (!out["content-type"] || out["content-type"] === "application/octet-stream") {
       out["content-type"] = "audio/mpeg";
+    }
+    // Не-аудио контент через релей не ходит (аудит №7).
+    if ((upstream.status === 200 || upstream.status === 206) && isBlockedProxyType(out["content-type"] ?? "")) {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
+      return new Response("not an audio resource", { status: 415, headers: { "content-type": "text/plain" } });
     }
     if (request.method === "HEAD" || !upstream.body) {
       return new Response(null, { status: upstream.status, headers: out });

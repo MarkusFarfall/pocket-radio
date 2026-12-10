@@ -3,13 +3,19 @@ import net from "node:net";
 import tls from "node:tls";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import { GuardError, guardedFetch, resolvePublicAddress } from "./_net.node";
+import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard";
 
-// Keep this serverless function self-contained; Vercel bundles `api/` separately from the Vite client.
-//
 // Same-origin поток-прокси для эквалайзера, «Машины времени» и распознавания треков:
 // браузер запрещает Web Audio и MediaSource читать cross-origin звук без CORS-заголовков.
 // Прокси отдаёт чистый аудиопоток (Icy-MetaData: 0) с нашего домена, а также умеет
 // читать старые серверы Shoutcast v1 («ICY 200 OK»), на которых падает стандартный fetch().
+//
+// Безопасность (аудит №1/6/7/133): SSRF закрыт резолвом DNS с проверкой КАЖДОГО адреса
+// (включая IPv4-mapped ::ffff:, CGNAT, ULA) и соединением уже с проверенным IP;
+// редиректы проходят вручную с повторной проверкой каждого хопа; методы — только GET/HEAD;
+// ответы не-аудио content-type — 415; CORS-заголовка нет (клиент same-origin);
+// u=probe отдаёт 204 без обращения к сети (диагностика клиента, не лог-шум).
 
 const PASSTHROUGH_HEADERS = [
   "content-type",
@@ -22,126 +28,150 @@ const PASSTHROUGH_HEADERS = [
   "icy-url",
 ] as const;
 
-const PRIVATE_HOST = /^(localhost|127\.|0\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]|\[fc|f[cd][0-9a-f]{2}:)/i;
-
 export function isProxyable(target: URL): boolean {
-  if (!/^https?:$/.test(target.protocol)) return false;
-  if (PRIVATE_HOST.test(target.hostname)) return false;
-  return true;
+  return isProxyableUrl(target);
 }
 
-/** Фолбэк для классических Shoutcast DNAS v1 («ICY 200 OK»), которые отвергает парсер HTTP в fetch(). */
+/** Фолбэк для классических Shoutcast DNAS v1 («ICY 200 OK»), которые отвергает парсер HTTP в fetch().
+ *  Вход только после того, как основной путь упал на parse-error/ICY; TLS-сертификат не отключается. */
 function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean> {
   return new Promise((resolve) => {
-    const isTls = target.protocol === "https:";
-    const port = target.port ? Number(target.port) : isTls ? 443 : 80;
-    const path = (target.pathname || "/") + (target.search || "");
-    const sock = isTls
-      ? tls.connect({ host: target.hostname, port, servername: target.hostname, rejectUnauthorized: false })
-      : net.connect({ host: target.hostname, port });
-
-    let settled = false;
-    let headerBuf = Buffer.alloc(0);
-    let headersParsed = false;
-
-    const fail = () => {
-      if (!settled) {
-        settled = true;
-        try { sock.destroy(); } catch { /* ignore */ }
+    void (async () => {
+      let addr: { ip: string; family: 4 | 6 };
+      try {
+        addr = await resolvePublicAddress(target.hostname);
+      } catch {
         resolve(false);
-      }
-    };
-
-    sock.setTimeout(8000, () => {
-      if (!headersParsed) fail();
-    });
-
-    sock.once("connect", () => {
-      const reqLines = [
-        `GET ${path} HTTP/1.0`,
-        `Host: ${target.host}`,
-        `User-Agent: PocketRadio/1.0`,
-        `Accept: */*`,
-        `Icy-MetaData: 0`,
-        `Connection: close`,
-        "",
-        "",
-      ].join("\r\n");
-      sock.write(reqLines);
-    });
-
-    sock.on("data", (chunk: Buffer) => {
-      if (headersParsed) {
-        if (!res.writableEnded) res.write(chunk);
         return;
       }
-      headerBuf = Buffer.concat([headerBuf, chunk]);
-      const idx = headerBuf.indexOf("\r\n\r\n");
-      const altIdx = idx < 0 ? headerBuf.indexOf("\n\n") : -1;
-      const sepPos = idx >= 0 ? idx : altIdx;
-      const sepLen = idx >= 0 ? 4 : altIdx >= 0 ? 2 : 0;
-      if (sepPos < 0) {
-        if (headerBuf.length > 16384) fail();
-        return;
-      }
-      headersParsed = true;
-      sock.setTimeout(0);
-      const rawHead = headerBuf.subarray(0, sepPos).toString("latin1");
-      const lines = rawHead.split(/\r?\n/);
-      const statusLine = lines[0] ?? "";
-      if (!/(?:HTTP\/\d\.\d|ICY)\s+200/i.test(statusLine)) {
-        fail();
-        return;
-      }
-      let contentType = "audio/mpeg";
-      for (let i = 1; i < lines.length; i++) {
-        const m = /^content-type\s*:\s*(.+)$/i.exec(lines[i]);
-        if (m) contentType = m[1].trim();
-      }
-      settled = true;
-      res.writeHead(200, {
-        "Content-Type": contentType,
-        "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
-        "X-Content-Type-Options": "nosniff",
-        "X-Accel-Buffering": "no",
+      const isTls = target.protocol === "https:";
+      const port = target.port ? Number(target.port) : isTls ? 443 : 80;
+      const path = (target.pathname || "/") + (target.search || "");
+      const sock = isTls
+        ? tls.connect({ host: addr.ip, port, servername: target.hostname, rejectUnauthorized: true })
+        : net.connect({ host: addr.ip, port });
+
+      let settled = false;
+      let headerBuf = Buffer.alloc(0);
+      let headersParsed = false;
+
+      const fail = () => {
+        if (!settled) {
+          settled = true;
+          try { sock.destroy(); } catch { /* ignore */ }
+          resolve(false);
+        }
+      };
+
+      sock.setTimeout(8000, () => {
+        if (!headersParsed) fail();
       });
-      const bodyRest = headerBuf.subarray(sepPos + sepLen);
-      headerBuf = Buffer.alloc(0);
-      if (bodyRest.length > 0) res.write(bodyRest);
-      res.on("close", () => {
-        try { sock.destroy(); } catch { /* ignore */ }
-      });
-    });
 
-    sock.on("end", () => {
-      if (!headersParsed) fail();
-      else if (!res.writableEnded) res.end();
-    });
-    sock.on("error", () => {
-      if (!headersParsed) fail();
-      else if (!res.writableEnded) res.end();
-    });
+      sock.once("connect", () => {
+        const reqLines = [
+          `GET ${path} HTTP/1.0`,
+          `Host: ${target.host}`,
+          `User-Agent: PocketRadio/1.0`,
+          `Accept: */*`,
+          `Icy-MetaData: 0`,
+          `Connection: close`,
+          "",
+          "",
+        ].join("\r\n");
+        sock.write(reqLines);
+      });
+
+      sock.on("data", (chunk: Buffer) => {
+        if (headersParsed) {
+          if (!res.writableEnded) res.write(chunk);
+          return;
+        }
+        headerBuf = Buffer.concat([headerBuf, chunk]);
+        const idx = headerBuf.indexOf("\r\n\r\n");
+        const altIdx = idx < 0 ? headerBuf.indexOf("\n\n") : -1;
+        const sepPos = idx >= 0 ? idx : altIdx;
+        const sepLen = idx >= 0 ? 4 : altIdx >= 0 ? 2 : 0;
+        if (sepPos < 0) {
+          if (headerBuf.length > 16384) fail();
+          return;
+        }
+        headersParsed = true;
+        sock.setTimeout(0);
+        const rawHead = headerBuf.subarray(0, sepPos).toString("latin1");
+        const lines = rawHead.split(/\r?\n/);
+        const statusLine = lines[0] ?? "";
+        if (!/(?:HTTP\/\d.\d|ICY)\s+200/i.test(statusLine)) {
+          fail();
+          return;
+        }
+        let contentType = "audio/mpeg";
+        for (let i = 1; i < lines.length; i++) {
+          const m = /^content-type\s*:\s*(.+)$/i.exec(lines[i]);
+          if (m) contentType = m[1].trim();
+        }
+        if (isBlockedProxyType(contentType)) {
+          fail();
+          return;
+        }
+        settled = true;
+        res.writeHead(200, {
+          "Content-Type": contentType,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "X-Accel-Buffering": "no",
+        });
+        const bodyRest = headerBuf.subarray(sepPos + sepLen);
+        headerBuf = Buffer.alloc(0);
+        if (bodyRest.length > 0) res.write(bodyRest);
+        res.on("close", () => {
+          try { sock.destroy(); } catch { /* ignore */ }
+        });
+      });
+
+      sock.on("end", () => {
+        if (!headersParsed) fail();
+        else if (!res.writableEnded) res.end();
+      });
+      sock.on("error", () => {
+        if (!headersParsed) fail();
+        else if (!res.writableEnded) res.end();
+      });
+    })();
   });
 }
 
+const HEADERS = { "content-type": "text/plain" } as const;
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const raw = new URL(req.url ?? "/", "http://proxy.local").searchParams.get("u");
+  const url = new URL(req.url ?? "/", "http://proxy.local");
+  const raw = url.searchParams.get("u");
+  // Диагностический зонд клиента: без сети, без ошибки в консоли (аудит №117/133).
+  if (raw === "probe") {
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
   if (!raw) {
-    res.writeHead(400, { "content-type": "text/plain" });
+    res.writeHead(400, HEADERS);
     res.end("missing u");
+    return;
+  }
+  // Релей — только для чтения аудио: GET/HEAD (аудит №7).
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, HEADERS);
+    res.end("method not allowed");
     return;
   }
   let target: URL;
   try {
     target = new URL(raw);
   } catch {
-    res.writeHead(400, { "content-type": "text/plain" });
+    res.writeHead(400, HEADERS);
     res.end("bad u");
     return;
   }
   if (!isProxyable(target)) {
-    res.writeHead(400, { "content-type": "text/plain" });
+    res.writeHead(403, HEADERS);
     res.end("forbidden");
     return;
   }
@@ -153,10 +183,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     };
     const range = req.headers.range;
     if (range) headers.Range = range;
-    const upstream = await fetch(target, { headers, redirect: "follow" });
+    // SSRF-guard: DNS → проверка всех IP → соединение с проверенным → ручные редиректы (аудит №1/6).
+    const upstream = await guardedFetch(target, { headers, headerTimeoutMs: 10_000, idleTimeoutMs: 30_000 });
+    const ct = upstream.headers.get("content-type") ?? "";
+    if ((upstream.status === 200 || upstream.status === 206) && isBlockedProxyType(ct)) {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
+      res.writeHead(415, HEADERS);
+      res.end("not an audio resource");
+      return;
+    }
     const out: Record<string, string> = {
       "Cache-Control": "no-store",
-      "Access-Control-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",
       "X-Accel-Buffering": "no",
     };
@@ -168,7 +205,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       out["content-type"] = "audio/mpeg";
     }
     res.writeHead(upstream.status, out);
-    if (!upstream.body) {
+    if (!upstream.body || req.method === "HEAD") {
       res.end();
       return;
     }
@@ -184,12 +221,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         resolve();
       });
     });
-  } catch {
-    if (!res.headersSent) {
+  } catch (e) {
+    // Легаси-Shoutcast: только когда парсер HTTP споткнулся (ICY 200 OK / HPE_*), не на любой ошибке (аудит №36).
+    const code = String((e as { code?: unknown })?.code ?? "");
+    const msg = e instanceof Error ? e.message : String(e);
+    const parseLike = /parse error|hpe_|icy/i.test(`${code} ${msg}`);
+    if (!res.headersSent && parseLike) {
       const legacyOk = await pipeLegacyIcyStream(target, res);
       if (legacyOk) return;
-      res.writeHead(502, { "content-type": "text/plain" });
+      res.writeHead(502, HEADERS);
+      res.end("upstream failed");
+      return;
     }
-    if (!res.writableEnded) res.end("upstream failed");
+    if (!res.headersSent) {
+      const status = e instanceof GuardError ? 403 : 502;
+      res.writeHead(status, HEADERS);
+    }
+    if (!res.writableEnded) res.end(e instanceof GuardError ? e.code : "upstream failed");
   }
 }

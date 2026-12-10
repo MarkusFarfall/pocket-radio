@@ -25,6 +25,11 @@ export interface RecognizedTrackPayload {
   provider: "shazam" | "audd";
 }
 
+import { sameOriginFetchSite, createRateLimiter } from "../../src/lib/netGuard";
+
+/** 10 распознаваний в минуту на IP (аудит №37). */
+const rateLimit = createRateLimiter(10, 60_000);
+
 const USER_AGENTS = [
   "Dalvik/2.1.0 (Linux; U; Android 6.0.1; SM-G920F Build/MMB29K)",
   "Dalvik/2.1.0 (Linux; U; Android 6.0.1; SM-G930F Build/MMB29K)",
@@ -40,7 +45,6 @@ function json(body: unknown, status = 200, extraHeaders: Record<string, string> 
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
-      "Access-Control-Allow-Origin": "*",
       ...extraHeaders,
     },
   });
@@ -280,21 +284,20 @@ async function queryAuddFallback(auddToken: string, wavBase64: string): Promise<
   }
 }
 
-export const onRequestOptions = (): Response =>
-  new Response(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    },
-  });
+export const onRequestOptions = (): Response => new Response(null, { status: 204 });
 
 export async function onRequest(context: { request: Request }): Promise<Response> {
   const { request } = context;
   if (request.method === "OPTIONS") return onRequestOptions();
   if (request.method !== "POST") {
     return json({ status: "error", message: "Method not allowed" }, 405);
+  }
+  if (!sameOriginFetchSite(Object.fromEntries(request.headers))) {
+    return json({ status: "error", message: "cross_origin" }, 403);
+  }
+  const clientIp = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for") ?? "unknown";
+  if (!rateLimit(clientIp)) {
+    return json({ status: "error", message: "rate_limited" }, 429, { "Retry-After": "30" });
   }
 
   let body: RecognizeRequestBody;
@@ -309,7 +312,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const sig = typeof body.signatureUri === "string" ? body.signatureUri.trim() : "";
   const sampleMs = typeof body.sampleMs === "number" && Number.isFinite(body.sampleMs) ? body.sampleMs : 8000;
 
-  if (!sig.startsWith("data:audio/vnd.shazam.sig;base64,") || sig.length < 64 || sig.length > 120_000) {
+  if (!sig.startsWith("data:audio/vnd.shazam.sig;base64,") || sig.length < 64 || sig.length > 8_000) {
     return json({ status: "error", message: "Некорректный аудио-отпечаток" }, 400);
   }
 
