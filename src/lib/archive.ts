@@ -243,10 +243,15 @@ interface Doc {
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join(", ") : (v ?? ""));
 
+/** «9convert.com - Трек», «www.youtube.com - ...» — мусорный префикс-хост в названиях рипов. */
+function stripHostPrefix(title: string): string {
+  return title.replace(/^\s*[a-z0-9-]+(?:\.[a-z]{2,4})+\s+-\s+/i, "");
+}
+
 function toAlbum(d: Doc, match?: AlbumSearchMatch, verifiedFiles?: VerifiedAlbum): Album {
   return {
     id: d.identifier,
-    title: fixText(one(d.title)) || d.identifier,
+    title: stripHostPrefix(fixText(one(d.title))) || d.identifier,
     creator: fixText(one(d.creator) || one(d.artist)),
     year: d.year ? String(d.year) : "",
     downloads: Number(d.downloads) || 0,
@@ -1053,7 +1058,31 @@ const cleanTitle = (s: string) =>
     .replace(/_/g, " ")
     .trim();
 
+/** Треклисты за сессию: пре-фетч выдачи и раскрытие релиза не дёргают /metadata повторно. */
+const albumTracksCache = new Map<string, AlbumContents>();
+const ALBUM_TRACKS_CACHE_LIMIT = 300;
+
 export async function albumTracks(
+  id: string,
+  signal?: AbortSignal,
+  hint?: Pick<Album, "title" | "creator" | "year">,
+): Promise<AlbumContents> {
+  const cached = albumTracksCache.get(id);
+  if (cached) {
+    albumTracksCache.delete(id);
+    albumTracksCache.set(id, cached);
+    return cached;
+  }
+  const built = await buildAlbumTracks(id, signal, hint);
+  if (albumTracksCache.size >= ALBUM_TRACKS_CACHE_LIMIT) {
+    const oldest = albumTracksCache.keys().next().value;
+    if (oldest !== undefined) albumTracksCache.delete(oldest);
+  }
+  albumTracksCache.set(id, built);
+  return built;
+}
+
+async function buildAlbumTracks(
   id: string,
   signal?: AbortSignal,
   hint?: Pick<Album, "title" | "creator" | "year">,
@@ -1111,7 +1140,7 @@ export async function albumTracks(
     seen.push(key);
     const catalogNumber = Number.parseInt(file.track ?? "", 10) || index + 1;
     const catalogTrack = catalog?.tracks.find((item) => item.number === catalogNumber) ?? catalog?.tracks[index];
-    const title = fixText(file.title || catalogTrack?.title || cleanTitle(file.name.split("/").pop() || file.name)) || `Трек ${index + 1}`;
+    const title = stripHostPrefix(fixText(file.title || catalogTrack?.title || cleanTitle(file.name.split("/").pop() || file.name))) || `Трек ${index + 1}`;
     tracks.push({
       id: `ia-${hash36(`${id}/${file.name}`)}`,
       title,

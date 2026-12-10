@@ -70,6 +70,11 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   const [savedTitles, setSavedTitles] = useState<Set<string>>(new Set());
   const searchFor = useRef<AbortController | null>(null);
   const albumFor = useRef<AbortController | null>(null);
+  // зеркало opened для колбэков без перезависимостей (inspect)
+  const openedRef = useRef<Record<string, AlbumRowState>>({});
+  useEffect(() => {
+    openedRef.current = opened;
+  }, [opened]);
 
   const pState = usePlayer();
   const p: "idle" | "loading" | "playing" | "paused" | "error" =
@@ -83,6 +88,23 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   const currentSid = activeStation?.id ?? null;
 
   /* ---------------- Archive.org: поиск ---------------- */
+
+  // Тихо читает треклисты выдачи (кеш сессии в archive.ts): результат кладётся
+  // в opened — строки рендерятся уже с количеством треков.
+  const inspect = useCallback((albums: Album[], signal: AbortSignal) => {
+    void Promise.all(
+      albums.map(async (a) => {
+        if (openedRef.current[a.id]?.tracks.length) return;
+        try {
+          const contents = await albumTracks(a.id, signal, { title: a.title, creator: a.creator, year: a.year });
+          if (signal.aborted) return;
+          setOpened((prev) => ({ ...prev, [a.id]: { loading: false, tracks: contents.tracks, issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined } }));
+        } catch {
+          /* строка остаётся в режиме «Треки» с загрузкой по клику */
+        }
+      }),
+    );
+  }, []);
 
   const runSearch = useCallback(
     async (text: string, opts?: { silent?: boolean }) => {
@@ -105,6 +127,9 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
               ? "Архив ответил частично — показаны первые совпадения"
               : null,
         );
+        // Пре-фетч треклистов: строки сразу знают количество треков — релиз из одного
+        // трека показываем как трек (▶ + «В Треки»), раскрытие альбома становится мгновенным.
+        inspect(page.albums.slice(0, 12), ctl.signal);
       } catch (e) {
         if (!ctl.signal.aborted) setSearchNote(online ? "Archive.org не отвечает — попробуйте ещё раз" : "Нет сети");
       } finally {
@@ -391,10 +416,37 @@ function AlbumResultRow({
         <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left">
           <span className="block truncate text-[0.95rem] font-semibold">{album.title}</span>
           <span className="block truncate text-xs text-muted">
-            {[album.creator, album.year, album.match === "artist" ? "исполнитель" : undefined].filter(Boolean).join(" · ")}
+            {[
+              album.creator,
+              state?.tracks.length === 1
+                ? [album.year, state.tracks[0].duration ? fmtClock(state.tracks[0].duration) : "трек"].filter(Boolean).join(" · ")
+                : album.year,
+              album.match === "artist" ? "исполнитель" : undefined,
+            ].filter(Boolean).join(" · ")}
           </span>
         </button>
-        {state?.tracks.length ? (
+        {state?.tracks.length === 1 ? (
+          // Релиз из одного трека — честный трек: ▶ и «+ В Треки» (иконка) сразу, без раскрытия
+          <>
+            <button
+              type="button"
+              className="btn btn-sm btn-pill btn-soft shrink-0"
+              onClick={() => onPlayItem(state.tracks[0], state.tracks)}
+              aria-label={`Слушать: ${state.tracks[0].title}`}
+            >
+              <Play size={13} fill="currentColor" strokeWidth={0} /> Слушать
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-pill btn-ghost shrink-0 !px-2"
+              onClick={() => void onSaveTrack(state.tracks[0], album, cover)}
+              aria-label={`В Треки: ${state.tracks[0].title}`}
+              title="В Треки"
+            >
+              <Plus size={15} />
+            </button>
+          </>
+        ) : state?.tracks.length ? (
           <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onPlayAll}>
             <Play size={13} fill="currentColor" strokeWidth={0} /> Альбом
           </button>

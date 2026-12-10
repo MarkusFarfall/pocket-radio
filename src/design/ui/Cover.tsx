@@ -186,17 +186,16 @@ export const Cover = memo(function Cover({
             src={logo}
             alt=""
             aria-hidden
-            loading={imgLoading}
             decoding="async"
             crossOrigin={effectiveCors}
             referrerPolicy="no-referrer"
+            onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
           />
           <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)` }}>
             <img
               key={effectiveCors ? "plate-cors" : "plate-plain"}
               src={logo}
               alt=""
-              loading={imgLoading}
               decoding="async"
               crossOrigin={effectiveCors}
               referrerPolicy="no-referrer"

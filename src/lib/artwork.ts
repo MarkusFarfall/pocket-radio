@@ -76,13 +76,47 @@ export function isGeneratedWaveformCover(image: HTMLImageElement): boolean {
     }
     const average = columnLight.reduce((sum, value) => sum + value, 0) / columnLight.length;
     const spread = Math.sqrt(columnLight.reduce((sum, value) => sum + (value - average) ** 2, 0) / columnLight.length);
-    return (
+    if (
       dark / count > 0.22 &&
       light / count > 0.18 &&
       topBottomDark / topBottomCount > 0.85 &&
       centerLight / centerCount > 0.75 &&
       spread > 0.055
-    );
+    )
+      return true;
+
+    // Полностью обесцвеченная картинка с РОВНОЙ широкой светлой полосой и тёмными
+    // краями (у Archive-заглушек амплитуда волны часто почти постоянная — первый
+    // тест её пропускал). Настоящие ч/б обложки спасает требование длинной полосы.
+    let grayish = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const mx = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+      const mn = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+      if (mx - mn < 24) grayish++;
+    }
+    if (grayish / count > 0.96 && dark / count > 0.15) {
+      const rowLight: number[] = [];
+      for (let y = 0; y < 32; y++) {
+        let lit = 0;
+        for (let x = 3; x < 29; x++) if (luminance(x, y) > 150) lit++;
+        rowLight.push(lit / 26);
+      }
+      let run = 0, bestRun = 0, bestEnd = 0;
+      rowLight.forEach((f, y) => {
+        if (f > 0.45) {
+          run++;
+          if (run > bestRun) { bestRun = run; bestEnd = y; }
+        } else run = 0;
+      });
+      if (bestRun >= 10) {
+        const start = bestEnd - bestRun + 1;
+        const darkAside =
+          rowLight.slice(0, start).filter((f) => f < 0.2).length +
+          rowLight.slice(bestEnd + 1).filter((f) => f < 0.2).length;
+        if (darkAside > (32 - bestRun) * 0.8) return true;
+      }
+    }
+    return false;
   } catch {
     // Cross-origin images without CORS approval cannot be inspected; their URL is filtered separately.
     return false;
