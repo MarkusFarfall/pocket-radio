@@ -107,9 +107,9 @@ export const Cover = memo(function Cover({
   const effectiveCors = logo && corsFallbackUrl !== logo ? corsAttr(logo) : undefined;
   const imgLoading = playing || motion ? "eager" : "lazy";
 
-  const fallbackGlyph =
-    s.icon ||
-    (s.kind === "vod" || /подкаст|podcast|музык|music|альбом|album/i.test(`${s.genre ?? ""}`) ? "g:music2" : undefined);
+  // Явно заданный глиф уважаем; автоматически нотный стан для vod не подставляем —
+  // вместо «дурацкой заглушки» рисуем генеративную плитку (цвет + буква) в стиле сайта.
+  const fallbackGlyph = s.icon;
   const Icon = glyphIcon(fallbackGlyph);
   const natW = logo ? (cachedMeta && !cachedMeta.rejected ? cachedMeta.w : nat && nat.url === logo ? nat.w : null) : null;
   const big = natW !== null && natW >= HI_RES;
