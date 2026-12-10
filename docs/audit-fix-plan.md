@@ -129,12 +129,15 @@
   обновлять точечно.
 
 ## Вне песочницы (пользователю)
-1. Применить к проекту Supabase миграцию `20261202_login_only_auth.sql` (`set_my_recovery_code`,
-   `reset_password_with_recovery_code`) — до этого клиент показывает «сервис недоступен».
+1. ~~Применить к проекту Supabase миграцию `20261202_login_only_auth.sql`~~ — **✅ применена 10.12.2026
+   через Management API**: RPC `set_my_recovery_code` (→authenticated) и `reset_password_with_recovery_code`
+   (→anon), обе security definer; `profiles.login` + уникальный индекс `profiles_login_lower_idx`; RLS на
+   `user_recovery_keys` без политик (намеренный deny-all — доступ только через RPC); триггер
+   `before_auth_user_autoconfirm` активен; логины заполнены у 7 существующих профилей.
 2. Прогнать полный Playwright-набор на своей машине (в песочнице часть внешних API недоступна).
 3. `Cache-Control: immutable` для `/assets/*` — на реальном хостинге (№126).
 
 
 ## Итог (декабрь 2026)
 
-Все батчи A–J закрыты и запушены в main. Вне песочницы остаются: применить Supabase-миграцию `20261202_login_only_auth.sql`, полный прогон Playwright-набора на свежих браузерах, заголовок `Cache-Control: immutable` для `/assets/*` на хостинге (№126).
+Все батчи A–J закрыты и запушены в main. Миграция Supabase `20261202_login_only_auth.sql` применена к прод-проекту 10.12.2026. Вне песочницы остаются: полный прогон Playwright-набора на свежих браузерах и заголовок `Cache-Control: immutable` для `/assets/*` на хостинге (№126).

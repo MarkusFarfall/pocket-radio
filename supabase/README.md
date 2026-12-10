@@ -2,7 +2,8 @@
 
 Production-проект: [pocket-radio](https://supabase.com/dashboard/project/zcohgsqefkygwvyzrico)
 (`zcohgsqefkygwvyzrico`, Frankfurt). Схема (`profiles`, `user_data`, RLS, триггер, `delete_my_account`)
-уже применена. Production сохраняет публичные Supabase defaults; `VITE_SUPABASE_*` их перекрывают.
+и миграция входа по логину `migrations/20261202_login_only_auth.sql` применены (миграция — 10.12.2026
+через Management API: логины заполнены у всех существующих профилей, RPC восстановления кода активны). Production сохраняет публичные Supabase defaults; `VITE_SUPABASE_*` их перекрывают.
 Для безопасной локальной разработки `vite dev` использует локальный auth, если явно не задано
 `VITE_AUTH_PROVIDER=supabase`. Значения из `.env.example` выбирают локальный auth.
 
