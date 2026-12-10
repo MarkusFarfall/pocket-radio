@@ -3,6 +3,7 @@ import { guessGenre } from "./genres";
 import { parseM3U } from "./m3u";
 import { countryName, type Found } from "./radiobrowser";
 import { fixText } from "./text";
+import { safeStorage } from "./safeStorage";
 
 /* ============================ SomaFM (живой список) ============================ */
 
@@ -258,7 +259,7 @@ const INDEX_URL = "https://raw.githubusercontent.com/AlonDrilich/radio-playlists
 
 export async function loadPlaylistIndex(signal?: AbortSignal): Promise<PlaylistInfo[]> {
   try {
-    const raw = localStorage.getItem("pl.index");
+    const raw = safeStorage.getItem("pl.index");
     if (raw) {
       const { ts, data } = JSON.parse(raw);
       if (Date.now() - ts < 3 * 864e5) return data as PlaylistInfo[];
@@ -279,7 +280,7 @@ export async function loadPlaylistIndex(signal?: AbortSignal): Promise<PlaylistI
       url: p.url,
     }));
   try {
-    localStorage.setItem("pl.index", JSON.stringify({ ts: Date.now(), data }));
+    safeStorage.setItem("pl.index", JSON.stringify({ ts: Date.now(), data }));
   } catch {
     /* ignore */
   }

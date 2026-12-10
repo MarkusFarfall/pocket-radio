@@ -6,7 +6,7 @@
   "description": "Pocket Radio — интернет-радио в кармане: свои потоки, подборки, поиск станций, подкасты, статистика и работа офлайн",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/inject-sw-precache.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "playwright test"

@@ -1,5 +1,7 @@
 type Bytes = Uint8Array<ArrayBuffer>;
 
+import { AuthError } from "./types";
+
 export interface Secret {
   hash: string;
   salt: string;
@@ -124,17 +126,26 @@ function safeEqual(a: string, b: string): boolean {
   return r === 0;
 }
 
-/** Хеш пароля (или кода восстановления): PBKDF2-SHA256 с солью, а без WebCrypto — итеративный SHA-256. */
+/**
+ * Хеш пароля (или кода восстановления): PBKDF2-SHA256 с солью.
+ * Без WebCrypto пароли не создаются вовсе (аудит №40): слабый итеративный SHA-256
+ * давал несравнимые между режимами хеши; sha256x остаётся только для проверки старых записей.
+ */
 export async function hashSecret(secret: string): Promise<Secret> {
+  if (!hasSubtle) {
+    throw new AuthError("unsupported", "Для входа по паролю нужен HTTPS или localhost. Откройте приложение по защищённому адресу");
+  }
   const salt = randomBytes(16);
-  const algo: Secret["algo"] = hasSubtle ? "pbkdf2" : "sha256x";
-  const iter = algo === "pbkdf2" ? 150_000 : 12_000;
-  const hash = toB64(await derive(secret, salt, algo, iter));
-  return { hash, salt: toB64(salt), algo, iter };
+  const iter = 150_000;
+  const hash = toB64(await derive(secret, salt, "pbkdf2", iter));
+  return { hash, salt: toB64(salt), algo: "pbkdf2", iter };
 }
 
 export async function verifySecret(secret: string, s: Secret): Promise<boolean> {
-  if (s.algo === "pbkdf2" && !hasSubtle) return false;
+  // PBKDF2-профиль без WebCrypto: «пароль неверный» неверно — проверка невозможна в принципе (аудит №40)
+  if (s.algo === "pbkdf2" && !hasSubtle) {
+    throw new AuthError("unsupported", "Для проверки пароля нужен HTTPS или localhost — откройте приложение по защищённому адресу");
+  }
   const d = toB64(await derive(secret, fromB64(s.salt), s.algo, s.iter));
   return safeEqual(d, s.hash);
 }

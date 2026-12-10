@@ -45,6 +45,7 @@ import { Cover } from "../ui/Cover";
 import { Modal, toast } from "../ui/Modal";
 import { Chip, Disclosure, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { fmtClock, hueOf, plural } from "../util";
+import { safeStorage } from "../../lib/safeStorage";
 
 type Sub = "feed" | "packs" | "search" | "podcasts" | "collections" | "playlists";
 const TABS: [Sub, string, string, typeof Package][] = [
@@ -58,9 +59,9 @@ const TABS: [Sub, string, string, typeof Package][] = [
 
 function readInitialDiscoverTab(): Sub {
   try {
-    const requested = localStorage.getItem("radio.discoverTab") as Sub | null;
+    const requested = safeStorage.getItem("radio.discoverTab") as Sub | null;
     if (requested && TABS.some((t) => t[0] === requested)) {
-      localStorage.removeItem("radio.discoverTab");
+      safeStorage.removeItem("radio.discoverTab");
       return requested;
     }
   } catch {

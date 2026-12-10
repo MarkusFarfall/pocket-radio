@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { markSyncKey } from "../lib/syncBus";
 import { prefDocKey } from "../lib/syncKeys";
+import { safeStorage } from "../lib/safeStorage";
 
 /**
  * Настройки внешнего вида Tint + движок синхронизации палитр Динамического фона.
@@ -355,9 +356,9 @@ export function normalizeAppearance(raw: unknown): Appearance {
 
 function readStoredAppearance(): Appearance {
   try {
-    const raw = localStorage.getItem(APPEARANCE_KEY);
+    const raw = safeStorage.getItem(APPEARANCE_KEY);
     if (raw) return normalizeAppearance(JSON.parse(raw));
-    const legacyMode = localStorage.getItem(THEME_KEY);
+    const legacyMode = safeStorage.getItem(THEME_KEY);
     if (legacyMode === "light" || legacyMode === "dark" || legacyMode === "system") {
       return { ...DEFAULT_APPEARANCE, mode: legacyMode };
     }
@@ -369,8 +370,8 @@ function readStoredAppearance(): Appearance {
 
 function persistAppearance(next: Appearance) {
   try {
-    localStorage.setItem(APPEARANCE_KEY, JSON.stringify(next));
-    localStorage.setItem(THEME_KEY, next.mode);
+    safeStorage.setItem(APPEARANCE_KEY, JSON.stringify(next));
+    safeStorage.setItem(THEME_KEY, next.mode);
   } catch {
     /* приватный режим */
   }

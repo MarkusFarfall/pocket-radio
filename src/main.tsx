@@ -5,15 +5,18 @@ import { initTheme } from "./design/theme";
 import "./lib/appPrefs";
 import "./lib/resilience";
 import { AuthProvider } from "./lib/auth/AuthContext";
+import { ErrorBoundary } from "./design/ui/ErrorBoundary";
 import App from "./App";
 
 initTheme();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </ErrorBoundary>
   </StrictMode>
 );
 

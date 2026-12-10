@@ -4,6 +4,8 @@
  * на этой неделе (мягкие маркеры). Хранится в localStorage — данных немного.
  */
 
+import { safeStorage } from "./safeStorage";
+
 const KEY = "pr.globe.lib.v1";
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
@@ -22,7 +24,7 @@ const listeners = new Set<() => void>();
 
 function load(): GlobeLibState {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = safeStorage.getItem(KEY);
     if (!raw) return { ...empty };
     const parsed = JSON.parse(raw) as Partial<GlobeLibState>;
     const now = Date.now();
@@ -41,7 +43,7 @@ const isRecord = (v: unknown): v is Record<string, number> =>
 
 function persist() {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    safeStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     /* приватный режим */
   }

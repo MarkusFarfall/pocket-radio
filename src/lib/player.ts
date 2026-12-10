@@ -32,6 +32,7 @@ import {
   type EqualizerSettings,
 } from "./equalizer";
 
+import { safeStorage } from "./safeStorage";
 export type Status = "idle" | "loading" | "playing" | "paused" | "buffering" | "error";
 export type EqualizerAvailability = "idle" | "checking" | "available" | "unavailable" | "unsupported";
 
@@ -158,8 +159,8 @@ class Engine {
   private eqGraph: EqualizerGraph | null = null;
   private outgoingDeck: OutgoingDeck | null = null;
   private incomingFade = 1;
-  private podcastRate = Math.min(2.5, Math.max(0.5, Number(localStorage.getItem("radio.rate")) || 1));
-  private musicVodRate = Math.min(2.5, Math.max(0.5, Number(localStorage.getItem("radio.musicRate")) || 1));
+  private podcastRate = Math.min(2.5, Math.max(0.5, Number(safeStorage.getItem("radio.rate")) || 1));
+  private musicVodRate = Math.min(2.5, Math.max(0.5, Number(safeStorage.getItem("radio.musicRate")) || 1));
   private hlsDvrTimer: number | null = null;
   private hlsDetachedFromLive = false;
   private sleepGain = 1;
@@ -224,9 +225,9 @@ class Engine {
 
   constructor() {
     const hwVol = isHardwareVolumeDevice();
-    const savedVol = Number(localStorage.getItem("radio.volume") ?? "0.8");
+    const savedVol = Number(safeStorage.getItem("radio.volume") ?? "0.8");
     const initialVol = hwVol ? 1 : isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.8;
-    const rawCf = localStorage.getItem("radio.crossfade");
+    const rawCf = safeStorage.getItem("radio.crossfade");
     const parsedCf = rawCf === null ? 2.5 : Number(rawCf);
     const initialCf = Number.isFinite(parsedCf) ? Math.min(8, Math.max(0, parsedCf)) : 2.5;
     this.state = {
@@ -239,9 +240,9 @@ class Engine {
       meta: null,
       sleepAt: null,
       queue: [],
-      dataSaver: localStorage.getItem("radio.dataSaver") === "1",
-      delaySec: Number(localStorage.getItem("radio.delay") ?? 0) || 0,
-      timeMachine: localStorage.getItem("radio.timeMachine") !== "0",
+      dataSaver: safeStorage.getItem("radio.dataSaver") === "1",
+      delaySec: Number(safeStorage.getItem("radio.delay") ?? 0) || 0,
+      timeMachine: safeStorage.getItem("radio.timeMachine") !== "0",
       crossfadeSec: initialCf,
       delay: null,
       fromCache: false,
@@ -267,7 +268,7 @@ class Engine {
       if (isHardwareVolumeDevice()) {
         this.set({ volume: 1, muted: false });
       } else {
-        const v = Number(localStorage.getItem("radio.volume") ?? "0.8");
+        const v = Number(safeStorage.getItem("radio.volume") ?? "0.8");
         this.set({ volume: isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8 });
       }
       this.applyAudioSettings(this.audio);
@@ -283,7 +284,7 @@ class Engine {
     window.setInterval(this.checkLiveHealth, 5000);
     window.addEventListener("pagehide", this.onPageHide);
     // Диагностика (только при pr.debug): снапшот состояния для поддержки и e2e.
-    if (localStorage.getItem("pr.debug") === "1") {
+    if (safeStorage.getItem("pr.debug") === "1") {
       (window as unknown as { __prState: () => unknown }).__prState = () => {
         const s = this.state;
         return {
@@ -1504,10 +1505,10 @@ class Engine {
     const st = this.state.station;
     if (st && st.kind === "vod" && !this.isPodcastStation(st)) {
       this.musicVodRate = clean;
-      try { localStorage.setItem("radio.musicRate", String(clean)); } catch { /* ignore */ }
+      try { safeStorage.setItem("radio.musicRate", String(clean)); } catch { /* ignore */ }
     } else {
       this.podcastRate = clean;
-      try { localStorage.setItem("radio.rate", String(clean)); } catch { /* ignore */ }
+      try { safeStorage.setItem("radio.rate", String(clean)); } catch { /* ignore */ }
     }
     this.set({ rate: clean });
     if (!this.state.isLive) {
@@ -1532,13 +1533,13 @@ class Engine {
   setCrossfade(sec: number) {
     const clean = Math.min(8, Math.max(0, Math.round(sec * 2) / 2));
     if (clean === this.state.crossfadeSec) return;
-    try { localStorage.setItem("radio.crossfade", String(clean)); } catch { /* ignore */ }
+    try { safeStorage.setItem("radio.crossfade", String(clean)); } catch { /* ignore */ }
     this.set({ crossfadeSec: clean });
   }
 
   setTimeMachine(enabled: boolean) {
     if (enabled === this.state.timeMachine) return;
-    try { localStorage.setItem("radio.timeMachine", enabled ? "1" : "0"); } catch { /* ignore */ }
+    try { safeStorage.setItem("radio.timeMachine", enabled ? "1" : "0"); } catch { /* ignore */ }
     this.set({ timeMachine: enabled });
     const s = this.state;
     if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
@@ -1565,7 +1566,7 @@ class Engine {
       return;
     }
     const vol = Math.min(1, Math.max(0, v));
-    localStorage.setItem("radio.volume", String(vol));
+    safeStorage.setItem("radio.volume", String(vol));
     this.set({ volume: vol, ...(vol > 0 && this.state.muted ? { muted: false } : {}) });
     this.applyAudioSettings(this.audio);
   }
@@ -1696,7 +1697,7 @@ class Engine {
 
   setDataSaver(v: boolean) {
     if (v === this.state.dataSaver) return;
-    localStorage.setItem("radio.dataSaver", v ? "1" : "0");
+    safeStorage.setItem("radio.dataSaver", v ? "1" : "0");
     markSyncKey(prefDocKey("app"));
     this.set({ dataSaver: v });
     if (this.hls) {
@@ -1709,7 +1710,7 @@ class Engine {
   setDelay(sec: number) {
     const v = Math.max(0, Math.min(600, Math.round(sec)));
     if (v === this.state.delaySec) return;
-    localStorage.setItem("radio.delay", String(v));
+    safeStorage.setItem("radio.delay", String(v));
     markSyncKey(prefDocKey("app"));
     this.set({ delaySec: v });
     const s = this.state;

@@ -1,5 +1,6 @@
 import type { Draft } from "./types";
 import { guessGenre } from "./genres";
+import { safeStorage } from "./safeStorage";
 
 /** Клиент открытого каталога https://www.radio-browser.info через same-origin proxy. */
 
@@ -225,7 +226,7 @@ export interface LangInfo {
 
 function cached<T>(key: string, ttlMs: number): T | null {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeStorage.getItem(key);
     if (!raw) return null;
     const { ts, data } = JSON.parse(raw);
     return Date.now() - ts < ttlMs ? (data as T) : null;
@@ -235,7 +236,7 @@ function cached<T>(key: string, ttlMs: number): T | null {
 }
 function remember(key: string, data: unknown) {
   try {
-    localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+    safeStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
   } catch {
     /* переполнено */
   }

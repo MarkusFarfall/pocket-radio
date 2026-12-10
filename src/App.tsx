@@ -44,6 +44,7 @@ import { startSync, syncAvailable } from "./lib/sync";
 import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
+import { safeStorage } from "./lib/safeStorage";
 
 const loadCatalog = () => import("./design/views/Catalog").then((m) => ({ default: m.Catalog }));
 const loadPlaylists = () => import("./design/views/Playlists").then((m) => ({ default: m.Playlists }));
@@ -159,11 +160,11 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [previewOffline, setPreviewOffline] = useState(false);
   const [previewRecovery, setPreviewRecovery] = useState(false);
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(() => {
-    const id = sessionStorage.getItem("pr.openPlaylist");
-    if (id) sessionStorage.removeItem("pr.openPlaylist");
+    const id = safeStorage.getSession("pr.openPlaylist");
+    if (id) safeStorage.removeSession("pr.openPlaylist");
     return id;
   });
-  const [installDismissed, setInstallDismissed] = useState(() => localStorage.getItem("pr.installDismissed") === "1");
+  const [installDismissed, setInstallDismissed] = useState(() => safeStorage.getItem("pr.installDismissed") === "1");
 
   const restored = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -316,9 +317,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   // Переход в «Плейлисты» из уведомлений и плеера
   useEffect(() => {
     const onGoto = (e: Event) => {
-      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? sessionStorage.getItem("pr.openPlaylist");
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? safeStorage.getSession("pr.openPlaylist");
       if (id) {
-        sessionStorage.removeItem("pr.openPlaylist");
+        safeStorage.removeSession("pr.openPlaylist");
         setOpenPlaylistId(id);
       }
       setStageOpen(false);
@@ -404,7 +405,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       if (added > 0) {
         toast(`Добавлено стартовых станций: ${added}`, "ok");
       } else {
-        localStorage.setItem("radio.discoverTab", "packs");
+        safeStorage.setItem("radio.discoverTab", "packs");
         setTab("discover");
       }
     });
@@ -790,7 +791,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     <InstallBanner
       onInstall={handleInstall}
       onDismiss={() => {
-        localStorage.setItem("pr.installDismissed", "1");
+        safeStorage.setItem("pr.installDismissed", "1");
         setInstallDismissed(true);
       }}
     />

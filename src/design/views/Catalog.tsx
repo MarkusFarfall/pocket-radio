@@ -10,12 +10,13 @@ import { ConfirmDialog, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
+import { safeStorage } from "../../lib/safeStorage";
 
 type CatalogViewMode = "grid" | "compact" | "list";
 const CATALOG_VIEW_KEY = "pr.catalogView";
 const readCatalogView = (): CatalogViewMode => {
   try {
-    const v = localStorage.getItem(CATALOG_VIEW_KEY);
+    const v = safeStorage.getItem(CATALOG_VIEW_KEY);
     if (v === "compact" || v === "list") return v;
   } catch { /* ignore */ }
   return "grid";
@@ -47,7 +48,7 @@ export function Catalog(p: CatalogProps) {
   const [view, setViewState] = useState<CatalogViewMode>(readCatalogView);
   const setView = (next: CatalogViewMode) => {
     setViewState(next);
-    try { localStorage.setItem(CATALOG_VIEW_KEY, next); } catch { /* ignore */ }
+    try { safeStorage.setItem(CATALOG_VIEW_KEY, next); } catch { /* ignore */ }
   };
   const [open, setOpen] = useState(false);
   const [facet, setFacet] = useState<Facet>("genre");

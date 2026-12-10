@@ -7,13 +7,14 @@ import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import { Cover } from "../ui/Cover";
 import { Eq, Marquee, Slider } from "../ui/primitives";
 import { PlayPause, Ribbon } from "./bits";
+import { safeStorage } from "../../lib/safeStorage";
 
 const COMPACT_KEY = "pr.playerCompact";
 const compactListeners = new Set<() => void>();
 
 function readCompact(): boolean {
   try {
-    return localStorage.getItem(COMPACT_KEY) === "1";
+    return safeStorage.getItem(COMPACT_KEY) === "1";
   } catch {
     return false;
   }
@@ -21,7 +22,7 @@ function readCompact(): boolean {
 
 export function setCompactPlayer(v: boolean) {
   try {
-    localStorage.setItem(COMPACT_KEY, v ? "1" : "0");
+    safeStorage.setItem(COMPACT_KEY, v ? "1" : "0");
   } catch {
     /* ignore */
   }

@@ -6,6 +6,7 @@ import type { AuthProvider, AuthUser, ResetInput } from "./types";
 import { clearAudioScope } from "../offline";
 import { clearPendingSyncKeys } from "../syncBus";
 import { activateProfilePrefs } from "../syncPrefs";
+import { safeStorage } from "../safeStorage";
 
 type Phase = "booting" | "auth" | "ready";
 
@@ -79,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     const asGuestOrAuth = () => {
-      if (localStorage.getItem(GUEST_KEY) === "1") {
+      if (safeStorage.getItem(GUEST_KEY) === "1") {
         switchDb(null);
         activateProfilePrefs("guest");
         setGuest(true);
@@ -116,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearPendingSyncKeys();
     switchDb(u.id);
     activateProfilePrefs(u.id, { inheritCurrent: inheritGuestPrefs });
-    localStorage.removeItem(GUEST_KEY);
+    safeStorage.removeItem(GUEST_KEY);
     setGuest(false);
     setUser(u);
   }, []);
@@ -189,7 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearPendingSyncKeys();
     switchDb(null);
     activateProfilePrefs("guest");
-    localStorage.removeItem(GUEST_KEY);
+    safeStorage.removeItem(GUEST_KEY);
     setPhase("auth");
     setUser(null);
     setGuest(false);
@@ -205,7 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await clearAudioScope(userDbName(u.id));
       clearPendingSyncKeys();
       activateProfilePrefs("guest", { removeScope: u.id });
-      localStorage.removeItem(GUEST_KEY);
+      safeStorage.removeItem(GUEST_KEY);
       setPhase("auth");
       setUser(null);
       setGuest(false);
@@ -217,7 +218,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const continueAsGuest = useCallback(() => {
     clearPendingSyncKeys();
-    localStorage.setItem(GUEST_KEY, "1");
+    safeStorage.setItem(GUEST_KEY, "1");
     switchDb(null);
     activateProfilePrefs("guest");
     setUser(null);

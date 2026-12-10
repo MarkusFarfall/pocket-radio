@@ -6,6 +6,7 @@ import { player } from "./player";
 import { getResilienceSettings, setResilience, type RecoveryMode, type ResilienceSettings } from "./resilience";
 import { withoutSyncSignal } from "./syncBus";
 import type { Tab } from "../design/nav";
+import { safeStorage } from "./safeStorage";
 
 /**
  * Единая точка чтения и применения настроек оформления и поведения (Tint).
@@ -105,7 +106,7 @@ const profileStorageKey = (scope: string) => `${PROFILE_KEY_PREFIX}:${scope}`;
 
 function readActiveScope(): string | null {
   try {
-    return localStorage.getItem(ACTIVE_SCOPE_KEY);
+    return safeStorage.getItem(ACTIVE_SCOPE_KEY);
   } catch {
     return null;
   }
@@ -113,7 +114,7 @@ function readActiveScope(): string | null {
 
 function writeActiveScope(scope: string) {
   try {
-    localStorage.setItem(ACTIVE_SCOPE_KEY, scope);
+    safeStorage.setItem(ACTIVE_SCOPE_KEY, scope);
   } catch {
     /* приватный режим */
   }
@@ -121,7 +122,7 @@ function writeActiveScope(scope: string) {
 
 export function saveProfilePrefs(scope = readActiveScope() ?? "guest", snapshot = captureProfilePrefs()) {
   try {
-    localStorage.setItem(profileStorageKey(scope), JSON.stringify(snapshot));
+    safeStorage.setItem(profileStorageKey(scope), JSON.stringify(snapshot));
   } catch {
     /* приватный режим */
   }
@@ -129,7 +130,7 @@ export function saveProfilePrefs(scope = readActiveScope() ?? "guest", snapshot 
 
 export function removeProfilePrefs(scope: string) {
   try {
-    localStorage.removeItem(profileStorageKey(scope));
+    safeStorage.removeItem(profileStorageKey(scope));
   } catch {
     /* ignore */
   }
@@ -157,7 +158,7 @@ export function activateProfilePrefs(scope: string, opts: { inheritCurrent?: boo
 
   let stored: ProfilePrefsSnapshot | null = null;
   try {
-    stored = parseSnapshot(localStorage.getItem(profileStorageKey(scope)));
+    stored = parseSnapshot(safeStorage.getItem(profileStorageKey(scope)));
   } catch {
     stored = null;
   }

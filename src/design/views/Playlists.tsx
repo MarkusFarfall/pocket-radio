@@ -79,6 +79,7 @@ import { Chip, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select
 import { useVirtualWindow } from "../ui/virtualWindow";
 import { fmtBytes, fmtClock, fmtDuration, hueOf, plural } from "../util";
 
+import { safeStorage } from "../../lib/safeStorage";
 type PlaylistsViewMode = "grid" | "compact" | "list";
 type TracksViewMode = "comfortable" | "compact";
 type PlaylistsSection = "playlists" | "offline";
@@ -88,7 +89,7 @@ const TRACKS_VIEW_KEY = "pr.playlistTracksView";
 
 const readSaved = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
-    const v = localStorage.getItem(key) as T | null;
+    const v = safeStorage.getItem(key) as T | null;
     if (v && allowed.includes(v)) return v;
   } catch {
     /* ignore */
@@ -167,7 +168,7 @@ export function Playlists(p: PlaylistsProps) {
   const setView = (next: PlaylistsViewMode) => {
     setViewState(next);
     try {
-      localStorage.setItem(PLAYLISTS_VIEW_KEY, next);
+      safeStorage.setItem(PLAYLISTS_VIEW_KEY, next);
     } catch {
       /* ignore */
     }
@@ -1720,7 +1721,7 @@ function PlaylistDetail({
   const setTracksView = (next: TracksViewMode) => {
     setTracksViewState(next);
     try {
-      localStorage.setItem(TRACKS_VIEW_KEY, next);
+      safeStorage.setItem(TRACKS_VIEW_KEY, next);
     } catch {
       /* ignore */
     }

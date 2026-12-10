@@ -1,4 +1,5 @@
 import type { RecognizedTrackPayload } from "../../api/recognize";
+import { safeStorage } from "./safeStorage";
 
 export type { RecognizedTrackPayload };
 
@@ -22,7 +23,7 @@ const AUDD_TOKEN_KEY = "pr.auddToken";
 
 export function getAuddToken(): string {
   try {
-    return localStorage.getItem(AUDD_TOKEN_KEY)?.trim() ?? "";
+    return safeStorage.getItem(AUDD_TOKEN_KEY)?.trim() ?? "";
   } catch {
     return "";
   }
@@ -31,8 +32,8 @@ export function getAuddToken(): string {
 export function setAuddToken(token: string): void {
   try {
     const clean = token.trim();
-    if (clean) localStorage.setItem(AUDD_TOKEN_KEY, clean);
-    else localStorage.removeItem(AUDD_TOKEN_KEY);
+    if (clean) safeStorage.setItem(AUDD_TOKEN_KEY, clean);
+    else safeStorage.removeItem(AUDD_TOKEN_KEY);
   } catch {
     /* ignore */
   }

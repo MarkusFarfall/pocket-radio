@@ -23,6 +23,7 @@ import { Modal } from "../ui/Modal";
 import { DynamicBackground } from "../ui/DynamicBackground";
 import { setAppearance, useAppearance, useResolvedTheme } from "../theme";
 import { useCompactPlayer } from "../player/MiniPlayer";
+import { safeStorage } from "../../lib/safeStorage";
 
 /* ---------------- Состояние скрытия боковой панели (ПК) ---------------- */
 const SIDEBAR_STORAGE_KEY = "pr.sidebarCollapsed";
@@ -30,7 +31,7 @@ const SIDEBAR_STORAGE_KEY = "pr.sidebarCollapsed";
 function readInitialSidebarCollapsed(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    return safeStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
   } catch {
     return false;
   }
@@ -43,7 +44,7 @@ export function setDesktopSidebarCollapsed(next: boolean): void {
   if (sidebarCollapsedState === next) return;
   sidebarCollapsedState = next;
   try {
-    localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+    safeStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
   } catch {
     /* ignore */
   }

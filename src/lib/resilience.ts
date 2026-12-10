@@ -10,6 +10,7 @@ import { listPlaylists, playableOffline, playPlaylist } from "./playlists";
 import type { FallbackInfo, Playlist, Station } from "./types";
 import { markSyncKey } from "./syncBus";
 import { prefDocKey } from "./syncKeys";
+import { safeStorage } from "./safeStorage";
 
 /**
  * Поведение приложения при потере интернета.
@@ -35,7 +36,7 @@ const DEFAULTS: ResilienceSettings = { scene: "auto", volume: 0.6, recovery: "re
 
 function load(): ResilienceSettings {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = safeStorage.getItem(KEY);
     if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<ResilienceSettings>) };
   } catch {
     /* повреждённая запись */
@@ -95,7 +96,7 @@ export function setResilience(patch: Partial<ResilienceSettings>) {
   markSyncKey(prefDocKey("resilience"));
   settings = { ...settings, ...patch };
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    safeStorage.setItem(KEY, JSON.stringify(settings));
   } catch {
     /* ignore */
   }
@@ -482,7 +483,7 @@ class Resilience {
 export const resilience = new Resilience();
 
 // Диагностика (только при pr.debug): снимок внутренностей для поддержки и e2e.
-if (typeof window !== "undefined" && localStorage.getItem("pr.debug") === "1") {
+if (typeof window !== "undefined" && safeStorage.getItem("pr.debug") === "1") {
   (window as unknown as { __prRes: () => unknown }).__prRes = () => ({
     busy: resilience["busy"],
     watching: resilience["delayWatch"] !== null,

@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v7";
+const VERSION = "v8";
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
@@ -17,7 +17,7 @@ const IMG_LIMIT = 220;
 // (<img crossorigin="anonymous">), иначе браузер отклонит картинку с сетевой ошибкой.
 async function imageStrategy(req) {
   const cache = await caches.open(IMG_CACHE);
-  const hit = await cache.match(req);
+  const hit = await cache.match(req, { ignoreVary: true });
   const usableHit = hit && !(req.mode === "cors" && hit.type === "opaque") ? hit : null;
   const net = fetch(req)
     .then(async (res) => {
@@ -33,7 +33,11 @@ async function imageStrategy(req) {
     .catch(() => usableHit || Response.error());
   return usableHit || net;
 }
-const PRECACHE = ["./", "manifest.webmanifest", "icon-512.jpg", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+
+// Список хешированных ассетов сборки инжектится билд-скриптом в dist/manifest-assets.json (аудит №3):
+// без него офлайн-перезагрузка после УСТАНОВКИ показывала белый экран — /assets/* попадали в кэш
+// только со второго визита. Мелкие иконки вместо тяжёлого icon-512.jpg (аудит №80).
 
 async function trimShellCache(cache) {
   const keys = await cache.keys();
@@ -46,11 +50,23 @@ async function trimShellCache(cache) {
   if (drop.length) await Promise.all(drop.map((k) => cache.delete(k)));
 }
 
+async function precacheBuildAssets(cache) {
+  try {
+    const res = await fetch("manifest-assets.json", { cache: "no-store" });
+    if (!res || !res.ok) return;
+    const list = await res.json();
+    if (!Array.isArray(list)) return;
+    await Promise.all(list.map((u) => cache.add(new URL(u, self.location.href)).catch(() => null)));
+  } catch {
+    /* dev-сервер или файл не отдался — оболочка кэшируется по мере визитов */
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => Promise.all(PRECACHE.map((u) => c.add(u).catch(() => null))))
+      .then((c) => Promise.all(PRECACHE.map((u) => c.add(u).catch(() => null))).then(() => precacheBuildAssets(c)))
       .then(() => self.skipWaiting())
   );
 });
@@ -95,8 +111,8 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() =>
           caches
-            .match("./")
-            .then((r) => r || caches.match(req))
+            .match("./", { ignoreVary: true })
+            .then((r) => r || caches.match(req, { ignoreVary: true }))
             .then((r) => r || Response.error())
         )
     );
@@ -105,7 +121,7 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(SHELL).then((cache) =>
-      cache.match(req).then((hit) => {
+      cache.match(req, { ignoreVary: true }).then((hit) => {
         const net = fetch(req)
           .then(async (res) => {
             if (res && res.ok) {

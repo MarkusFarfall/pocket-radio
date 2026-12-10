@@ -2,6 +2,7 @@ import { STOCK_AVATARS, defaultAvatarIdFor, normalizeAvatarId } from "../avatars
 import { generateRecoveryCode, normalizeRecovery } from "./crypto";
 import { AuthError, type AuthProvider, type AuthUser } from "./types";
 import { validateLogin, validatePassword } from "./validation";
+import { safeStorage } from "../safeStorage";
 
 /**
  * Supabase Auth через открытый REST (GoTrue), без SDK.
@@ -90,15 +91,15 @@ const SKEY = "pr.sb";
 
 function load(): SbSession | null {
   try {
-    const raw = localStorage.getItem(SKEY) ?? sessionStorage.getItem(SKEY);
+    const raw = safeStorage.getItem(SKEY) ?? safeStorage.getSession(SKEY);
     return raw ? (JSON.parse(raw) as SbSession) : null;
   } catch {
     return null;
   }
 }
 function save(s: SbSession | null, remember = true) {
-  localStorage.removeItem(SKEY);
-  sessionStorage.removeItem(SKEY);
+  safeStorage.removeItem(SKEY);
+  safeStorage.removeSession(SKEY);
   if (s) (remember ? localStorage : sessionStorage).setItem(SKEY, JSON.stringify(s));
 }
 
@@ -120,8 +121,16 @@ function mapError(status: number, data: unknown): AuthError {
   if (status === 429 || /rate limit/i.test(raw)) {
     return new AuthError("locked", "Слишком много запросов. Подождите немного и повторите");
   }
+  // Отсутствующая функция БД (миграция не применена) или её отключение — сырой PostgREST не показываем
+  if (status === 404 || code === "PGRST202" || /could not find the function/i.test(raw)) {
+    return new AuthError("unsupported", "Сервис восстановления временно недоступен, попробуйте позже");
+  }
+  if (status >= 500) {
+    return new AuthError("unknown", "Сервер аккаунтов недоступен, попробуйте позже");
+  }
   if (status === 401 || status === 403) return new AuthError("credentials", "Сессия недействительна. Войдите снова");
-  return new AuthError("unknown", raw || `Ошибка сервера (${status})`);
+  if (raw) return new AuthError("unknown", "Сервер аккаунтов ответил ошибкой, попробуйте позже");
+  return new AuthError("unknown", `Ошибка сервера (${status})`);
 }
 
 async function call<T>(path: string, o: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
@@ -187,7 +196,7 @@ let refreshTokenInFlight: string | null = null;
 
 function rememberSession(): boolean {
   try {
-    return localStorage.getItem(SKEY) !== null || sessionStorage.getItem(SKEY) === null;
+    return safeStorage.getItem(SKEY) !== null || safeStorage.getSession(SKEY) === null;
   } catch {
     return true;
   }
@@ -228,15 +237,17 @@ export function currentUserId(): string | null {
   return load()?.user.id ?? null;
 }
 
-async function persistCloudRecoveryCode(token: string, recoveryCode: string): Promise<void> {
+/** Сохраняет код в БД; false — RPC нет (миграция не применена): код НИКОГДА не показывается, если не сохранён (аудит №26). */
+async function persistCloudRecoveryCode(token: string, recoveryCode: string): Promise<boolean> {
   try {
     await call("/rest/v1/rpc/set_my_recovery_code", {
       method: "POST",
       token,
       body: { p_code: normalizeRecovery(recoveryCode) },
     });
+    return true;
   } catch {
-    /* если миграция БД ещё не применена на сервере, регистрация не должна ломаться */
+    return false;
   }
 }
 
@@ -287,8 +298,9 @@ export const supabaseProvider: AuthProvider = {
     const s = normalizeSession(raw);
     save(s, remember);
     const recoveryCode = generateRecoveryCode();
-    await persistCloudRecoveryCode(s.access_token, recoveryCode);
-    return { user: toUser(s.user), recoveryCode };
+    const saved = await persistCloudRecoveryCode(s.access_token, recoveryCode);
+    // Код не сохранён сервером (RPC отсутствует) — не показываем его вовсе, регистрация не ломается
+    return { user: toUser(s.user), recoveryCode: saved ? recoveryCode : undefined };
   },
 
   async signIn({ login, password, remember }) {
@@ -347,11 +359,10 @@ export const supabaseProvider: AuthProvider = {
     const fresh = normalizeSession(verified);
     save(fresh, rememberSession());
     const code = generateRecoveryCode();
-    await call("/rest/v1/rpc/set_my_recovery_code", {
-      method: "POST",
-      token: fresh.access_token,
-      body: { p_code: normalizeRecovery(code) },
-    });
+    const saved = await persistCloudRecoveryCode(fresh.access_token, code);
+    if (!saved) {
+      throw new AuthError("unsupported", "Не удалось сохранить новый код восстановления. Код не показан — попробуйте позже");
+    }
     return code;
   },
 
@@ -379,7 +390,10 @@ export const supabaseProvider: AuthProvider = {
     const fresh = normalizeSession(raw);
     save(fresh, true);
     const nextCode = generateRecoveryCode();
-    await persistCloudRecoveryCode(fresh.access_token, nextCode);
+    const savedNext = await persistCloudRecoveryCode(fresh.access_token, nextCode);
+    if (!savedNext) {
+      throw new AuthError("unsupported", "Новый код не удалось сохранить на сервере. Вход выполнен, но код не показан — попробуйте позже");
+    }
     return { user: toUser(fresh.user), recoveryCode: nextCode };
   },
 

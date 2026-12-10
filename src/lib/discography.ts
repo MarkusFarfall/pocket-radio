@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { itunes } from "./sources";
 import { artistSearchVariants } from "./archive";
 import { fixText } from "./text";
+import { safeStorage } from "./safeStorage";
 
 /**
  * Источник дискографий: MusicBrainz (открытая база метаданных, охватывает русские и
@@ -86,7 +87,7 @@ function cacheKey(artist: string): string {
 
 function readCache(): Record<string, CacheEntry> {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = safeStorage.getItem(CACHE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
     return parsed && typeof parsed === "object" ? parsed : {};
@@ -114,7 +115,7 @@ function toCache(artist: string, data: Discography) {
     const keys = Object.keys(all).sort((a, b) => all[b].savedAt - all[a].savedAt).slice(0, CACHE_LIMIT);
     const trimmed: Record<string, CacheEntry> = {};
     for (const k of keys) trimmed[k] = all[k];
-    localStorage.setItem(CACHE_KEY, JSON.stringify(trimmed));
+    safeStorage.setItem(CACHE_KEY, JSON.stringify(trimmed));
   } catch {
     /* переполнение хранилища не должно ломать поиск */
   }
@@ -419,7 +420,7 @@ export function useDiscography(artist: string | null) {
     try {
       const all = readCache();
       delete all[cacheKey(artist)];
-      localStorage.setItem(CACHE_KEY, JSON.stringify(all));
+      safeStorage.setItem(CACHE_KEY, JSON.stringify(all));
     } catch {
       /* хранилище может быть недоступно — обновление всё равно пойдёт в сеть */
     }

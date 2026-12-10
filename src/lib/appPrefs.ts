@@ -3,6 +3,7 @@ import { player } from "./player";
 import type { Tab } from "../design/nav";
 import { markSyncKey } from "./syncBus";
 import { prefDocKey } from "./syncKeys";
+import { safeStorage } from "./safeStorage";
 
 /** Небольшие пользовательские настройки приложения. */
 
@@ -21,7 +22,7 @@ const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "setti
 
 function read(): AppPrefs {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<AppPrefs> | null;
+    const v = JSON.parse(safeStorage.getItem(KEY) ?? "null") as Partial<AppPrefs> | null;
     if (v) return { startTab: TABS.includes(v.startTab as Tab) ? (v.startTab as Tab) : "home", autoplay: !!v.autoplay, wake: !!v.wake };
   } catch {
     /* повреждённая запись */
@@ -38,7 +39,7 @@ export function setAppPrefs(patch: Partial<AppPrefs>) {
   markSyncKey(prefDocKey("app"));
   prefs = { ...prefs, ...patch };
   try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
+    safeStorage.setItem(KEY, JSON.stringify(prefs));
   } catch {
     /* ignore */
   }

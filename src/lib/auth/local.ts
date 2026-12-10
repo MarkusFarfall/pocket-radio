@@ -4,6 +4,7 @@ import { userDbName } from "../db";
 import { AuthError, type AuthProvider, type AuthUser, type KnownAccount } from "./types";
 import { generateRecoveryCode, hashSecret, normalizeRecovery, randomId, verifySecret, type Secret } from "./crypto";
 import { validateLogin, validatePassword } from "./validation";
+import { safeStorage } from "../safeStorage";
 
 /**
  * Локальные аккаунты: хранятся в IndexedDB этого браузера.
@@ -63,8 +64,8 @@ function readSession(): Session | null {
   return null;
 }
 function clearSession() {
-  localStorage.removeItem(SESSION_KEY);
-  sessionStorage.removeItem(SESSION_KEY);
+  safeStorage.removeItem(SESSION_KEY);
+  safeStorage.removeSession(SESSION_KEY);
 }
 function persistSession(row: UserRow, remember: boolean) {
   clearSession();
@@ -205,7 +206,7 @@ export const localProvider: AuthProvider = {
     if (current === next) throw new AuthError("validation", "Новый пароль совпадает со старым");
     await adb.users.update(row.id, { pass: await hashSecret(next), failed: 0, lockedUntil: 0, sessionVersion: row.sessionVersion + 1 });
     // остальные сессии становятся недействительными, текущую продлеваем
-    persistSession((await adb.users.get(row.id))!, !!localStorage.getItem(SESSION_KEY));
+    persistSession((await adb.users.get(row.id))!, !!safeStorage.getItem(SESSION_KEY));
   },
 
   async newRecoveryCode(userId, password) {

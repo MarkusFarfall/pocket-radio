@@ -6,6 +6,7 @@ import { CloudError, probeDocs, restJson, type CloudReadiness } from "./cloud";
 import { applyDocs, buildAllDocs, buildDoc, metaForDoc, type SyncDoc } from "./syncDocs";
 import { docKind, hashDoc } from "./syncKeys";
 import { consumePendingSyncKeys, markSyncAll, onSyncSignal } from "./syncBus";
+import { safeStorage } from "./safeStorage";
 
 /**
  * Полная синхронизация аккаунта.
@@ -55,7 +56,7 @@ interface PullCursor {
 
 const initialPref = (key: string) => {
   try {
-    return localStorage.getItem(key) !== "0";
+    return safeStorage.getItem(key) !== "0";
   } catch {
     return true;
   }
@@ -94,7 +95,7 @@ export const getSyncState = () => state;
 
 function prefOn(key: string) {
   try {
-    return localStorage.getItem(key) !== "0";
+    return safeStorage.getItem(key) !== "0";
   } catch {
     return true;
   }
@@ -102,7 +103,7 @@ function prefOn(key: string) {
 
 function prefSet(key: string, value: boolean) {
   try {
-    localStorage.setItem(key, value ? "1" : "0");
+    safeStorage.setItem(key, value ? "1" : "0");
   } catch {
     /* приватный режим */
   }
@@ -118,14 +119,14 @@ export function setAutoSync(value: boolean) {
 
 const readCursor = (userId: string): PullCursor | null => {
   try {
-    const raw = localStorage.getItem(`${CURSOR_KEY}:${userId}`);
+    const raw = safeStorage.getItem(`${CURSOR_KEY}:${userId}`);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PullCursor>;
       if (typeof parsed?.stamp === "string" && parsed.stamp) {
         return { stamp: parsed.stamp, key: typeof parsed.key === "string" ? parsed.key : "" };
       }
     }
-    const legacy = localStorage.getItem(`${PULL_KEY}:${userId}`);
+    const legacy = safeStorage.getItem(`${PULL_KEY}:${userId}`);
     return legacy ? { stamp: legacy, key: "" } : null;
   } catch {
     return null;
@@ -134,8 +135,8 @@ const readCursor = (userId: string): PullCursor | null => {
 
 const saveCursor = (userId: string, cursor: PullCursor) => {
   try {
-    localStorage.setItem(`${CURSOR_KEY}:${userId}`, JSON.stringify(cursor));
-    localStorage.setItem(`${PULL_KEY}:${userId}`, cursor.stamp);
+    safeStorage.setItem(`${CURSOR_KEY}:${userId}`, JSON.stringify(cursor));
+    safeStorage.setItem(`${PULL_KEY}:${userId}`, cursor.stamp);
   } catch {
     /* необязательный чекпоинт */
   }
@@ -143,7 +144,7 @@ const saveCursor = (userId: string, cursor: PullCursor) => {
 
 const readAt = (userId: string) => {
   try {
-    const value = Number(localStorage.getItem(`${AT_KEY}:${userId}`));
+    const value = Number(safeStorage.getItem(`${AT_KEY}:${userId}`));
     return Number.isFinite(value) && value > 0 ? value : null;
   } catch {
     return null;
@@ -152,7 +153,7 @@ const readAt = (userId: string) => {
 
 const saveAt = (userId: string, value: number) => {
   try {
-    localStorage.setItem(`${AT_KEY}:${userId}`, String(value));
+    safeStorage.setItem(`${AT_KEY}:${userId}`, String(value));
   } catch {
     /* ignore */
   }
@@ -160,7 +161,7 @@ const saveAt = (userId: string, value: number) => {
 
 const legacyDone = (userId: string) => {
   try {
-    return localStorage.getItem(`${LEGACY_KEY}:${userId}`) === "1";
+    return safeStorage.getItem(`${LEGACY_KEY}:${userId}`) === "1";
   } catch {
     return false;
   }
@@ -168,7 +169,7 @@ const legacyDone = (userId: string) => {
 
 const markLegacyDone = (userId: string) => {
   try {
-    localStorage.setItem(`${LEGACY_KEY}:${userId}`, "1");
+    safeStorage.setItem(`${LEGACY_KEY}:${userId}`, "1");
   } catch {
     /* ignore */
   }
@@ -724,7 +725,7 @@ const REST_TIMEOUT = 15000;
 export const lastSyncAt = (userId: string | null): number | null => {
   if (!userId) return null;
   try {
-    const value = Number(localStorage.getItem(`${LAST_KEY}:${userId}`));
+    const value = Number(safeStorage.getItem(`${LAST_KEY}:${userId}`));
     return Number.isFinite(value) && value > 0 ? value : null;
   } catch {
     return null;
@@ -733,7 +734,7 @@ export const lastSyncAt = (userId: string | null): number | null => {
 
 function saveSyncAt(userId: string, ts: number) {
   try {
-    localStorage.setItem(`${LAST_KEY}:${userId}`, String(ts));
+    safeStorage.setItem(`${LAST_KEY}:${userId}`, String(ts));
   } catch {
     // Облачный обмен уже выполнен; без локального checkpoint следующая отправка потребует загрузки.
   }

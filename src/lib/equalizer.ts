@@ -1,5 +1,6 @@
 import { markSyncKey } from "./syncBus";
 import { prefDocKey } from "./syncKeys";
+import { safeStorage } from "./safeStorage";
 export const EQUALIZER_STORAGE_KEY = "radio.equalizer.v1";
 export const EQUALIZER_BANDS = [
   { hz: 31, label: "31" },
@@ -128,7 +129,7 @@ export function normalizeEqualizerSettings(value: unknown): EqualizerSettings {
 
 export function loadEqualizerSettings(): EqualizerSettings {
   try {
-    const raw = localStorage.getItem(EQUALIZER_STORAGE_KEY);
+    const raw = safeStorage.getItem(EQUALIZER_STORAGE_KEY);
     if (!raw) return defaultEqualizerSettings();
     const settings = normalizeEqualizerSettings(JSON.parse(raw));
     const preset = EQUALIZER_PRESETS.find((item) => item.id === settings.presetId);
@@ -146,7 +147,7 @@ export function loadEqualizerSettings(): EqualizerSettings {
 export function saveEqualizerSettings(settings: EqualizerSettings): void {
   markSyncKey(prefDocKey("equalizer"));
   try {
-    localStorage.setItem(EQUALIZER_STORAGE_KEY, JSON.stringify(normalizeEqualizerSettings(settings)));
+    safeStorage.setItem(EQUALIZER_STORAGE_KEY, JSON.stringify(normalizeEqualizerSettings(settings)));
   } catch {
     // Storage may be unavailable in private browsing; audio controls must keep working regardless.
   }
