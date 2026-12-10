@@ -144,6 +144,12 @@ export function Settings(p: SettingsProps) {
     }
   };
   const cur = SECTIONS.find((s) => s.id === section)!;
+  // Аудит №121: на телефоне смена секции прокручивает страницу к заголовку — секция видна сразу
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, [section]);
   const content: Record<Section, ReactNode> = {
     profile: <Profile {...p} />,
     appearance: <Appearance />,
@@ -189,7 +195,7 @@ export function Settings(p: SettingsProps) {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8">
+      <div className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[17rem_minmax(0,48rem)] xl:justify-center">
         <nav aria-label="Разделы настроек" className={cn("space-y-1.5 lg:sticky lg:top-3 lg:self-start", mobileOpen && "max-lg:hidden")}>
           {SECTIONS.map((s, i) => (
             <button
@@ -317,7 +323,7 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
         <div className="flex flex-wrap gap-2 p-4 pt-2">
           {user ? (
             <>
-              <button className="btn btn-ink btn-sm" onClick={onAccount}>Профиль</button>
+              <button className="btn btn-tint btn-sm" onClick={onAccount}>Профиль</button>
               {guestInfo.stations > 0 && (
                 <button className="btn btn-ghost btn-sm" onClick={() => void handleCopyGuest()}>
                   Перенести гостевые ({guestInfo.stations})
@@ -350,7 +356,7 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
         {cloudCapable && user && (
           <SettingRow title="Обмен вручную" desc="Мгновенная синхронизация документов или резервный снимок" stack>
             <div className="flex flex-wrap gap-2">
-              <button className="btn btn-ink btn-sm" disabled={!online || busy || sync.phase === "syncing"} onClick={() => void handleSyncNow()}>
+              <button className="btn btn-tint btn-sm" disabled={!online || busy || sync.phase === "syncing"} onClick={() => void handleSyncNow()}>
                 {busy || sync.phase === "syncing" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Синхронизировать
               </button>
               <button className="btn btn-ghost btn-sm" disabled={!online || busy} onClick={() => void handlePush()}>В облако</button>
@@ -863,6 +869,8 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
             <option value="playlists">Плейлисты</option>
             <option value="discover">Обзор</option>
             <option value="stats">Статистика</option>
+            <option value="tracks">Треки</option>
+            <option value="settings">Настройки</option>
           </Select>
         </SettingRow>
       </SettingGroup>
@@ -1063,7 +1071,7 @@ function Data({ stations, playlists = [], online, onClearStations }: SettingsPro
       <SettingGroup title="Резервная копия и экспорт">
         <SettingRow icon={Download} title="Скачать резервную копию" desc="JSON — каталог, плейлисты и прогресс; скачанное аудио в копию не входит" stackMobile>
           <div className="flex gap-2">
-            <button className="btn btn-ink btn-sm" onClick={() => void handleExportJson()}>JSON</button>
+            <button className="btn btn-tint btn-sm" onClick={() => void handleExportJson()}>JSON</button>
             <button className="btn btn-ghost btn-sm" onClick={handleExportM3U}>M3U</button>
           </div>
         </SettingRow>
@@ -1079,13 +1087,13 @@ function Data({ stations, playlists = [], online, onClearStations }: SettingsPro
         <SettingRow icon={Link2} title="По ссылке" desc="Адрес M3U/PLS/JSON-плейлиста в интернете (нужен CORS на сервере)." stack>
           <div className="flex gap-2">
             <input className="input" aria-label="Импортировать по ссылке" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void handleUrlImport()} />
-            <button className="btn btn-ink shrink-0" disabled={!url.trim() || busyImport} onClick={() => void handleUrlImport()}>Импорт</button>
+            <button className="btn btn-tint shrink-0" disabled={!url.trim() || busyImport} onClick={() => void handleUrlImport()}>Импорт</button>
           </div>
         </SettingRow>
         <SettingRow title="Из текста" desc="Вставьте содержимое M3U, PLS или JSON." stack>
           <div className="space-y-2">
             <textarea className="input font-mono text-xs" placeholder="#EXTM3U…" value={text} onChange={(e) => setText(e.target.value)} />
-            <button className="btn btn-ink btn-sm" disabled={!text.trim() || busyImport} onClick={() => void handleTextImport()}>Импортировать</button>
+            <button className="btn btn-tint btn-sm" disabled={!text.trim() || busyImport} onClick={() => void handleTextImport()}>Импортировать</button>
           </div>
         </SettingRow>
       </SettingGroup>

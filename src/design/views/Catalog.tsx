@@ -218,7 +218,7 @@ export function Catalog(p: CatalogProps) {
               </button>
             )}
             {stations.length > 0 && (
-              <button className={cn("btn btn-sm", selecting ? "btn-ink" : "btn-ghost")} onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
+              <button className={cn("btn btn-sm", selecting ? "btn-tint" : "btn-ghost")} onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
                 <CheckSquare size={16} /> <span className="hidden sm:inline">{selecting ? "Готово" : "Выбрать"}</span>
               </button>
             )}
@@ -234,7 +234,7 @@ export function Catalog(p: CatalogProps) {
 
       {stations.length === 0 ? (
         <EmptyState icon={Radio} title="Каталог пуст" text="Начните с быстрого старта, выберите готовые подборки или добавьте свой адрес потока.">
-          <button className="btn btn-ink" onClick={onDemo}>
+          <button className="btn btn-tint" onClick={onDemo}>
             <Wand2 size={17} /> Быстрый старт
           </button>
           <button className="btn btn-ghost" onClick={onAdd}>

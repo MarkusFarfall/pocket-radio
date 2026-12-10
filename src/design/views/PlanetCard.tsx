@@ -81,7 +81,7 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
         type="button"
         onClick={onOpen}
         aria-label="Открыть глобус эфира — вращайте планету и слушайте станции всего мира"
-        className="group relative block h-[232px] w-full overflow-hidden rounded-[28px] border border-line text-left shadow-[0_24px_70px_-32px_rgb(0_0_0/0.8)] transition-transform duration-500 active:scale-[0.985] sm:h-[264px]"
+        className="group relative block min-h-[232px] w-full overflow-hidden rounded-[28px] border border-line text-left shadow-[0_24px_70px_-32px_rgb(0_0_0/0.8)] transition-transform duration-500 active:scale-[0.985] sm:min-h-[264px] sm:h-[264px]"
         style={{ transitionTimingFunction: "var(--spring)", background: "radial-gradient(120% 90% at 30% 20%, #16324f 0%, #0a1a2e 52%, #050b14 100%)" }}
       >
         {/* реальный скрин WebGL-глобуса; фон-градиент не даёт пустой серой плашки на медленной сети */}

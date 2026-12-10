@@ -156,7 +156,7 @@ export function StationForm({
       footer={
         <div className="flex items-center justify-end gap-2">
           <button className="btn btn-ghost" onClick={onClose}>Отмена</button>
-          <button className={cn("btn", editing ? "btn-ink" : "btn-ghost")} disabled={!can} title={!can ? (dup ? "Такой адрес уже есть в каталоге" : "Заполните адрес потока и название") : undefined} onClick={() => submit(false)}>Сохранить</button>
+          <button className={cn("btn", editing ? "btn-tint" : "btn-ghost")} disabled={!can} title={!can ? (dup ? "Такой адрес уже есть в каталоге" : "Заполните адрес потока и название") : undefined} onClick={() => submit(false)}>Сохранить</button>
           {!editing && (
             <button className="btn btn-tint" disabled={!can} title={!can ? (dup ? "Такой адрес уже есть в каталоге" : "Заполните адрес потока и название") : undefined} onClick={() => submit(true)}>
               <Play size={16} fill="currentColor" strokeWidth={0} /> Сохранить и слушать

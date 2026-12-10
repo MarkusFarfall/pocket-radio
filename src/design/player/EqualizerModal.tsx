@@ -110,7 +110,7 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
               </button>
             )}
           </div>
-          <button className="btn btn-ink" onClick={handleClose}>Готово</button>
+          <button className="btn btn-tint" onClick={handleClose}>Готово</button>
         </div>
       }
     >

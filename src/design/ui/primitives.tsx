@@ -7,7 +7,7 @@ import type { AuthUser } from "../types";
 /* Константы-классы с теми же именами, что и в старом проекте: код со старыми btnPrimary/btnGhost/inputCls
    автоматически получает новый вид. */
 export const inputCls = "input";
-export const btnPrimary = "btn btn-ink";
+export const btnPrimary = "btn btn-tint";
 export const btnGhost = "btn btn-ghost";
 
 export function useMedia(query: string): boolean {

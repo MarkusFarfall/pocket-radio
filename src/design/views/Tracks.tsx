@@ -317,7 +317,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
           </div>
           <button
             type="button"
-            className="btn btn-sm btn-pill btn-ink shrink-0"
+            className="btn btn-sm btn-pill btn-tint shrink-0"
             onClick={() => void runSearch(query)}
             disabled={!online || !query.trim() || searching}
           >
@@ -481,7 +481,7 @@ function ReleaseModal({
         ) : tracks.length ? (
           <>
             <div className="flex flex-wrap gap-2">
-              <button className="btn btn-ink btn-pill" onClick={() => onPlayAlbum(a, tracks)}>
+              <button className="btn btn-tint btn-pill" onClick={() => onPlayAlbum(a, tracks)}>
                 <Play size={16} fill="currentColor" strokeWidth={0} /> Слушать
               </button>
               <button className="btn btn-ghost btn-pill" onClick={() => onPlayAlbum(a, tracks, true)}>

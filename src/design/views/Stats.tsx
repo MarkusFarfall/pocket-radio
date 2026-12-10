@@ -680,7 +680,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
           text="Включите любую радиостанцию, выпуск подкаста или трек — здесь появится интерактивная динамика, суточный ритм, тепловая карта года и рекорды."
         >
           {onGoCatalog && (
-            <button type="button" className="btn btn-ink" onClick={onGoCatalog}>
+            <button type="button" className="btn btn-tint" onClick={onGoCatalog}>
               <Compass size={17} /> Открыть каталог
             </button>
           )}
@@ -691,7 +691,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
           title="За выбранный интервал записей нет"
           text={`В интервале «${rangeTitle}» прослушиваний не было, но в общей истории сохранено ${sessions.length} ${plural(sessions.length, "сессия", "сессии", "сессий")}.`}
         >
-          <button type="button" className="btn btn-ink" onClick={() => handlePeriodChange("all")}>
+          <button type="button" className="btn btn-tint" onClick={() => handlePeriodChange("all")}>
             Показать за всё время
           </button>
           {period !== "all" && (
@@ -724,7 +724,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-current/12 px-3 py-1.5 text-xs font-semibold sm:text-sm">
                     {period === "all" ? (
                       <>
-                        <Layers size={15} /> Вся история ({activeDaysCount} активных дн.)
+                        <Layers size={15} /> Вся история ({activeDaysCount} {plural(activeDaysCount, "активный день", "активных дня", "активных дней")})
                       </>
                     ) : deltaPct == null ? (
                       <>

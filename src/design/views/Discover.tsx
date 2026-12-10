@@ -1084,7 +1084,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
             <div className="mt-4 flex flex-wrap gap-2">
               {subscribedId ? (
                 <>
-                  <button className="btn btn-ink btn-pill" onClick={() => gotoPlaylist(subscribedId)}>
+                  <button className="btn btn-tint btn-pill" onClick={() => gotoPlaylist(subscribedId)}>
                     <Check size={16} /> Вы подписаны
                   </button>
                   <button className="btn btn-ghost btn-pill" onClick={() => void unsubscribeShow()}>
@@ -1092,7 +1092,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
                   </button>
                 </>
               ) : (
-                <button className="btn btn-ink btn-pill" disabled={loadingShow} onClick={() => setSubModal(true)}>
+                <button className="btn btn-tint btn-pill" disabled={loadingShow} onClick={() => setSubModal(true)}>
                   <Plus size={16} /> Подписаться
                 </button>
               )}
@@ -1155,7 +1155,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
           footer={
             <div className="flex justify-end gap-2">
               <button className="btn btn-ghost" onClick={() => setSubModal(false)}>Отмена</button>
-              <button className="btn btn-ink" onClick={() => void subscribeShow()}>Подписаться</button>
+              <button className="btn btn-tint" onClick={() => void subscribeShow()}>Подписаться</button>
             </div>
           }
         >
@@ -1659,7 +1659,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
               <>
                 <div className="flex flex-wrap gap-2">
                   <button
-                    className="btn btn-ink btn-pill"
+                    className="btn btn-tint btn-pill"
                     onClick={() => {
                       playTrackItems(chosenAlbumTracks, 0, albumData.title);
                       setOpenAlbum(null);
@@ -1885,7 +1885,7 @@ function M3U(p: DiscoverProps) {
         <p className="mt-1 text-sm text-muted">Любой M3U, M3U8 или PLS в интернете. Сервер должен разрешать запросы с других сайтов (CORS).</p>
         <div className="mt-3 flex gap-2">
           <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://raw.githubusercontent.com/…/list.m3u" onKeyDown={(e) => e.key === "Enter" && void handleImportUrl()} />
-          <button className="btn btn-ink shrink-0" disabled={!url.trim() || importingUrl} onClick={() => void handleImportUrl()}>
+          <button className="btn btn-tint shrink-0" disabled={!url.trim() || importingUrl} onClick={() => void handleImportUrl()}>
             {importingUrl ? <Loader2 size={16} className="animate-spin" /> : "Импорт"}
           </button>
         </div>
@@ -1976,7 +1976,7 @@ function M3U(p: DiscoverProps) {
                     </button>
                   )}
                   <button
-                    className="btn btn-ink btn-sm shrink-0"
+                    className="btn btn-tint btn-sm shrink-0"
                     onClick={() => {
                       const fresh = opened.items.filter((x) => !p.isAdded(x));
                       if (fresh.length) p.onAddDrafts(fresh);

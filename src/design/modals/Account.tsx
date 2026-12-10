@@ -264,7 +264,7 @@ export function AccountModal({
           <h3 className="mb-3 font-display text-base font-bold">Имя</h3>
           <div className="flex gap-2">
             <input className="input" aria-label="Имя" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void saveName()} />
-            <button type="button" className="btn btn-ink shrink-0" disabled={busy || !name.trim() || name.trim() === user.displayName} onClick={() => void saveName()}>
+            <button type="button" className="btn btn-tint shrink-0" disabled={busy || !name.trim() || name.trim() === user.displayName} onClick={() => void saveName()}>
               Сохранить
             </button>
           </div>
@@ -281,7 +281,7 @@ export function AccountModal({
             <Pass label="Текущий пароль" value={p1} onChange={setP1} placeholder="Текущий пароль" />
             <Pass label="Новый пароль" value={p2} onChange={setP2} placeholder="Мин. 8 символов" />
             <Pass label="Повторите" value={p3} onChange={setP3} placeholder="Повторите новый пароль" />
-            <button type="button" className="btn btn-ink" disabled={busy || !p1 || p2.length < 8 || p2 !== p3} onClick={() => void changePw()}>
+            <button type="button" className="btn btn-tint" disabled={busy || !p1 || p2.length < 8 || p2 !== p3} onClick={() => void changePw()}>
               Изменить пароль
             </button>
           </section>
@@ -544,7 +544,7 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
 
             <button
               type="submit"
-              className="btn btn-ink btn-lg w-full"
+              className="btn btn-tint btn-lg w-full"
               disabled={busy || !login.trim() || (mode === "in" ? !pw : pw.length < 8)}
             >
               {busy && <Loader2 size={17} className="animate-spin" />}

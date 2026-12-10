@@ -18,7 +18,7 @@ export interface AppPrefs {
 const KEY = "pr.app";
 const DEFAULT: AppPrefs = { startTab: "home", autoplay: false, wake: false };
 export const DEFAULT_APP_PREFS: AppPrefs = DEFAULT;
-const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "settings"];
+const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "tracks", "settings"]; // аудит №122
 
 function read(): AppPrefs {
   try {

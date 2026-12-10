@@ -226,7 +226,7 @@ export function ConfirmDialog({
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Отмена</button>
-          <button type="button" className={cn("btn", danger ? "btn-danger-solid" : "btn-ink")} onClick={() => { onConfirm(); onClose(); }}>{confirm}</button>
+          <button type="button" className={cn("btn", danger ? "btn-danger-solid" : "btn-tint")} onClick={() => { onConfirm(); onClose(); }}>{confirm}</button>
         </div>
       }>
       <p className="px-5 py-2 pb-5 text-[15px] leading-relaxed text-muted md:px-6">{text}</p>

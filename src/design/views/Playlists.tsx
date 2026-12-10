@@ -351,7 +351,7 @@ export function Playlists(p: PlaylistsProps) {
             Отмена
           </button>
           <button
-            className="btn btn-ink"
+            className="btn btn-tint"
             disabled={!editor?.name.trim()}
             onClick={() => {
               p.onSave(editor!);
@@ -754,7 +754,7 @@ export function Playlists(p: PlaylistsProps) {
               title="Здесь будут ваши плейлисты"
               text="Соберите серии любимых подкастов, подпишитесь на шоу или добавьте свои песни — всё это играет и без интернета."
             >
-              <button className="btn btn-ink" onClick={() => setEditor({ name: "", desc: "" })}>
+              <button className="btn btn-tint" onClick={() => setEditor({ name: "", desc: "" })}>
                 <FolderPlus size={17} /> Создать плейлист
               </button>
             </EmptyState>
@@ -1095,7 +1095,7 @@ function OfflineHub({
         <div className="flex flex-wrap items-center gap-2">
           {offlineTracks.length > 0 && (
             <>
-              <button type="button" className="btn btn-ink btn-sm" onClick={() => void playOfflineQueue(undefined, false)}>
+              <button type="button" className="btn btn-tint btn-sm" onClick={() => void playOfflineQueue(undefined, false)}>
                 <Play size={15} fill="currentColor" strokeWidth={0} /> Слушать всё офлайн
               </button>
               {offlineTracks.length > 1 && (
@@ -1457,7 +1457,7 @@ function OfflineHub({
             title="В офлайн-памяти пока нет файлов"
             text="Загрузите свои аудиофайлы с устройства или скачайте серии подкастов и музыкальные коллекции в плейлистах — здесь появится подробная статистика и каждый сохранённый трек."
           >
-            <button type="button" className="btn btn-ink" disabled={importingLocal} onClick={onPickLocal}>
+            <button type="button" className="btn btn-tint" disabled={importingLocal} onClick={onPickLocal}>
               <Upload size={17} /> Загрузить свои файлы
             </button>
             <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
@@ -1974,7 +1974,7 @@ function PlaylistDetail({
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             <button
-              className="btn btn-ink btn-lg btn-pill"
+              className="btn btn-tint btn-lg btn-pill"
               disabled={!pl.items.length || missingLocals.length === pl.items.length}
               onClick={() =>
                 onPlayItem(
@@ -2060,7 +2060,7 @@ function PlaylistDetail({
           title="Плейлист пуст"
           text="Добавляйте станции, серии и песни из плеера, «Обзора», каталога или загрузите свои файлы."
         >
-          <button className="btn btn-ink" onClick={() => localRef.current?.click()}>
+          <button className="btn btn-tint" onClick={() => localRef.current?.click()}>
             <Upload size={17} /> Выбрать файлы с устройства
           </button>
         </EmptyState>
@@ -2301,7 +2301,7 @@ function PlaylistDetail({
             </ul>
           )}
           {reorder && (
-            <button className="btn btn-ink btn-sm" onClick={() => setReorder(false)}>
+            <button className="btn btn-tint btn-sm" onClick={() => setReorder(false)}>
               <Check size={16} /> Закончить менять порядок
             </button>
           )}

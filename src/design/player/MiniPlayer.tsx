@@ -411,7 +411,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             muted={p.muted}
             setVolume={a.setVolume}
             toggleMute={a.toggleMute}
-            className="!h-9 !w-9 md:hidden"
+            className="!h-9 !w-9 hidden sm:block md:hidden"
             iconSize={18}
           />
           {/* Начиная с md (включая компактное десктопное окно) — встроенная кнопка + ползунок */}

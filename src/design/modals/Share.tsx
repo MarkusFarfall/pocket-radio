@@ -107,7 +107,7 @@ export function QrShowModal({ station, onClose }: { station: Station | null; onC
           <button type="button" className="btn btn-ghost flex-1" onClick={() => void nativeShare()}>
             {typeof navigator !== "undefined" && "share" in navigator ? <Share2 size={16} /> : <Copy size={16} />} Ссылка
           </button>
-          <button type="button" className="btn btn-ink flex-1" onClick={savePng}>
+          <button type="button" className="btn btn-tint flex-1" onClick={savePng}>
             <Download size={16} /> Сохранить
           </button>
         </div>
@@ -254,7 +254,7 @@ export function QrScanModal({ open, onClose, onResult }: { open: boolean; onClos
             <ImageIcon size={16} /> Из фото
           </button>
           {manual.trim() && (
-            <button className="btn btn-ink flex-1" onClick={() => onResult(manual.trim())}>
+            <button className="btn btn-tint flex-1" onClick={() => onResult(manual.trim())}>
               Применить ссылку
             </button>
           )}

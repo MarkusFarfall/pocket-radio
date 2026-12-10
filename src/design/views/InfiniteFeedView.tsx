@@ -876,7 +876,7 @@ export function InfiniteFeed({
                   {showEps.length > 0 && (
                     <button
                       type="button"
-                      className="btn btn-ink btn-sm btn-pill"
+                      className="btn btn-tint btn-sm btn-pill"
                       onClick={() => void playEpisodes(showEps, 0)}
                     >
                       <Play size={14} fill="currentColor" strokeWidth={0} /> Слушать свежий
@@ -1013,7 +1013,7 @@ export function InfiniteFeed({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="btn btn-ink btn-pill"
+                    className="btn btn-tint btn-pill"
                     onClick={() => {
                       if (albumCurrentTrack) {
                         handlePlayEntry(albumCurrentTrack);
@@ -1322,7 +1322,7 @@ function FeedCard({
         <button
           type="button"
           onClick={() => onPlayItem(entry.playlistItem)}
-          className={cn("btn btn-sm btn-pill flex-1 sm:flex-none", isCurrent ? "btn-ink" : "btn-soft")}
+          className={cn("btn btn-sm btn-pill flex-1 sm:flex-none", isCurrent ? "btn-tint" : "btn-soft")}
         >
           {isLoading ? (
             <Loader2 size={14} className="animate-spin" />

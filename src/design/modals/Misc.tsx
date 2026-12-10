@@ -72,7 +72,7 @@ export function PlaylistPicker({
                 }}
               />
               <button
-                className="btn btn-ink shrink-0"
+                className="btn btn-tint shrink-0"
                 disabled={!name.trim()}
                 onClick={() => {
                   onCreate(name.trim());
