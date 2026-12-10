@@ -19,6 +19,8 @@ function rewriteRadioBrowser(path: string): string {
   const route = url.pathname.replace(/^\/api\/radio-browser\/?/, "");
   const upstreamRoute: Record<string, string> = {
     search: "/json/stations/search",
+    byuuid: "/json/stations/byuuid",
+    byurl: "/json/stations/byurl",
     tags: "/json/tags",
     countries: "/json/countries",
     languages: "/json/languages",

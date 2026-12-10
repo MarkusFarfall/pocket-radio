@@ -553,9 +553,10 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       crossfadeSec: p.crossfadeSec,
       timeMachineOn: p.timeMachine,
       noAutoSkip: p.noAutoSkip,
+      error: p.error ?? null,
       delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.delay]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.error, p.delay]
   );
 
   const actions: PlayerActions = useMemo(
@@ -891,6 +892,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 {tab === "catalog" && (
                   <Catalog
                     {...viewProps}
+                    onAddDrafts={handleAddDrafts}
                     onSearchGlobe={(query) => {
                       setGlobeQuery(query);
                       setGlobeOpen(true);

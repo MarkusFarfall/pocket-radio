@@ -191,7 +191,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onMore}
           aria-label="Действия"
-          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100"
+          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition max-lg:opacity-100 group-hover:opacity-100"
         >
           <Ellipsis size={14} />
         </button>
@@ -228,7 +228,8 @@ export const StationRow = memo(function StationRow({ s, current, playing, cached
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-[0.93rem] font-semibold">{s.name}</span>
+            {/* аудит №87: на узких экранах длинное название видно в две строки */}
+            <span className="truncate text-[0.93rem] font-semibold max-[480px]:line-clamp-2 max-[480px]:whitespace-normal">{s.name}</span>
             {current && <Eq active={!!playing} className="shrink-0 text-accent" />}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">

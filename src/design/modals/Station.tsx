@@ -73,7 +73,8 @@ export function StationForm({
   const normalizedUrl = normalizeUrl(f.url);
   const urlOk = validUrl(f.url);
   const dup = urlOk && stations.some((s) => s.url === normalizedUrl && s.id !== editing?.id);
-  const can = urlOk && f.name.trim().length > 0;
+  // Аудит №52/53: сохранение невозможно при невалидном URL, пустом имени ИЛИ дубликате адреса
+  const can = urlOk && f.name.trim().length > 0 && !dup;
 
   const pasteFromClipboard = async () => {
     try {
@@ -124,7 +125,7 @@ export function StationForm({
 
   const submit = (play: boolean) => {
     setTouched(true);
-    if (!urlOk) return;
+    if (!urlOk || dup) return;
     let finalName = f.name.trim();
     if (!finalName) {
       try {
@@ -155,9 +156,9 @@ export function StationForm({
       footer={
         <div className="flex items-center justify-end gap-2">
           <button className="btn btn-ghost" onClick={onClose}>Отмена</button>
-          <button className={cn("btn", editing ? "btn-ink" : "btn-ghost")} disabled={!can && touched} onClick={() => submit(false)}>Сохранить</button>
+          <button className={cn("btn", editing ? "btn-ink" : "btn-ghost")} disabled={!can} title={!can ? (dup ? "Такой адрес уже есть в каталоге" : "Заполните адрес потока и название") : undefined} onClick={() => submit(false)}>Сохранить</button>
           {!editing && (
-            <button className="btn btn-tint" onClick={() => submit(true)}>
+            <button className="btn btn-tint" disabled={!can} title={!can ? (dup ? "Такой адрес уже есть в каталоге" : "Заполните адрес потока и название") : undefined} onClick={() => submit(true)}>
               <Play size={16} fill="currentColor" strokeWidth={0} /> Сохранить и слушать
             </button>
           )}

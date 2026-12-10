@@ -675,6 +675,8 @@ export function Stage(props: StageProps) {
                   </button>
                 </div>
               )}
+              {/* аудит №102: показываем конкретную причину сбоя */}
+              {error && p.error && <p className="mt-2 text-xs font-medium opacity-65">{p.error}</p>}
             </div>
 
             <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2.5">

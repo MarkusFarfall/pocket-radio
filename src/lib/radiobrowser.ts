@@ -396,7 +396,7 @@ export async function enrichStationMeta(
   for (let i = 0; i < uuids.length; i += ENRICH_CHUNK) {
     const chunk = uuids.slice(i, i + ENRICH_CHUNK);
     try {
-      const found = await rb<RbStation[]>(`/json/stations/byuuid?uuids=${chunk.join(",")}`);
+      const found = await rb<RbStation[]>(`/byuuid?uuids=${chunk.join(",")}`);
       for (const s of found) {
         const target = byUuid.get(s.stationuuid.toLowerCase());
         if (!target) continue;
@@ -418,7 +418,7 @@ export async function enrichStationMeta(
     const results = await Promise.all(
       group.map(async (target) => {
         try {
-          const found = await rb<RbStation[]>(`/json/stations/byurl?url=${encodeURIComponent(target.url!)}`);
+          const found = await rb<RbStation[]>(`/byurl?url=${encodeURIComponent(target.url!)}`);
           if (!found.length) return null;
           const norm = normUrl(target.url!);
           const hit = found.find((s) => normUrl(s.url_resolved || s.url) === norm) ?? found[0];

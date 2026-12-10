@@ -96,7 +96,7 @@ export function Waveform({ seed, position, duration, onSeek, bars = 72 }: { seed
   return (
     <div>
       <div
-        ref={ref} role="slider" aria-label="Перемотка" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
+        ref={ref} role="slider" tabIndex={0} aria-label="Перемотка выпусков и подкастов (←/→, Home/End)" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
         className="flex h-14 cursor-pointer touch-none items-center gap-[3px]"
         onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); setScrub(fracOf(e)); }}
         onPointerMove={(e) => { if (drag.current) setScrub(fracOf(e)); const r = ref.current!.getBoundingClientRect(); setHover((e.clientX - r.left) / r.width); }}

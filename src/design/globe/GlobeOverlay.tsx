@@ -7,6 +7,7 @@ import { player } from "../../lib/player";
 import { globeLibrary, savedHubsOf, weekHubsOf } from "../../lib/globeLibrary";
 import type { GlobeHostAdapter, GlobeStation, PlayerStatus } from "../../features/globe/types";
 import { useGlobeLibrary } from "./useGlobeLibrary";
+import { toast } from "../ui/Modal";
 
 // Тяжёлая часть (WebGL-движок, слепок городов ~660 КБ, карта) живёт в ленивом чанке.
 const WorldGlobeView = lazy(() => import("../../features/globe/WorldGlobeView"));
@@ -58,10 +59,15 @@ export function GlobeOverlay({
   const lastGlobe = useRef<{ station: GlobeStation; hubId: number; city: string } | null>(null);
 
   // Esc закрывает оверлей (внутренний Esc вида закрывает карточку города).
+  // Аудит №14/32: сам глобус — тоже role="dialog", поэтому его НАДО исключить из проверки,
+  // иначе Esc никогда не срабатывает. Блокируют только чужие диалоги (порталы за пределами глобуса).
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) onClose();
+      if (e.key !== "Escape") return;
+      const globe = document.querySelector('[aria-label="Глобус эфира"]');
+      const others = [...document.querySelectorAll('[role="dialog"]')].filter((d) => d !== globe && !(globe && globe.contains(d)));
+      if (!others.length) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -139,9 +145,10 @@ export function GlobeOverlay({
       status: mapStatus(p.status),
       isSaved: (id) => !!findSaved(id),
       toggleSave: (s, origin) => {
+        // аудит №103: действие из глобуса подтверждаем тостом
         const ex = findSaved(s.url);
-        if (ex) void deleteStation(ex.id).then(() => globeLibrary.markUnsaved(cleanUrl(s.url)));
-        else void saveStation(draftOf(s, origin.city)).then(() => globeLibrary.markSaved(cleanUrl(s.url), origin.hubId));
+        if (ex) void deleteStation(ex.id).then(() => { globeLibrary.markUnsaved(cleanUrl(s.url)); toast(`«${s.name}» убрана из каталога`, "info"); });
+        else void saveStation(draftOf(s, origin.city)).then(() => { globeLibrary.markSaved(cleanUrl(s.url), origin.hubId); toast(`«${s.name}» добавлена в каталог`, "ok"); });
       },
       savedHubIds: savedHubsOf(lib),
       weekHubIds: weekHubsOf(lib),

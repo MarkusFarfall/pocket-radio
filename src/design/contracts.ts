@@ -38,6 +38,8 @@ export type PlayStatus = "idle" | "loading" | "playing" | "paused" | "error";
 export interface PlayerSnapshot {
   /** Аудит №76: «не переключать автоматически» при сбоях. */
   noAutoSkip: boolean;
+  /** Аудит №102: сообщение о причине сбоя (показывается в карточке ошибки). */
+  error: string | null;
   station: Station | null;
   status: PlayStatus;
   /** Текущий трек из ICY-метаданных (если есть) */

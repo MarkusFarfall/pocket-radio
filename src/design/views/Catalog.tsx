@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -10,6 +10,8 @@ import { ConfirmDialog, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
+import { searchStations, type Found } from "../../lib/radiobrowser";
+import type { Draft } from "../../lib/types";
 import { safeStorage } from "../../lib/safeStorage";
 
 type CatalogViewMode = "grid" | "compact" | "list";
@@ -39,7 +41,11 @@ export interface CatalogProps extends ViewProps {
   onFavMany: (ids: string[], fav: boolean) => void;
   /** Открыть глобус с поиском города по запросу (подсказка под поиском каталога). */
   onSearchGlobe?: (query: string) => void;
+  /** Аудит №16: добавить станции, найденные в мировом каталоге Radio Browser. */
+  onAddDrafts?: (d: Draft[]) => void;
 }
+
+type WebPhase = "idle" | "busy" | "done" | "error";
 
 export function Catalog(p: CatalogProps) {
   const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, nowId, nowPlaying, onFav } = p;
@@ -57,6 +63,11 @@ export function Catalog(p: CatalogProps) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
+  // Аудит №16: когда локальный поиск пуст — автоматически ищем в мировом каталоге Radio Browser
+  const [web, setWeb] = useState<{ phase: WebPhase; items: Found[]; error?: string }>({ phase: "idle", items: [] });
+  const [webAdded, setWebAdded] = useState<Set<string>>(new Set());
+  const webCtl = useRef<AbortController | null>(null);
+  const webQuery = useRef("");
 
   const options = useMemo(() => {
     const m = new Map<string, number>();
@@ -82,6 +93,32 @@ export function Catalog(p: CatalogProps) {
     );
     return r;
   }, [stations, q, val, facet, sort]);
+
+  // Аудит №16: локальный поиск пуст и есть запрос → настоящий поиск Radio Browser с состояниями
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2 || list.length > 0 || !p.online) {
+      webCtl.current?.abort();
+      webCtl.current = null;
+      if (query.length < 2 || query !== webQuery.current) setWeb({ phase: query.length < 2 ? "idle" : web.phase, items: [] });
+      return;
+    }
+    const t = window.setTimeout(() => {
+      webCtl.current?.abort();
+      const ctl = new AbortController();
+      webCtl.current = ctl;
+      webQuery.current = query;
+      setWeb({ phase: "busy", items: [] });
+      searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal })
+        .then((items) => { if (!ctl.signal.aborted) setWeb({ phase: "done", items }); })
+        .catch((err: unknown) => {
+          if (ctl.signal.aborted) return;
+          setWeb({ phase: "error", items: [], error: err instanceof Error ? err.message : "Мировой каталог не ответил" });
+        });
+    }, 650);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, list.length, p.online]);
 
   const queue = useMemo(() => list.map((s) => s.id), [list]);
   const latestRef = useRef({ queue, onPlay, onMore, onFav });
@@ -266,8 +303,62 @@ export function Catalog(p: CatalogProps) {
             </div>
           )}
 
+          {list.length === 0 && q.trim() && web.phase !== "idle" && (
+            <div className="card mb-3 overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-line/60 px-4 py-3 text-sm font-bold">
+                <Globe2 size={16} className="shrink-0 text-tint" />
+                {web.phase === "busy" ? <>Ищем «{q.trim()}» в мировом каталоге…</> : web.phase === "error" ? <>Мировой каталог не ответил</> : <>Из мирового каталога Radio Browser: {web.items.length ? web.items.length : "ничего"}</>}
+              </div>
+              {web.phase === "busy" && (
+                <div className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Поиск по 50 тысячам станций мира…</div>
+              )}
+              {web.phase === "error" && (
+                <div className="px-4 py-4 text-sm">
+                  <p className="text-bad">{web.error}</p>
+                  <button
+                    className="btn btn-ghost mt-2"
+                    onClick={() => {
+                      const query = q.trim();
+                      const ctl = new AbortController();
+                      webCtl.current?.abort();
+                      webCtl.current = ctl;
+                      setWeb({ phase: "busy", items: [] });
+                      searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal })
+                        .then((items) => { if (!ctl.signal.aborted) setWeb({ phase: "done", items }); })
+                        .catch((err: unknown) => { if (!ctl.signal.aborted) setWeb({ phase: "error", items: [], error: err instanceof Error ? err.message : "Мировой каталог не ответил" }); });
+                    }}
+                  >
+                    Повторить
+                  </button>
+                </div>
+              )}
+              {web.phase === "done" && web.items.length > 0 && (
+                <ul className="max-h-80 divide-y divide-line/60 overflow-y-auto">
+                  {web.items.map((d) => {
+                    const added = webAdded.has(d.url);
+                    return (
+                      <li key={d.url || d.name} className="flex min-w-0 items-center gap-3 px-4 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-semibold">{d.name}</div>
+                          <div className="truncate text-xs text-muted">{[d.genre, d.countryCode].filter(Boolean).join(" · ")}{d.bitrate ? ` · ${d.bitrate} кбит/с` : ""}{d.codec ? ` · ${d.codec}` : ""}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm shrink-0"
+                          disabled={added || !p.onAddDrafts}
+                          onClick={() => { p.onAddDrafts?.([d]); setWebAdded((prev) => new Set(prev).add(d.url)); }}
+                        >
+                          {added ? <> <CheckSquare size={14} /> В каталоге</> : <><Plus size={14} /> Добавить</>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
           {list.length === 0 ? (
-            <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте другое слово или сбросьте фильтры.">
+            <EmptyState icon={SearchX} title={q.trim() ? "В каталоге ничего нет" : "Ничего не найдено"} text="Попробуйте другое слово, сбросьте фильтры или добавьте станцию из мирового каталога выше.">
               <button className="btn btn-ghost" onClick={() => { setQ(""); setVal(null); }}>Сбросить</button>
             </EmptyState>
           ) : view === "grid" ? (
@@ -298,8 +389,8 @@ export function Catalog(p: CatalogProps) {
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
             disabled={!picked.size}
             onClick={() => {
+              // аудит №104: тост уже показывает handleFavMany — здесь дубликат убран
               p.onFavMany(ids, true);
-              toast("Добавлено в избранное", "ok");
             }}
           >
             <Heart size={16} /> <span className="hidden sm:inline">В избранное</span>
