@@ -577,15 +577,36 @@ function ReleaseModal({
                         </p>
                       </div>
                       {!selecting && (
-                        <button
-                          type="button"
-                          onClick={() => void onSave(item, a, resolvedCover)}
-                          className={cn("btn btn-sm btn-pill shrink-0", saved ? "btn-soft text-tint" : "btn-ghost")}
-                          aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
-                        >
-                          {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
-                          {saved ? "В треках" : "В Треки"}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void onSave(item, a, resolvedCover)}
+                            className={cn("btn btn-sm btn-pill shrink-0", saved ? "btn-soft text-tint" : "btn-ghost")}
+                            aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
+                          >
+                            {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
+                            {saved ? "В треках" : "В Треки"}
+                          </button>
+                          {/* Аудит №65: у трека рядом есть «В плейлист» и «Скачать офлайн» */}
+                          <button
+                            type="button"
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
+                            aria-label={`В плейлист: ${item.title}`}
+                            title="В плейлист"
+                            onClick={() => openPicker({ items: [item], suggest: a.title, cover: resolvedCover })}
+                          >
+                            <ListPlus size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
+                            aria-label={`Скачать офлайн: ${item.title}`}
+                            title="Скачать офлайн"
+                            onClick={() => openPicker({ items: [item], suggest: a.title, cover: resolvedCover, downloadAfterAdd: true })}
+                          >
+                            <Download size={16} />
+                          </button>
+                        </>
                       )}
                     </div>
                   </li>

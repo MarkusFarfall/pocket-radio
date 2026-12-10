@@ -30,6 +30,23 @@ export function PlCover({ pl, size = "fill", className }: { pl: Pick<Playlist, "
         ))}
       </div>
     );
+  // Аудит №134: два и три логотипа тоже складываются в сетку, а не прыгают на один
+  if (logos.length === 2)
+    return (
+      <div className={cn("grid shrink-0 grid-cols-2 grid-rows-1 gap-[2px] overflow-hidden bg-surface-2", className)} style={{ ...box, borderRadius: "calc(24% * var(--rs))" }}>
+        {logos.map((l, i) => (
+          <Cover key={i} s={{ name: pl.name + i, logo: l, icon: podcast ? "g:podcast" : "g:music2" }} size="fill" radius={0} />
+        ))}
+      </div>
+    );
+  if (logos.length === 3)
+    return (
+      <div className={cn("grid shrink-0 grid-cols-2 grid-rows-2 gap-[2px] overflow-hidden bg-surface-2", className)} style={{ ...box, borderRadius: "calc(24% * var(--rs))" }}>
+        {logos.slice(0, 3).map((l, i) => (
+          <Cover key={i} s={{ name: pl.name + i, logo: l, icon: podcast ? "g:podcast" : "g:music2" }} size="fill" radius={0} className={i === 2 ? "col-span-2" : undefined} />
+        ))}
+      </div>
+    );
   return <Cover s={{ name: pl.name, logo: logos[0], icon: podcast ? "g:podcast" : "g:music2" }} size={size} className={className} />;
 }
 

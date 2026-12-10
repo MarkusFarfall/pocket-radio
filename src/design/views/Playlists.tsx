@@ -887,6 +887,8 @@ function OfflineHub({
   const [sort, setSort] = useState<OfflineTrackSort>("recent");
   const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  // Аудит №68: удаление сетевых загрузок плейлиста — после подтверждения
+  const [confirmDownloads, setConfirmDownloads] = useState<{ plId: string; items: unknown[]; name: string } | null>(null);
   const [relinking, setRelinking] = useState(false);
   const singleRelinkRef = useRef<HTMLInputElement>(null);
   const batchRelinkRef = useRef<HTMLInputElement>(null);
@@ -1417,11 +1419,10 @@ function OfflineHub({
                         className="btn btn-ghost btn-icon btn-sm text-muted hover:text-bad"
                         title="Удалить сетевые загрузки этого плейлиста"
                         aria-label={`Удалить загрузки «${pl.name}»`}
-                        onClick={() =>
-                          void removeOffline(pl.items, pl.id).then((n) =>
-                            toast(n ? `Удалено файлов из кэша: ${n}` : "Сетевых загрузок нет", "info")
-                          )
-                        }
+                        onClick={() => {
+                          // Аудит №68: скачанные файлы удаляются только после подтверждения
+                          setConfirmDownloads({ plId: pl.id, items: pl.items, name: pl.name });
+                        }}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -1574,6 +1575,22 @@ function OfflineHub({
         title="Очистить все скачанные файлы?"
         text={`Будет освобождено ${fmtBytes(downloadedBytes)} в кэше браузера. Сами плейлисты и загруженные с устройства файлы останутся на месте.`}
         onConfirm={() => void handleClearAllDownloads()}
+      />
+      {/* Аудит №68: подтверждение удаления сетевых загрузок плейлиста */}
+      <ConfirmDialog
+        open={!!confirmDownloads}
+        onClose={() => setConfirmDownloads(null)}
+        title="Удалить скачанные файлы?"
+        text={confirmDownloads ? `Сетевые загрузки плейлиста «${confirmDownloads.name}» будут удалены из памяти устройства. Плейлист и треки останутся.` : ""}
+        confirm="Удалить"
+        onConfirm={() => {
+          if (confirmDownloads) {
+            void removeOffline(confirmDownloads.items as never[], confirmDownloads.plId).then((n) =>
+              toast(n ? `Удалено файлов из кэша: ${n}` : "Сетевых загрузок нет", "info")
+            );
+          }
+          setConfirmDownloads(null);
+        }}
       />
     </div>
   );
@@ -1783,8 +1800,10 @@ function PlaylistDetail({
   }, [pl.items, q, itemFilter, itemSort, cachedIds, reorder]);
 
   const listRef = useRef<HTMLUListElement>(null);
-  // 600+ треков не должны монтироваться целиком: окно видимых строк + распорки
-  const virtualOn = !reorder && items.length > 60;
+  // 600+ треков не должны монтироваться целиком: окно видимых строк + распорки.
+  // Аудит №66: режим «порядок треков» (кнопки выше/ниже) больше НЕ отключает окно —
+  // перемещение меняет только порядок массива, окно пересчитывается при рендере.
+  const virtualOn = items.length > 60;
   const virtual = useVirtualWindow(listRef, items.length, tracksView === "compact" ? 46 : 66, virtualOn);
   // при включённом окне режем ВСЕГДА: фолбэк по нулевым распоркам при сбое расчёта отдавал бы весь список
   const visibleItems = virtualOn ? items.slice(virtual.start, virtual.end) : items;
@@ -1930,7 +1949,7 @@ function PlaylistDetail({
         <PlCover pl={pl} size={176} className="!size-36 shrink-0 shadow-[0_28px_50px_-24px_rgb(0_0_0/0.5)] sm:!size-44" />
         <div className="min-w-0 flex-1">
           <div className="eyebrow !text-current mb-2 opacity-65">{pl.follow ? "Подписка на подкаст" : isPodcast(pl) ? "Подкасты" : archiveSourceId ? "Из Internet Archive" : "Плейлист"}</div>
-          <h1 className="font-display text-[1.9rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">{pl.name}</h1>
+          <h1 className="line-clamp-2 font-display text-[1.9rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">{pl.name}</h1>
           {pl.desc && <p className="mt-2 max-w-xl text-sm opacity-75">{pl.desc}</p>}
           <p className="mt-2 text-sm opacity-80">
             {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
@@ -2224,7 +2243,7 @@ function PlaylistDetail({
                       {reorder ? (
                         <>
                           <button
-                            className="btn btn-ghost btn-icon btn-sm"
+                            className="btn btn-ghost btn-icon sm:btn-sm !h-11 !w-11 sm:!h-8 sm:!w-8"
                             disabled={n === 0}
                             onClick={() => onMoveItem(pl.id, it.id, -1)}
                             aria-label="Выше"
@@ -2232,7 +2251,7 @@ function PlaylistDetail({
                             <ArrowUp size={16} />
                           </button>
                           <button
-                            className="btn btn-ghost btn-icon btn-sm"
+                            className="btn btn-ghost btn-icon sm:btn-sm !h-11 !w-11 sm:!h-8 sm:!w-8"
                             disabled={n === items.length - 1}
                             onClick={() => onMoveItem(pl.id, it.id, 1)}
                             aria-label="Ниже"
@@ -2258,7 +2277,7 @@ function PlaylistDetail({
                           )}
                           {itemVod && !itemOffline && online && (
                             <button
-                              className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
+                              className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
                               aria-label="Скачать"
                               onClick={() => void downloadItems(pl.id, [it], it.title)}
                             >
@@ -2266,7 +2285,7 @@ function PlaylistDetail({
                             </button>
                           )}
                           <button
-                            className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
+                            className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
                             aria-label={`Убрать «${it.title}»`}
                             onClick={() => setConfirmRemove({ itemId: it.id, title: it.title })}
                           >

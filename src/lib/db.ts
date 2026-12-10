@@ -535,7 +535,8 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
   const parsed: unknown = JSON.parse(text);
   const data = isRecord(parsed) ? parsed : null;
   const arr: unknown = Array.isArray(parsed) ? parsed : data?.stations;
-  if (!Array.isArray(arr)) throw new Error("В файле нет списка станций");
+  // Аудит №64: частичная копия без станций (плейлисты/треки/сессии/прогресс) тоже импортируется
+  const stationsArr: unknown[] = Array.isArray(arr) ? arr : [];
 
   const existingStations = await db.stations.toArray();
   const have = new Map(existingStations.map((s) => [s.url, s.id]));
@@ -545,7 +546,7 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
   const list: Station[] = [];
   const incomingStationIds = new Set<string>();
 
-  for (const value of arr) {
+  for (const value of stationsArr) {
     if (!isRecord(value) || typeof value.url !== "string" || !validUrl(value.url)) continue;
     const url = normalizeUrl(value.url);
     const sourceId = typeof value.id === "string" && value.id.trim() ? value.id : undefined;

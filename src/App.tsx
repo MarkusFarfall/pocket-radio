@@ -312,6 +312,16 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       const d = parseShare(h);
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
       if (d) {
+        // Аудит №113: если станция по адресу уже есть в каталоге — предлагаем открыть её, а не дублировать
+        const url = d.url ? cleanUrl(d.url) : "";
+        const existing = url ? stations.find((x) => cleanUrl(x.url) === url) : undefined;
+        if (existing) {
+          toast(`Станция уже в каталоге: «${existing.name}»`, "info", {
+            label: "Открыть существующую",
+            run: () => void player.play(existing, [existing.id]),
+          });
+          return;
+        }
         openDraft(d);
         toast("Станция из ссылки — проверьте данные и сохраните", "info");
       } else {
@@ -321,7 +331,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
       openAdd();
     }
-  }, [openAdd, openDraft]);
+  }, [openAdd, openDraft, stations]);
 
   useEffect(() => {
     readHash();
