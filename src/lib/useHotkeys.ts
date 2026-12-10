@@ -23,7 +23,7 @@ export function useHotkeys(actions: HotkeyActions) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const a = ref.current;
-      const t = e.target as HTMLElement;
+      const t = e.target instanceof HTMLElement ? e.target : document.body; // target бывает document — guard (аудит №101)
       const typing = !!t.closest("input, textarea, select, [contenteditable=true]");
       const dialog = !!document.querySelector('[role="dialog"]');
       if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -97,7 +97,7 @@ export function useHotkeys(actions: HotkeyActions) {
           a.openHelp();
           break;
         default:
-          if (/^[1-6]$/.test(e.key)) a.goTab(NAV[Number(e.key) - 1].id);
+          if (/^[1-7]$/.test(e.key)) a.goTab(NAV[Number(e.key) - 1].id); // 7 → Настройки (аудит №49: сайдбар обещает клавишу 7)
       }
     };
     window.addEventListener("keydown", onKey);

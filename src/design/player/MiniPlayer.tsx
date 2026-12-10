@@ -170,13 +170,6 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const compact = useCompactPlayer();
   const hardwareVolumeOnly = useHardwareVolumeOnly();
   const s = p.station;
-  if (!s) return null;
-
-  const playing = p.status === "playing";
-  const loading = p.status === "loading";
-  const error = p.status === "error";
-  const delayPriming = !!(p.delay && p.delay.priming);
-  const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
 
   // Свайп по мини-плееру на телефоне: вправо — закрыть плеер (stop, остров исчезает), влево — мини-капсула.
   // Касания контролов (перемотка, громкость, кнопки) свайп не перехватывает.
@@ -186,6 +179,15 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const [swipeFly, setSwipeFly] = useState<"right" | "left" | null>(null);
   /** Перетаскивание полоски перемотки: аудио мотаем только на отпускании. */
   const [scrub, setScrub] = useState<{ active: boolean; value: number } | null>(null);
+
+  // Ранний return — ПОСЛЕ всех хуков (аудит №100): иначе React меняет порядок хуков между кадрами
+  if (!s) return null;
+
+  const playing = p.status === "playing";
+  const loading = p.status === "loading";
+  const error = p.status === "error";
+  const delayPriming = !!(p.delay && p.delay.priming);
+  const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
   const onTouchStart = (e: React.TouchEvent) => {
     // исключаем только зоны перемотки и громкости — там жест означает скраб;
     // кнопки разрешаем: свайп начинается где угодно на острове, тап остаётся тапом

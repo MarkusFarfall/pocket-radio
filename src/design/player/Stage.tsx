@@ -240,6 +240,22 @@ export function Stage(props: StageProps) {
     }
   };
 
+  // Аудит №9: фокус переводится в слой при открытии и возвращается к инициатору при закрытии
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const t = setTimeout(() => {
+      const el = root.current;
+      if (!el) return;
+      const target = [...el.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].find((n) => !n.hasAttribute("disabled") && n.tabIndex >= 0);
+      (target ?? el).focus();
+    }, 80);
+    return () => {
+      clearTimeout(t);
+      if (prev && prev.isConnected) prev.focus();
+    };
+  }, [open]);
+
   const s = p.station ?? lastStation.current;
   if (!present || !s) return null;
 
@@ -304,6 +320,9 @@ export function Stage(props: StageProps) {
     <div
       ref={root}
       aria-hidden={!open}
+      role={open ? "dialog" : undefined}
+      aria-modal={open ? true : undefined}
+      aria-label={open ? `${s.name} — полноэкранный плеер` : undefined}
       data-dynbg={stageDynActive ? "on" : "off"}
       data-dynbg-light={stageDynActive && dynPalette.isLight ? "true" : "false"}
       className={cn("stage fixed inset-0 z-[70] overflow-y-auto overflow-x-hidden", !open && "pointer-events-none")}

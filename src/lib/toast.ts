@@ -46,7 +46,19 @@ export function toast(msg: string, kind: ToastItem["kind"] = "info", action?: To
     items = items.filter((t) => t.key !== key);
   }
   const id = ++n;
-  items = [...items, { id, msg, kind, action, key }].slice(-3);
+  items = [...items, { id, msg, kind, action, key }];
+  // Переполнение (аудит №13): вытесняем сначала тосты БЕЗ действия — «Вернуть» не может пропасть
+  // раньше своего таймаута; у вытесненных чистим таймеры, иначе Map растёт.
+  while (items.length > 3) {
+    const victim = items.findIndex((t) => !t.action && t.id !== id);
+    const dropIdx = victim >= 0 ? victim : 0;
+    const [dropped] = items.splice(dropIdx, 1);
+    const tm = timers.get(dropped.id);
+    if (tm) {
+      clearTimeout(tm);
+      timers.delete(dropped.id);
+    }
+  }
   emit();
   timers.set(
     id,

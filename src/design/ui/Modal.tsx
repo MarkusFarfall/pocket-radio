@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -40,6 +40,9 @@ export function Modal({
   const drag = useRef<{ startY: number; pointerId: number; captured: boolean } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // Доступность диалога (аудит №30/10): доступное имя + ловушка фокуса + изоляция фона
+  const titleId = useId();
+  const prevFocusRef = useRef<HTMLElement | null>(null);
 
   if (open && !present) setPresent(true);
   if (open && closing) setClosing(false);
@@ -71,16 +74,56 @@ export function Modal({
   useEffect(() => {
     if (!present) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const dialogs = document.querySelectorAll('[role="dialog"]:not([data-closing="true"])');
-      const topDialog = dialogs[dialogs.length - 1];
-      if (!topDialog || topDialog === panelRef.current) closeRef.current();
+      if (e.key === "Escape") {
+        const dialogs = document.querySelectorAll('[role="dialog"]:not([data-closing="true"])');
+        const topDialog = dialogs[dialogs.length - 1];
+        if (!topDialog || topDialog === panelRef.current) closeRef.current();
+        return;
+      }
+      // Tab циклится внутри окна (аудит №10): за пределы диалога фокус не выходит
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const nodes = [...panelRef.current.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
+    // фон инертен, пока открыт диалог (аудит №30): стрелки/Tab не уходят под модалку
+    const shell = document.getElementById("root");
+    const wasInert = shell?.inert ?? false;
+    if (shell) shell.inert = true;
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
+      if (shell) shell.inert = wasInert;
+    };
+  }, [present]);
+
+  // Фокус при открытии — в окно; при закрытии — обратно к инициатору (аудит №10/46)
+  useEffect(() => {
+    if (!present) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    const t = setTimeout(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const target = [...panel.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].find((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
+      (target ?? panel).focus();
+    }, 60);
+    return () => {
+      clearTimeout(t);
+      const prev = prevFocusRef.current;
+      if (prev && prev.isConnected) prev.focus();
     };
   }, [present]);
 
@@ -140,6 +183,8 @@ export function Modal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
         data-closing={closing || !open ? "true" : "false"}
         style={dy ? { transform: `translateY(${dy}px)`, transition: "none" } : { transition: drag.current?.captured ? "none" : "transform .35s var(--ease)" }}
         className={cn(
@@ -155,7 +200,7 @@ export function Modal({
               <div className={cn("flex items-center gap-3 px-5 pb-3 md:px-6 md:pt-5", mobile === "page" ? "pt-[calc(env(safe-area-inset-top)+0.875rem)]" : "pt-3.5")}>
                 <div className="min-w-0 flex-1">
                   {eyebrow && <div className="eyebrow mb-0.5">{eyebrow}</div>}
-                  <h2 className="truncate font-display text-[1.05rem] font-bold tracking-tight md:text-lg">{title}</h2>
+                  <h2 id={titleId} className="truncate font-display text-[1.05rem] font-bold tracking-tight md:text-lg">{title}</h2>
                 </div>
                 <button type="button" onClick={onClose} aria-label="Закрыть" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted transition hover:rotate-90 hover:text-ink">
                   <X size={18} />
@@ -193,15 +238,21 @@ export function ConfirmDialog({
 export function Toasts() {
   const list = useToasts();
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[120] flex flex-col items-center gap-2 px-4 pt-[calc(env(safe-area-inset-top)+3.75rem)] lg:inset-x-auto lg:bottom-28 lg:right-6 lg:top-auto lg:items-end lg:p-0">
+    <div
+      // Живой регион: скринридер объявляет уведомления (аудит №12/110); ошибки — через role=alert внутри
+      role="status"
+      aria-live="polite"
+      aria-atomic="false"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[120] flex flex-col items-center gap-2 px-4 pt-[calc(env(safe-area-inset-top)+3.75rem)] lg:inset-x-auto lg:bottom-28 lg:right-6 lg:top-auto lg:items-end lg:p-0"
+    >
       {list.map((t) => {
         const I = t.kind === "ok" ? CheckCircle2 : t.kind === "error" ? TriangleAlert : Info;
         return (
-          <div key={t.id} className="island pointer-events-auto flex max-w-[min(26rem,calc(100vw-2rem))] items-center gap-3 !rounded-2xl py-2.5 pl-3.5 pr-2.5 text-sm font-medium" style={{ animation: "toast-in .5s var(--spring) both" }}>
+          <div key={t.id} role={t.kind === "error" ? "alert" : undefined} className="island pointer-events-auto flex max-w-[min(26rem,calc(100vw-2rem))] items-center gap-3 !rounded-2xl py-2.5 pl-3.5 pr-2.5 text-sm font-medium" style={{ animation: "toast-in .5s var(--spring) both" }}>
             <I size={18} className={cn("shrink-0", t.kind === "error" ? "text-bad" : "text-accent")} />
             <span className="min-w-0 flex-1 leading-snug">{t.msg}</span>
             {t.action && (
-              <button type="button" className="shrink-0 rounded-lg bg-current/10 px-2.5 py-1.5 text-xs font-bold text-accent transition hover:bg-current/18" onClick={() => { t.action!.run(); dismissToast(t.id); }}>
+              <button type="button" aria-label={`${t.action.label}: ${t.msg}`} className="shrink-0 rounded-lg bg-current/10 px-2.5 py-1.5 text-xs font-bold text-accent transition hover:bg-current/18" onClick={() => { t.action!.run(); dismissToast(t.id); }}>
                 {t.action.label}
               </button>
             )}
