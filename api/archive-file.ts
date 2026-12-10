@@ -80,6 +80,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  // zipdir: Range-чтение тела ZIP (наш клиент парсит центральный каталог сам) —
+  // буферизуем, объём ограничен; zipfile: стриминг члена ZIP (Archive сам распаковывает).
+  if (mode === "zipdir" || mode === "zipfile") {
+    if (!file) return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
+    const upstreamUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+    const ctl = new AbortController();
+    const timeout = setTimeout(() => ctl.abort(), mode === "zipdir" ? 30_000 : 90_000);
+    try {
+      const headers: Record<string, string> = { Accept: "application/octet-stream" };
+      if (typeof req.headers.range === "string" && /^bytes=/i.test(req.headers.range)) headers.Range = req.headers.range;
+      const upstream = await fetch(upstreamUrl, { headers, signal: ctl.signal, redirect: "follow" });
+      if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => undefined);
+        return res.status(502).json({ error: `Internet Archive ответил ${upstream.status}` });
+      }
+      if (mode === "zipdir") {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (!buf.length || buf.length > 1_048_576) return res.status(502).json({ error: "ZIP слишком большой" });
+        res.status(upstream.status);
+        const pass = ["Content-Range", "Accept-Ranges", "Content-Type"];
+        for (const h of pass) { const v = upstream.headers.get(h); if (v) res.setHeader(h, v); }
+        return res.end(buf);
+      }
+      // zipfile: поток (член архива может быть целым треком на десятки мегабайт)
+      if (!upstream.body) return res.status(502).json({ error: "Пустой ответ Internet Archive" });
+      res.status(upstream.status);
+      const pass = ["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type"];
+      for (const h of pass) { const v = upstream.headers.get(h); if (v) res.setHeader(h, v); }
+      if (!res.getHeader("Content-Type")) res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      const { Readable } = await import("node:stream");
+      return Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream).pipe(res);
+    } catch {
+      if (!res.headersSent) return res.status(502).json({ error: "ZIP-источник недоступен" });
+      return res.end();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   if (!file) {
     return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
   }

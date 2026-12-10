@@ -956,14 +956,14 @@ export interface AlbumIssue {
 export interface AlbumInspection {
   count: number;
   cover?: string;
-  source?: "files" | "cd-image";
+  source?: "files" | "cd-image" | "zip";
   issue?: AlbumIssue;
 }
 export interface AlbumContents {
   title: string;
   creator: string;
   cover?: string;
-  source: "files" | "cd-image";
+  source: "files" | "cd-image" | "zip";
   tracks: PlaylistItem[];
   issue?: AlbumIssue;
 }
@@ -972,8 +972,8 @@ function unavailableAudio(meta: MetaData): AlbumIssue {
   if (meta.restricted || meta.files.some((f) => f.private === true || f.private === "true" || f.private === "1")) {
     return { kind: "restricted", label: "Ограничен доступ", title: "Источник ограничил доступ", detail: "Карточка есть в каталоге, но аудио не открыто для воспроизведения. Условия доступа можно посмотреть на странице источника." };
   }
-  const formats = [...new Set(meta.files.map((f) => f.name.match(/\.(rar|zip|7z|tar(?:\.gz)?|tgz)$/i)?.[1]?.toUpperCase()).filter(Boolean))];
-  if (formats.length) return { kind: "archive", label: formats.join(" / "), title: `Аудио упаковано в ${formats.join(" / ")}`, detail: "Источник не выложил отдельные аудиофайлы. Этот плеер не распаковывает архивы. Если у вас есть право скачать запись, откройте источник, распакуйте архив на устройстве и добавьте аудиофайлы через «На устройстве → Добавить файлы»." };
+  const formats = [...new Set(meta.files.map((f) => f.name.match(/\.(rar|7z|tar(?:\.gz)?|tgz)$/i)?.[1]?.toUpperCase()).filter(Boolean))];
+  if (formats.length) return { kind: "archive", label: formats.join(" / "), title: `Аудио упаковано в ${formats.join(" / ")}`, detail: "Источник не выложил отдельные аудиофайлы, а этот формат (RAR/7z/tar) не открывается в браузере. Если у вас есть право скачать запись, распакуйте архив на устройстве и добавьте аудиофайлы через «На устройстве → Добавить файлы»." };
   if (meta.files.some((f) => audioFormat(f) || /\.(wma|ape|wv|aif|aiff|shn|bin|img|iso|cue)$/i.test(f.name))) {
     return { kind: "unsupported", label: "Не поддерживается", title: "Нет аудио для этого браузера", detail: "В релизе есть звук или образ диска, но нет поддерживаемой версии либо пригодной разметки CUE. Попробуйте другой релиз или конвертируйте свой файл в MP3, M4A, OGG или WAV перед импортом." };
   }
@@ -1057,6 +1057,123 @@ const cleanTitle = (s: string) =>
     .replace(/^\s*\d{1,3}\s*[-._)]\s*/, "")
     .replace(/_/g, " ")
     .trim();
+
+/* -------------------------- ZIP-релизы: своя распаковка -------------------------- */
+
+/**
+ * Аудио-члены ZIP-релиза. Каталог ZIP читаем сами: Range-чтение хвоста через
+ * same-origin шлюз → EOCD → центральный каталог. Archive стримит распакованного
+ * члена по адресу /download/{id}/{zip}/{member}, поэтому плееру не нужно ничего
+ * распаковывать — нужен только список имён.
+ */
+const PLAYABLE_ZIP_EXT = /\.(?:mp3|mp2|flac|ogg|oga|opus|m4a|mp4|aac|wav|wv)$/i;
+
+interface ZipMember {
+  name: string;
+  size: number;
+}
+
+export async function zipAudioMembers(id: string, zip: string, signal?: AbortSignal): Promise<ZipMember[]> {
+  const url = `/api/archive-file?mode=zipdir&identifier=${encodeURIComponent(id)}&file=${encodeURIComponent(zip)}`;
+  const r = await fetch(url, { headers: { Range: "bytes=-65536" }, signal });
+  if (!r.ok && r.status !== 206) throw new Error(`ZIP-каталог недоступен (${r.status})`);
+  const tail = new Uint8Array(await r.arrayBuffer());
+  const eocd = findSignature(tail, [0x50, 0x4b, 0x05, 0x06], 22);
+  if (!eocd) return [];
+  const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  let entries = view.getUint16(eocd + 10, true);
+  let cdSize = view.getUint32(eocd + 12, true);
+  let cdOffset = view.getUint32(eocd + 16, true);
+  // ZIP64 (число записей/размер не влезли в 16/32 бита): ищем локатор → экстремальный дескриптор
+  if (entries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    const locator = findSignature(tail, [0x50, 0x4b, 0x06, 0x07], 20);
+    if (locator) {
+      const zip64Size = Number(view.getBigUint64(locator + 8, true));
+      if (zip64Size <= tail.length - locator - 20) {
+        const rec = locator + 20 + zip64Size - 56;
+        if (rec >= 0 && findSignature(tail.subarray(rec, rec + 4), [0x50, 0x4b, 0x06, 0x06], 0) === 0) {
+          entries = Number(view.getBigUint64(rec + 32, true));
+          cdSize = Number(view.getBigUint64(rec + 40, true));
+          cdOffset = Number(view.getBigUint64(rec + 48, true));
+        }
+      }
+    }
+  }
+  if (!entries || cdSize > 32 * 1024 * 1024) return [];
+  let cd: Uint8Array;
+  if (cdOffset + cdSize <= tail.length - (tail.length - eocd)) {
+    cd = tail.subarray(cdOffset, cdOffset + cdSize);
+  } else {
+    // каталог не попал в хвост — добираем отдельным Range-запросом
+    const r2 = await fetch(url, { headers: { Range: `bytes=${cdOffset}-${cdOffset + cdSize - 1}` }, signal });
+    if (!r2.ok && r2.status !== 206) return [];
+    cd = new Uint8Array(await r2.arrayBuffer());
+  }
+  const out: ZipMember[] = [];
+  let k = 0;
+  while (k + 46 <= cd.length && cd[k] === 0x50 && cd[k + 1] === 0x4b && cd[k + 2] === 0x01 && cd[k + 3] === 0x02) {
+    const dv = new DataView(cd.buffer, cd.byteOffset + k, cd.byteLength - k);
+    const nlen = dv.getUint16(28, true);
+    const elen = dv.getUint16(30, true);
+    const clen = dv.getUint16(32, true);
+    const size = dv.getUint32(24, true);
+    const name = new TextDecoder().decode(cd.subarray(k + 46, k + 46 + nlen));
+    if (PLAYABLE_ZIP_EXT.test(name) && !name.endsWith("/")) out.push({ name, size });
+    k += 46 + nlen + elen + clen;
+  }
+  return out;
+}
+
+/** Сигнатура в хвосте буфера (поиск с конца для EOCD, с начала — для остальных). */
+function findSignature(buf: Uint8Array, sig: number[], minOffset: number): number | null {
+  outer: for (let i = buf.length - sig.length; i >= minOffset; i--) {
+    for (let j = 0; j < sig.length; j++) if (buf[i + j] !== sig[j]) continue outer;
+    return i;
+  }
+  return null;
+}
+
+/** Члены ZIP-релиза: [[zipName, [members]]…] по всем ZIP файла предмета. */
+async function zipAlbumTracks(
+  id: string,
+  zips: FileRow[],
+  album: string,
+  cover: string | undefined,
+  signal?: AbortSignal,
+): Promise<PlaylistItem[]> {
+  const multi = zips.length > 1;
+  const tracks: PlaylistItem[] = [];
+  for (const zip of zips.slice(0, 8)) {
+    let members: ZipMember[] = [];
+    try {
+      members = (await zipAudioMembers(id, zip.name, signal)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    } catch {
+      continue;
+    }
+    const zipLabel = zip.name.replace(/\.zip$/i, "").trim();
+    for (const member of members) {
+      const base = member.name.split("/").pop() || member.name;
+      let title = stripHostPrefix(cleanTitle(base)) || `Трек ${tracks.length + 1}`;
+      // «Имя ZIP - 01 Трек» → «Трек»: имя архива уже видно в подписи/заголовке альбома
+      const labelPrefix = new RegExp(`^${zipLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—]?\\s*`, "i");
+      title = title.replace(labelPrefix, "").trim() || title;
+      tracks.push({
+        id: `ia-${hash36(`${id}/${zip.name}/${member.name}`)}`,
+        title,
+        subtitle: multi && zipLabel ? fixText(zipLabel) : undefined,
+        url: `${BASE}/download/${encodeURIComponent(id)}/${zip.name.split("/").map(encodeURIComponent).join("/")}/${member.name.split("/").map(encodeURIComponent).join("/")}`,
+        kind: "vod",
+        logo: cover,
+        genre: "Музыка",
+        size: member.size,
+        note: album,
+        album,
+        addedAt: Date.now(),
+      });
+    }
+  }
+  return tracks;
+}
 
 /** Треклисты за сессию: пре-фетч выдачи и раскрытие релиза не дёргают /metadata повторно. */
 const albumTracksCache = new Map<string, AlbumContents>();
@@ -1155,6 +1272,33 @@ async function buildAlbumTracks(
       album,
       addedAt: Date.now(),
     });
+  }
+  // ZIP-релиз: отдельного аудио нет, но звук упакован в ZIP — читаем центральный
+  // каталог каждого архива и стримим членов (Archive распаковывает на своей стороне).
+  if (!tracks.length) {
+    const zips = meta.files.filter((f) => /\.zip$/i.test(f.name) && f.private !== true && f.private !== "true" && f.private !== "1");
+    if (zips.length) {
+      const zipCover = cover;
+      const zipTracks = await zipAlbumTracks(id, zips, album, cover, signal);
+      if (zipTracks.length) {
+        if (!zipCover) {
+          // cover.png/jpg внутри архива — используем прямую ссылку на члена
+          try {
+            const members = await zipAudioMembers(id, zips[0].name, signal);
+            const img = members.find((m) => /\.(?:png|jpe?g|webp)$/i.test(m.name) && !/thumb/i.test(m.name));
+            if (img) {
+              zipTracks.forEach((t) => {
+                t.logo = `${BASE}/download/${encodeURIComponent(id)}/${zips[0].name.split("/").map(encodeURIComponent).join("/")}/${img.name.split("/").map(encodeURIComponent).join("/")}`;
+              });
+            }
+          } catch {
+            /* без обложки */
+          }
+        }
+        return { title: album, creator, cover: zipCover, source: "zip", tracks: zipTracks };
+      }
+      return { title: album, creator, cover, source: "zip", tracks: [], issue: { kind: "archive", label: "ZIP", title: "В ZIP нет поддерживаемого аудио", detail: "Архив прочитан, но внутри нет файлов MP3/FLAC/OGG/M4A/WAV. Возможно, звук лежит в другом формате или в другом архиве." } };
+    }
   }
   return { title: album, creator, cover, source: "files", tracks, issue: tracks.length ? undefined : unavailableAudio(meta) };
 }

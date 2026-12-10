@@ -92,6 +92,35 @@ export async function onRequest(context: { request: Request }): Promise<Response
     }
   }
 
+  // zipdir: Range-чтение тела ZIP (клиент парсит центральный каталог), zipfile: стриминг члена ZIP
+  if (mode === "zipdir" || mode === "zipfile") {
+    if (!file) return json({ error: "Некорректный адрес файла Internet Archive" }, 400);
+    const upstreamUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+    const headers: Record<string, string> = { Accept: "application/octet-stream" };
+    const range = request.headers.get("range");
+    if (range && /^bytes=/i.test(range)) headers.Range = range;
+    try {
+      const upstream = await fetch(upstreamUrl, { headers, redirect: "follow" });
+      if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => undefined);
+        return json({ error: `Internet Archive ответил ${upstream.status}` }, 502);
+      }
+      if (mode === "zipdir") {
+        const buf = await upstream.arrayBuffer();
+        if (!buf.byteLength || buf.byteLength > 1_048_576) return json({ error: "ZIP слишком большой" }, 502);
+        const out = new Headers({ "Cache-Control": "no-store" });
+        for (const h of ["Content-Range", "Accept-Ranges", "Content-Type"]) { const v = upstream.headers.get(h); if (v) out.set(h, v); }
+        return new Response(buf, { status: upstream.status, headers: out });
+      }
+      const out = new Headers({ "Cache-Control": "public, max-age=86400" });
+      for (const h of ["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type"]) { const v = upstream.headers.get(h); if (v) out.set(h, v); }
+      if (!out.get("Content-Type")) out.set("Content-Type", "application/octet-stream");
+      return new Response(upstream.body, { status: upstream.status, headers: out });
+    } catch {
+      return json({ error: "ZIP-источник недоступен" }, 502);
+    }
+  }
+
   if (!file) {
     return json({ error: "Некорректный адрес файла Internet Archive" }, 400);
   }

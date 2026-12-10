@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, CircleAlert, Disc3, Loader2, Play, Plus, Search, Trash2 } from "lucide-react";
+import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Play, Plus, Search, Shuffle, Trash2 } from "lucide-react";
 import { saveTrack } from "../../lib/db";
 import { player, usePlayer } from "../../lib/player";
 import { itemStationId, itemToStation } from "../../lib/playlistModel";
@@ -14,7 +14,8 @@ import { useDeleteMotion, savedTrackDeleteKey } from "../../lib/deleteMotion";
 import { cn } from "../../utils/cn";
 import type { PlaylistItem, PlayStatus, SavedTrack, Station } from "../types";
 import { Cover } from "../ui/Cover";
-import { toast } from "../ui/Modal";
+import { Modal, toast } from "../ui/Modal";
+import { openPicker } from "../../lib/picker";
 import { EmptyState, PageHeader, SearchInput } from "../ui/primitives";
 import { fmtClock, plural } from "../util";
 
@@ -52,7 +53,7 @@ function AlbumCover({ album, size = 52 }: { album: Album; size?: number }) {
   const cover = useAlbumCover(album);
   return (
     <Cover
-      s={{ name: album.title, logo: cover, icon: "g:disc" }}
+      s={{ name: album.title, logo: cover }}
       size={size}
       radius={24}
     />
@@ -75,6 +76,9 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   useEffect(() => {
     openedRef.current = opened;
   }, [opened]);
+  const [modalAlbum, setModalAlbum] = useState<Album | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [selecting, setSelecting] = useState(false);
 
   const pState = usePlayer();
   const p: "idle" | "loading" | "playing" | "paused" | "error" =
@@ -86,6 +90,35 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   }, []);
 
   const currentSid = activeStation?.id ?? null;
+
+  /* ---------------- модалка релиза ---------------- */
+
+  // Данные модалки — тот же кеш `opened`; при первом открытии докачиваем.
+  useEffect(() => {
+    const a = modalAlbum;
+    if (!a) return;
+    if (opened[a.id]?.tracks.length || opened[a.id]?.loading) return;
+    const ctl = new AbortController();
+    albumFor.current?.abort();
+    albumFor.current = ctl;
+    setOpened((prev) => ({ ...prev, [a.id]: { loading: true, tracks: [] } }));
+    void albumTracks(a.id, ctl.signal, { title: a.title, creator: a.creator, year: a.year })
+      .then((contents) => {
+        if (ctl.signal.aborted) return;
+        setOpened((prev) => ({
+          ...prev,
+          [a.id]: {
+            loading: false,
+            tracks: contents.tracks,
+            issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined,
+          },
+        }));
+      })
+      .catch(() => {
+        if (!ctl.signal.aborted) setOpened((prev) => ({ ...prev, [a.id]: { loading: false, tracks: [], issue: "Не удалось прочитать релиз" } }));
+      });
+    return () => ctl.abort();
+  }, [modalAlbum]);
 
   /* ---------------- Archive.org: поиск ---------------- */
 
@@ -164,42 +197,17 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
     [runSearch],
   );
 
-  /* ---------------- Archive.org: альбом ---------------- */
-
-  const openAlbum = useCallback(async (album: Album) => {
-    if (opened[album.id]?.tracks.length || opened[album.id]?.loading) {
-      setOpened((prev) => {
-        const next = { ...prev };
-        delete next[album.id];
-        return next;
-      });
-      return;
-    }
-    albumFor.current?.abort();
-    const ctl = new AbortController();
-    albumFor.current = ctl;
-    setOpened((prev) => ({ ...prev, [album.id]: { loading: true, tracks: [] } }));
-    try {
-      const contents = await albumTracks(album.id, ctl.signal, { title: album.title, creator: album.creator, year: album.year });
-      setOpened((prev) => ({
-        ...prev,
-        [album.id]: {
-          loading: false,
-          tracks: contents.tracks,
-          issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined,
-        },
-      }));
-    } catch {
-      if (!ctl.signal.aborted) {
-        setOpened((prev) => ({ ...prev, [album.id]: { loading: false, tracks: [], issue: "Не удалось получить список треков" } }));
-      }
-    }
-  }, [opened]);
-
-  const playAlbum = useCallback((album: Album, items: PlaylistItem[]) => {
+  const playAlbum = useCallback((album: Album, items: PlaylistItem[], shuffle = false) => {
     const playable = items.filter((it) => it.url);
     if (!playable.length) return;
-    const stations = playable.map(itemToStation);
+    let ordered = [...playable];
+    if (shuffle && ordered.length > 1) {
+      for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
+    }
+    const stations = ordered.map(itemToStation);
     const start = stations[0];
     player.pin(stations);
     void player.play(start, stations.map((s) => s.id), {
@@ -338,14 +346,13 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
                     <AlbumResultRow
                       album={a}
                       state={opened[a.id]}
-                      onToggle={() => void openAlbum(a)}
+                      onOpen={() => setModalAlbum(a)}
                       onPlayAll={() => {
                         const st = opened[a.id];
                         if (st?.tracks.length) playAlbum(a, st.tracks);
                       }}
                       onSaveTrack={rememberArchiveTrack}
                       onPlayItem={(item, items) => playOne(items, item, a.title)}
-                      savedTitles={savedTitles}
                     />
                   </li>
                 ))}
@@ -383,6 +390,132 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
           </div>
         )}
       </section>
+
+      {/* ---------- модалка релиза (как в Обзоре) ---------- */}
+      <Modal open={!!modalAlbum} onClose={() => setModalAlbum(null)} size="lg" mobile="page" title="Релиз" eyebrow="Internet Archive">
+        {modalAlbum && (() => {
+          const a = modalAlbum;
+          const st = opened[a.id];
+          const cover = st?.tracks[0]?.logo || a.cover;
+          const tracks = st?.tracks ?? [];
+          const chosen = selecting && picked.size > 0 ? tracks.filter((_, idx) => picked.has(idx)) : tracks;
+          return (
+            <div className="space-y-5 px-5 pb-6 md:px-6">
+              <div className="flex items-center gap-4">
+                <Cover s={{ name: a.title, logo: cover }} size={112} radius={22} className="shadow-lg" />
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-bold leading-tight tracking-tight md:text-2xl">{a.title}</h3>
+                  <p className="text-sm text-muted">
+                    {[
+                      a.creator,
+                      a.year,
+                      st?.loading ? "читаем…" : tracks.length ? `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")}` : "",
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              </div>
+
+              {st?.loading ? (
+                <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted">
+                  <Loader2 size={18} className="animate-spin" /> Читаем список дорожек…
+                </div>
+              ) : st?.issue && !tracks.length ? (
+                <div className="rounded-2xl bg-warn/12 p-4 text-sm">
+                  <div className="font-bold">{st.issue}</div>
+                </div>
+              ) : tracks.length ? (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn btn-ink btn-pill" onClick={() => { playAlbum(a, tracks); setModalAlbum(null); }}>
+                      <Play size={16} fill="currentColor" strokeWidth={0} /> Слушать
+                    </button>
+                    <button className="btn btn-ghost btn-pill" onClick={() => { playAlbum(a, tracks, true); setModalAlbum(null); }}>
+                      <Shuffle size={16} /> Перемешать
+                    </button>
+                    <button className="btn btn-ghost btn-pill" onClick={() => openPicker({ items: chosen, suggest: a.title, cover })}>
+                      <ListPlus size={16} /> {selecting && picked.size > 0 ? `В плейлист (${picked.size})` : "Добавить в плейлист"}
+                    </button>
+                    <button className="btn btn-ghost btn-pill" onClick={() => openPicker({ items: chosen, suggest: a.title, cover, downloadAfterAdd: true })}>
+                      <Download size={16} /> Скачать офлайн
+                    </button>
+                    <button className={cn("btn btn-pill", selecting ? "btn-tint" : "btn-ghost")} onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>
+                      <Check size={16} /> Выбрать треки
+                    </button>
+                  </div>
+
+                  <ul className="card max-h-[46vh] divide-y divide-line/60 overflow-y-auto p-1.5">
+                    {tracks.map((item, i) => {
+                      const sid = sidOf(item);
+                      const saved = savedTitles.has(sid);
+                      return (
+                        <li key={item.id}>
+                          <div className="row-hover flex items-center gap-3 rounded-2xl px-3 py-2">
+                            <button
+                              type="button"
+                              className={cn("shrink-0", selecting && "grid h-6 w-6 place-items-center rounded-full border-2")}
+                              onClick={() => {
+                                if (selecting) {
+                                  setPicked((prev) => {
+                                    const n = new Set(prev);
+                                    n.has(i) ? n.delete(i) : n.add(i);
+                                    return n;
+                                  });
+                                } else {
+                                  playOne(tracks, item, a.title);
+                                }
+                              }}
+                              aria-label={selecting ? `Выбрать: ${item.title}` : `Слушать: ${item.title}`}
+                            >
+                              {selecting ? (
+                                <span className={cn("grid h-6 w-6 place-items-center rounded-full border-2 transition-all", picked.has(i) ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent")}>
+                                  <Check size={13} strokeWidth={3} />
+                                </span>
+                              ) : (
+                                <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint-soft hover:text-tint">
+                                  <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                                </span>
+                              )}
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[0.9rem] font-medium">{item.title}</p>
+                              <p className="truncate text-[11px] text-muted">
+                                {[item.subtitle, item.duration ? fmtClock(item.duration) : undefined].filter(Boolean).join(" · ") || "\u00a0"}
+                              </p>
+                            </div>
+                            {!selecting && (
+                              <button
+                                type="button"
+                                onClick={() => void rememberArchiveTrack(item, a, cover)}
+                                className={cn("btn btn-sm btn-pill shrink-0", saved ? "btn-soft text-tint" : "btn-ghost")}
+                                aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
+                              >
+                                {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
+                                {saved ? "В треках" : "В Треки"}
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : (
+                <p className="py-6 text-center text-sm text-muted">В этом релизе нет поддерживаемого аудио</p>
+              )}
+
+              <div className="card flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-semibold">Internet Archive</div>
+                  <div className="text-xs text-muted">Страница оригинала и лицензия</div>
+                </div>
+                <a className="btn btn-ghost btn-sm" href={`https://archive.org/details/${encodeURIComponent(a.id)}`} target="_blank" rel="noreferrer">
+                  <ExternalLink size={14} /> Открыть
+                </a>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }
@@ -392,111 +525,73 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
 function AlbumResultRow({
   album,
   state,
-  onToggle,
+  onOpen,
   onPlayAll,
   onPlayItem,
   onSaveTrack,
-  savedTitles,
 }: {
   album: Album;
   state?: AlbumRowState;
-  onToggle(): void;
+  onOpen(): void;
   onPlayAll(): void;
   onPlayItem(item: PlaylistItem, items: PlaylistItem[]): void;
   onSaveTrack(item: PlaylistItem, album: Album, cover?: string): Promise<void>;
-  savedTitles: Set<string>;
 }) {
   const cover = useAlbumCover(album);
+  const count = state?.tracks.length ?? 0;
   return (
     <div className="py-1.5">
       <div className="row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2">
-        <button type="button" onClick={onToggle} className="shrink-0" aria-label={`Треки релиза: ${album.title}`}>
+        <button type="button" onClick={onOpen} className="shrink-0" aria-label={`Открыть релиз: ${album.title}`}>
           <AlbumCover album={{ ...album, cover }} size={52} />
         </button>
-        <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left">
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
           <span className="block truncate text-[0.95rem] font-semibold">{album.title}</span>
           <span className="block truncate text-xs text-muted">
             {[
               album.creator,
-              state?.tracks.length === 1
-                ? [album.year, state.tracks[0].duration ? fmtClock(state.tracks[0].duration) : "трек"].filter(Boolean).join(" · ")
-                : album.year,
+              count === 1
+                ? [album.year, state!.tracks[0].duration ? fmtClock(state!.tracks[0].duration) : "трек"].filter(Boolean).join(" · ")
+                : count > 1
+                  ? [album.year, `${count} ${plural(count, "трек", "трека", "треков")}`].filter(Boolean).join(" · ")
+                  : album.year,
               album.match === "artist" ? "исполнитель" : undefined,
             ].filter(Boolean).join(" · ")}
           </span>
         </button>
-        {state?.tracks.length === 1 ? (
-          // Релиз из одного трека — честный трек: ▶ и «+ В Треки» (иконка) сразу, без раскрытия
+        {count === 1 ? (
+          // Релиз из одного трека — честный трек: ▶ и «+» сразу, весь релиз — по клику
           <>
             <button
               type="button"
               className="btn btn-sm btn-pill btn-soft shrink-0"
-              onClick={() => onPlayItem(state.tracks[0], state.tracks)}
-              aria-label={`Слушать: ${state.tracks[0].title}`}
+              onClick={() => onPlayItem(state!.tracks[0], state!.tracks)}
+              aria-label={`Слушать: ${state!.tracks[0].title}`}
             >
               <Play size={13} fill="currentColor" strokeWidth={0} /> Слушать
             </button>
             <button
               type="button"
               className="btn btn-sm btn-pill btn-ghost shrink-0 !px-2"
-              onClick={() => void onSaveTrack(state.tracks[0], album, cover)}
-              aria-label={`В Треки: ${state.tracks[0].title}`}
+              onClick={() => void onSaveTrack(state!.tracks[0], album, cover)}
+              aria-label={`В Треки: ${state!.tracks[0].title}`}
               title="В Треки"
             >
               <Plus size={15} />
             </button>
           </>
-        ) : state?.tracks.length ? (
+        ) : count > 1 ? (
           <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onPlayAll}>
             <Play size={13} fill="currentColor" strokeWidth={0} /> Альбом
           </button>
         ) : (
-          <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onToggle}>
-            {state?.loading ? <Loader2 size={13} className="animate-spin" /> : <Plus size={14} />}
-            {state?.loading ? "Читаем" : "Треки"}
+          <button type="button" className="btn btn-sm btn-pill btn-soft shrink-0" onClick={onOpen}>
+            {state?.loading ? <Loader2 size={13} className="animate-spin" /> : <Disc3 size={14} />}
+            {state?.loading ? "Читаем" : "Релиз"}
           </button>
         )}
       </div>
-
-      {state?.issue && <p className="px-3 pb-1 text-xs text-muted">{state.issue}</p>}
-
-      {state?.tracks.length ? (
-        <ul className="mt-1 ml-3 space-y-0.5 border-l border-line/70 pl-3">
-          {state.tracks.map((item) => {
-            const sid = sidOf(item);
-            const saved = savedTitles.has(sid);
-            return (
-              <li key={item.id} className="row-hover flex items-center gap-2.5 rounded-xl px-2 py-1.5">
-                <button
-                  type="button"
-                  onClick={() => onPlayItem(item, state.tracks)}
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint-soft hover:text-tint"
-                  aria-label={`Слушать: ${item.title}`}
-                >
-                  <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[0.88rem] font-medium">{item.title}</p>
-                  {item.duration ? <p className="text-[11px] text-muted tnum">{fmtClock(item.duration)}</p> : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void onSaveTrack(item, album, cover)}
-                  className={cn(
-                    "btn btn-sm btn-pill shrink-0",
-                    saved ? "btn-soft text-tint" : "btn-ghost",
-                  )}
-                  aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
-                  title={saved ? "Уже в Треках" : "В Треки"}
-                >
-                  {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
-                  {saved ? "В треках" : "В Треки"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+      {state?.issue && count === 0 && <p className="px-3 pb-1 text-xs text-muted">{state.issue}</p>}
     </div>
   );
 }
@@ -537,7 +632,7 @@ function SavedTrackRowView({
         aria-label={t.url ? (playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`) : `Найти на Archive.org: ${t.title}`}
         title={t.url ? undefined : "Нет прямого аудио — найти на Archive.org"}
       >
-        <Cover s={{ name: t.title, logo: t.logo, url: t.url, icon: t.source === "archive" ? "g:disc" : undefined }} size={46} radius={24} playing={playing} />
+        <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} playing={playing} />
         <span
           className={cn(
             "absolute inset-0 grid place-items-center rounded-[24%] bg-black/45 text-white transition-opacity",
