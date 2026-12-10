@@ -1,0 +1,14 @@
+# Cloudflare Pages headers (аудит №126)
+# /assets/* — контентно-хэшированные бандлы Vite: иммутабельный кэш на год.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Шрифты не хэшируются в именах — кэш на неделю с перепроверкой.
+/fonts/*
+  Cache-Control: public, max-age=604800
+
+# Слои данных и Service Worker всегда перепроверяются.
+/data/*
+  Cache-Control: public, max-age=300
+/sw.js
+  Cache-Control: no-cache
