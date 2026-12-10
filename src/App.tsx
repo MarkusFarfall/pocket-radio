@@ -1107,7 +1107,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
           if (!pickerReq) return;
           const reqSnap = pickerReq;
           const target = playlists.find((x) => x.id === plId);
-          void addItems(plId, reqSnap.items).then((added) => {
+          void addItems(plId, reqSnap.items, { cover: reqSnap.cover }).then((added) => {
             if (reqSnap.downloadAfterAdd) void downloadItems(plId, reqSnap.items, target?.name ?? "Плейлист");
             toast(added ? `В «${target?.name ?? "плейлист"}» добавлено: ${added}` : "Все записи уже в плейлисте", "ok", {
               label: "Открыть",

@@ -17,6 +17,7 @@ import { markSyncKey } from "./syncBus";
 import { playlistDocKey } from "./syncKeys";
 import { artworkUrl, isPlaceholderArtwork } from "./artwork";
 import { fixText } from "./text";
+import { proxiedLogoUrl } from "./stationLogo";
 
 /**
  * Плейлисты: серии подкастов, песни, файлы с устройства и обычные станции в одном списке.
@@ -29,7 +30,14 @@ const PP = "pp:";
 const coverMigrations = new Set<string>();
 
 function usableArtwork(value?: string | null): string | undefined {
-  return artworkUrl(value);
+  const cleaned = artworkUrl(value);
+  if (cleaned) return cleaned;
+  // services/img — штатный thumb тира Archive: у аудио-релизов это часто НАСТОЯЩАЯ
+  // обложка. Храним как same-origin прокси (волна/превью отсеет пиксельный детектор
+  // Cover при рендере — тогда останется фирменная плитка).
+  const raw = value?.trim();
+  if (raw && /archive\.org\/services\/img\//i.test(raw)) return proxiedLogoUrl(raw) || undefined;
+  return undefined;
 }
 
 export const localUrl = (itemId: string) => `https://local.pocket-radio.invalid/${encodeURIComponent(itemId)}`;
@@ -179,7 +187,7 @@ export async function updatePlaylist(id: string, patch: { name?: string; desc?: 
 }
 
 /** Добавляет треки; уже имеющиеся пропускает. Возвращает, сколько добавлено. */
-export async function addItems(id: string, items: PlaylistItem[]): Promise<number> {
+export async function addItems(id: string, items: PlaylistItem[], extra: { cover?: string } = {}): Promise<number> {
   let added = 0;
   let coverCandidate: string | undefined;
   await mutate(id, (p) => {
@@ -188,7 +196,7 @@ export async function addItems(id: string, items: PlaylistItem[]): Promise<numbe
     added = fresh.length;
     p.items = [...p.items, ...fresh];
     if (!p.cover) {
-      coverCandidate = fresh.find((i) => i.logo)?.logo;
+      coverCandidate = usableArtwork(extra.cover) ?? fresh.find((i) => i.logo)?.logo;
       if (coverCandidate) p.cover = coverCandidate;
     }
   });

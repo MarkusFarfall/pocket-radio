@@ -127,6 +127,9 @@ export function isGeneratedWaveformCover(image: HTMLImageElement): boolean {
 export function artworkUrl(value?: string | null): string | undefined {
   if (!value) return undefined;
   const source = value.trim();
+  // Собственные same-origin прокси обложек (/api/archive-file?mode=cover, /api/logo) —
+  // мы их записали сами, они безопасны и должны выживать при перечитывании хранилища.
+  if (/^\/api\/(?:archive-file\?mode=cover|logo\?)/.test(source)) return source;
   if (isPlaceholderArtwork(source)) return undefined;
   if (/^data:image\/(?:jpeg|jpg|png|webp|gif|avif|svg\+xml|bmp|x-icon|vnd\.microsoft\.icon)[;,]/i.test(source)) return source;
   try {
