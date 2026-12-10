@@ -15,6 +15,7 @@ import { useDeleteMotion, savedTrackDeleteKey } from "../../lib/deleteMotion";
 import { cn } from "../../utils/cn";
 import type { PlaylistItem, PlayStatus, SavedTrack, Station } from "../types";
 import { Cover } from "../ui/Cover";
+import { useVirtualWindow } from "../ui/virtualWindow";
 import { Modal, toast } from "../ui/Modal";
 import { openPicker } from "../../lib/picker";
 import { EmptyState, PageHeader, SearchInput } from "../ui/primitives";
@@ -434,9 +435,12 @@ function ReleaseModal({
     setInlinePlayer(true);
     return () => setInlinePlayer(false);
   }, [album]);
+  const tracks = state?.tracks ?? [];
+  const listRef = useRef<HTMLUListElement>(null);
+  // ZIP-релизы на сотни дорожек не должны монтироваться целиком — то же окно, что в плейлистах
+  const listVirtual = useVirtualWindow(listRef, tracks.length, 50, tracks.length > 60);
   if (!album) return null;
   const a = album;
-  const tracks = state?.tracks ?? [];
   const chosen = selecting && picked.size > 0 ? tracks.filter((_, idx) => picked.has(idx)) : tracks;
   const resolvedCover = cover ?? tracks[0]?.logo ?? a.cover;
   const curIdx = snap.station ? tracks.findIndex((t) => sidOf(t) === snap.station!.id) : -1;
@@ -524,8 +528,10 @@ function ReleaseModal({
               </div>
             )}
 
-            <ul className="card max-h-[46vh] divide-y divide-line/60 overflow-y-auto p-1.5">
-              {tracks.map((item, i) => {
+            <ul ref={listRef} className="card max-h-[46vh] divide-y divide-line/60 overflow-y-auto p-1.5">
+              {listVirtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: listVirtual.padTop }} />}
+              {tracks.slice(listVirtual.start, listVirtual.end).map((item, j) => {
+                const i = j + listVirtual.start;
                 const sid = sidOf(item);
                 const saved = savedTitles.has(sid);
                 return (
@@ -585,6 +591,7 @@ function ReleaseModal({
                   </li>
                 );
               })}
+              {listVirtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: listVirtual.padBottom }} />}
             </ul>
           </>
         ) : (

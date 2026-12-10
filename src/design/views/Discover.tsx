@@ -3,6 +3,7 @@ import {
   ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
+import { useVirtualWindow } from "../ui/virtualWindow";
 import type { ViewProps } from "../contracts";
 import type { Draft, PlayStatus, PlaylistItem, Station } from "../types";
 import type { FeedContentFilter } from "../../lib/infiniteFeed";
@@ -1259,6 +1260,9 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
 
   const [openAlbum, setOpenAlbum] = useState<Album | null>(null);
   const [albumData, setAlbumData] = useState<AlbumContents | null>(null);
+  const albumListRef = useRef<HTMLUListElement>(null);
+  // релизы на сотни дорожек: окно видимых строк вместо монтирования всего списка
+  const albumVirtual = useVirtualWindow(albumListRef, albumData?.tracks.length ?? 0, 54, (albumData?.tracks.length ?? 0) > 60);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -1571,8 +1575,11 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                   </button>
                 </div>
 
-                <ul className="card divide-y divide-line/60 p-1.5">
-                  {albumData.tracks.map((tr, i) => (
+                <ul ref={albumListRef} className="card divide-y divide-line/60 p-1.5">
+                  {albumVirtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: albumVirtual.padTop }} />}
+                  {albumData.tracks.slice(albumVirtual.start, albumVirtual.end).map((tr, j) => {
+                    const i = j + albumVirtual.start;
+                    return (
                     <li key={tr.id}>
                       <button
                         className="row-hover flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left"
@@ -1599,7 +1606,9 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                         {tr.duration ? <span className="text-xs text-muted tnum">{fmtClock(tr.duration)}</span> : null}
                       </button>
                     </li>
-                  ))}
+                    );
+                  })}
+                  {albumVirtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: albumVirtual.padBottom }} />}
                 </ul>
 
                 {albumData.source === "cd-image" && (

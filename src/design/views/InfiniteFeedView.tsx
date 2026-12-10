@@ -50,6 +50,7 @@ import { createPlaylist, quickSaveOffline, useItemQuickDownload } from "../../li
 import { episodeToItem, playEpisodes, showEpisodes, type Episode } from "../../lib/podcasts";
 import type { Show } from "../../lib/sources";
 import { cn } from "../../utils/cn";
+import { useVirtualWindow } from "../ui/virtualWindow";
 import type { PlayStatus, PlaylistItem, Station } from "../types";
 import { Cover } from "../ui/Cover";
 import { Modal, toast } from "../ui/Modal";
@@ -416,6 +417,9 @@ export function InfiniteFeed({
 
   const [openedAlbum, setOpenedAlbum] = useState<Album | null>(null);
   const [albumData, setAlbumData] = useState<AlbumContents | null>(null);
+  const albumListRef = useRef<HTMLUListElement>(null);
+  // сотни дорожек в релизе не должны монтироваться целиком
+  const albumVirtual = useVirtualWindow(albumListRef, albumData?.tracks.length ?? 0, 54, (albumData?.tracks.length ?? 0) > 60);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
   // Активный трек открытого альбома — для честной индикации «играет/пауза» в списке дорожек
   const albumCurrentTrack = useMemo(() => {
@@ -1031,8 +1035,10 @@ export function InfiniteFeed({
                   </button>
                 </div>
 
-                <ul className="card divide-y divide-line/60 p-1.5">
-                  {albumData.tracks.map((tr, i) => {
+                <ul ref={albumListRef} className="card divide-y divide-line/60 p-1.5">
+                  {albumVirtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: albumVirtual.padTop }} />}
+                  {albumData.tracks.slice(albumVirtual.start, albumVirtual.end).map((tr, j) => {
+                    const i = j + albumVirtual.start;
                     const trCached = cachedIds.has(itemStationId(tr.id)) || cachedIds.has(tr.id);
                     const trSid = itemStationId(tr.id);
                     const trCur = !!activeStation && (activeStation.id === trSid || activeStation.id === tr.id);
@@ -1071,6 +1077,7 @@ export function InfiniteFeed({
                       </li>
                     );
                   })}
+                  {albumVirtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: albumVirtual.padBottom }} />}
                 </ul>
               </>
             ) : null}
