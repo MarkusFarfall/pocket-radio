@@ -2672,6 +2672,10 @@ class Engine {
     if (!failedSt || !this.wantsPlayback || this.state.fallback) return;
     const failedId = failedSt.id;
     this.failedIds.add(failedId);
+    // Аудит №109: битые треки Audius больше не предлагаются в ленте в этой сессии
+    if (failedId.startsWith("audius:")) {
+      import("./audius").then((m) => m.markAudiusTrackDead(failedId)).catch(() => undefined);
+    }
 
     const isPlaylistTrack = failedId.startsWith("pli:");
     const isSurprise = this.state.sourceContext?.kind === "surprise";

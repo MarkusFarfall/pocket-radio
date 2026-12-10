@@ -49,6 +49,13 @@ function artworkOf(track: AudiusTrack): string | undefined {
   return art["480x480"] || art["1000x1000"] || art["150x150"];
 }
 
+/** Аудит №109: битые треки Audius (ошибка воспроизведения) не предлагаются повторно в этой сессии. */
+const deadAudiusTracks = new Set<string>();
+
+export function markAudiusTrackDead(id: string) {
+  deadAudiusTracks.add(id.replace(/^audius:/, ""));
+}
+
 function mapTrack(track: AudiusTrack): DiscoveredMusicTrack | null {
   if (!track?.id || !track.title) return null;
   if (track.is_streamable === false || track.is_unlisted === true || track.is_delete === true || track.is_available === false) return null;
@@ -131,6 +138,7 @@ export async function searchAudiusTracks(options: AudiusSearchOptions): Promise<
     .filter((track): track is DiscoveredMusicTrack => !!track)
     .filter((track) => {
       if (seen.has(track.id)) return false;
+      if (deadAudiusTracks.has(track.id.replace(/^audius:/, ""))) return false; // аудит №109
       seen.add(track.id);
       return true;
     });

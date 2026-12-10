@@ -166,13 +166,30 @@ function jsonp<T>(url: string): Promise<T> {
   });
 }
 
+class ItunesRateLimited extends Error {}
+
 async function itunes<T>(url: string, signal?: AbortSignal): Promise<T> {
-  try {
+  const attempt = async (): Promise<T> => {
     const r = await fetch(url, { signal });
+    if (r.status === 429) throw new ItunesRateLimited("Apple ограничил частоту запросов — подождите минуту и повторите");
     if (!r.ok) throw new Error(`Сервер ответил ${r.status}`);
     return (await r.json()) as T;
+  };
+  try {
+    return await attempt();
   } catch (e) {
     if (signal?.aborted) throw e;
+    // Аудит №57: на 429 одна тихая повторная попытка через 1.2 с; jsonp при лимите бессмыслен.
+    if (e instanceof ItunesRateLimited) {
+      await new Promise((res) => setTimeout(res, 1200));
+      if (signal?.aborted) throw e;
+      try {
+        return await attempt();
+      } catch (e2) {
+        if (e2 instanceof ItunesRateLimited || signal?.aborted) throw e2;
+        return jsonp<T>(url);
+      }
+    }
     return jsonp<T>(url); // запасной путь, если CORS закрыт
   }
 }

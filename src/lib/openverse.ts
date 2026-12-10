@@ -11,7 +11,8 @@ import {
   type DiscoveredMusicSearch,
 } from "./discoveredMusic";
 
-const API = "https://api.openverse.org/v1/audio/";
+// Аудит №18: Openverse только через same-origin прокси (api/openverse.ts)
+const API = "/api/openverse?";
 const PAGE_SIZE = 20;
 const SUPPORTED_FORMATS = new Set(["mp3", "mp31", "mp32", "mpeg", "ogg", "oga", "opus", "wav", "flac", "m4a", "aac"]);
 

@@ -240,7 +240,8 @@ export function InfiniteFeed({
         }
 
         setItems((prev) => {
-          const next = reset ? res.items : [...prev, ...res.items];
+          // Аудит №82/91/127: DOM и сессия ограничены 300 записями (окно доскролла продолжает добирать новые)
+          const next = reset ? res.items.slice(0, 300) : [...prev, ...res.items].slice(-300);
           setSavedFeedSession({
             key: sessionKey,
             items: next,
@@ -354,12 +355,15 @@ export function InfiniteFeed({
   const [showEps, setShowEps] = useState<Episode[]>([]);
   const [loadingShow, setLoadingShow] = useState(false);
   const [showSubCount, setShowSubCount] = useState("10");
+  // Аудит №58: выпуски показываются порциями по 40 вместо безлимитного среза
+  const [epsLimit, setEpsLimit] = useState(40);
 
   useEffect(() => {
     if (!openedShow || !online) return;
     const ctl = new AbortController();
     setLoadingShow(true);
     setShowEps([]);
+    setEpsLimit(40);
     showEpisodes(openedShow.show, openedShow.country, ctl.signal, 80)
       .then((eps) => {
         if (!ctl.signal.aborted) setShowEps(eps);
@@ -593,7 +597,8 @@ export function InfiniteFeed({
           }}
         >
           <div className="overflow-hidden">
-            <div className="card mt-1 space-y-3.5 p-3.5 sm:p-4">
+            {/* Аудит №17: на телефоне панель фильтров прокручивается внутри, а не обрезается экраном */}
+            <div className="card mt-1 max-h-[62dvh] space-y-3.5 overflow-y-auto p-3.5 sm:max-h-none sm:p-4 sm:overflow-visible">
               <div className="grid gap-3.5 md:grid-cols-3">
                 <div>
                   <div className="eyebrow mb-2">Формат карточек</div>
@@ -743,7 +748,13 @@ export function InfiniteFeed({
       </div>
 
       {/* Содержимое бесконечной ленты */}
-      {initialLoading ? (
+      {/* Аудит №107: при смене запроса старая лента НЕ стирается — скелетон только для пустой ленты */}
+      {initialLoading && items.length > 0 && (
+        <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2 text-xs font-semibold text-muted" role="status">
+          <Loader2 size={13} className="animate-spin" /> Обновляем ленту…
+        </div>
+      )}
+      {initialLoading && items.length === 0 ? (
         <div className={cn(layout === "cards" ? "grid gap-3 sm:grid-cols-2 sm:gap-3.5" : "card divide-y divide-line/60 p-1.5")}>
           {Array.from({ length: 8 }, (_, i) =>
             layout === "cards" ? (
@@ -905,11 +916,11 @@ export function InfiniteFeed({
               ) : showEps.length === 0 ? (
                 <div className="p-8 text-center text-sm text-muted">Выпуски не найдены.</div>
               ) : (
-                showEps.slice(0, 40).map((ep, i) => {
+                showEps.slice(0, epsLimit).map((ep, i) => {
                   const epItem = episodeToItem(ep);
                   const epCached = cachedIds.has(itemStationId(epItem.id)) || cachedIds.has(epItem.id);
                   return (
-                    <div key={ep.id} className="row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2">
+                    <div key={ep.id} className="row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 56px" }}>
                       <button
                         type="button"
                         onClick={() => void playEpisodes(showEps, i)}
@@ -943,6 +954,13 @@ export function InfiniteFeed({
                     </div>
                   );
                 })
+              )}
+              {showEps.length > epsLimit && (
+                <div className="flex justify-center p-3">
+                  <button type="button" className="btn btn-ghost" onClick={() => setEpsLimit((n) => n + 40)}>
+                    Показать ещё {Math.min(40, showEps.length - epsLimit)} из {showEps.length}
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1001,8 +1019,8 @@ export function InfiniteFeed({
                         handlePlayEntry(albumCurrentTrack);
                         return;
                       }
+                      // Аудит №108: трек играет прямо в модалке релиза — остров плеера виден снизу
                       playFeedQueue(albumData.tracks, albumData.tracks[0], albumData.title, false);
-                      setOpenedAlbum(null);
                     }}
                   >
                     {albumCurrentTrack && playStatus === "playing" ? (
@@ -1136,6 +1154,7 @@ function FeedCard({
 }: {
   entry: FeedItem;
   idx: number;
+  // (ниже — стили content-visibility, аудит №82)
   cached: boolean;
   activeStation?: Station | null;
   playStatus?: PlayStatus;
@@ -1151,7 +1170,7 @@ function FeedCard({
     return (
       <article
         className="hero-soft card-hover rise flex flex-col justify-between overflow-hidden rounded-[var(--r-card)] sm:gap-4 sm:p-4.5"
-        style={{ ["--h" as string]: hueOf(entry.title), ["--i" as string]: Math.min(idx % 10, 8) }}
+        style={{ ["--h" as string]: hueOf(entry.title), ["--i" as string]: Math.min(idx % 10, 8), contentVisibility: "auto", containIntrinsicSize: "auto 180px" }}
       >
         <div className="flex flex-col sm:flex-row sm:items-start sm:gap-3.5">
           <button

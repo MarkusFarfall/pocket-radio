@@ -64,8 +64,16 @@ const archiveFileProxy = {
   rewrite: rewriteArchiveFile,
 };
 
+const openverseProxy = {
+  target: "https://api.openverse.org",
+  changeOrigin: true,
+  secure: true,
+  rewrite: (path: string) => path.replace(/^\/api\/openverse/, "/v1/audio/"),
+};
+
 const proxy = {
   "/api/radio-browser": radioBrowserProxy,
+  "/api/openverse": openverseProxy,
   "/api/radio-garden": radioGardenProxy,
   "/api/archive-file": archiveFileProxy,
 };

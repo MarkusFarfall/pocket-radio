@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, Check, ChevronDown, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff,
+  ArrowLeft, Check, ChevronDown, RotateCcw, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useVirtualWindow } from "../ui/virtualWindow";
@@ -13,6 +13,7 @@ import {
   ARCHIVE_GENRES,
   COLLECTIONS,
   albumTracks,
+  ensureAlbumMeta,
   searchAlbums,
   searchTextAlbums,
   type Album,
@@ -28,7 +29,7 @@ import { PACKS, type Pack } from "../../lib/packs";
 import { gotoPlaylist, openPicker } from "../../lib/picker";
 import { player } from "../../lib/player";
 import { itemToStation } from "../../lib/playlistModel";
-import { createPlaylist, stationToItem } from "../../lib/playlists";
+import { createPlaylist, deletePlaylist, listPlaylists, stationToItem } from "../../lib/playlists";
 import { episodeToItem, playEpisodes, searchEpisodes, showEpisodes, type Episode } from "../../lib/podcasts";
 import {
   loadCountries,
@@ -936,9 +937,14 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [show, setShow] = useState<Show | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loadingShow, setLoadingShow] = useState(false);
+  // Аудит №57: 429 и другие сбои Apple — честная плашка с причиной и «Повторить»
+  const [podErr, setPodErr] = useState<string | null>(null);
+  const [podNonce, setPodNonce] = useState(0);
   const [subModal, setSubModal] = useState(false);
   const [subCount, setSubCount] = useState("10");
   const [eq, setEq] = useState("");
+  // Аудит №20: подписка не создаёт дубликат плейлиста, у подписки есть «Отписаться»
+  const [subscribedId, setSubscribedId] = useState<string | null>(null);
   const showRef = useRef(setShow);
   showRef.current = setShow;
 
@@ -953,6 +959,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
     const ctl = new AbortController();
     const term = q.trim() || topic || "подкаст";
     setLoading(true);
+    setPodErr(null);
     const t = window.setTimeout(async () => {
       try {
         if (what === "shows") {
@@ -962,10 +969,11 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
           const r = await searchEpisodes(term, country, ctl.signal);
           if (!ctl.signal.aborted) setFoundEps(r);
         }
-      } catch {
+      } catch (e) {
         if (!ctl.signal.aborted) {
           setShows([]);
           setFoundEps([]);
+          setPodErr(e instanceof Error ? e.message : "Поиск подкастов не ответил");
         }
       } finally {
         if (!ctl.signal.aborted) setLoading(false);
@@ -975,10 +983,19 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [p.online, q, topic, what, country]);
+  }, [p.online, q, topic, what, country, podNonce]);
 
   useEffect(() => {
-    if (!show || !p.online) return;
+    if (!show) {
+      setSubscribedId(null);
+      return;
+    }
+    // Аудит №20: если плейлист подписки уже есть — не предлагаем создавать второй
+    void listPlaylists().then((lists) => {
+      const existing = lists.find((l) => l.follow?.showId === show.id);
+      setSubscribedId(existing?.id ?? null);
+    }).catch(() => undefined);
+    if (!p.online) return;
     const ctl = new AbortController();
     setLoadingShow(true);
     setEpisodes([]);
@@ -1008,6 +1025,14 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
 
   const subscribeShow = async () => {
     if (!show) return;
+    const existing = (await listPlaylists()).find((l) => l.follow?.showId === show.id);
+    if (existing) {
+      // Аудит №20: подписка уже есть — дубликат не создаём
+      setSubModal(false);
+      setSubscribedId(existing.id);
+      toast(`Вы уже подписаны на «${show.name}»`, "info", { label: "Открыть", run: () => gotoPlaylist(existing.id) });
+      return;
+    }
     const take = subCount === "all" ? episodes : episodes.slice(0, Number(subCount) || 10);
     const created = await createPlaylist(show.name, take.map(episodeToItem), {
       desc: show.artist,
@@ -1022,11 +1047,20 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
         checkedAt: Date.now(),
       },
     });
+    setSubscribedId(created.id);
     setSubModal(false);
     toast(`Подписка «${show.name}» создана`, "ok", {
       label: "Открыть",
       run: () => gotoPlaylist(created.id),
     });
+  };
+
+  /** Аудит №20: отписка = удаление плейлиста подписки. */
+  const unsubscribeShow = async () => {
+    if (!subscribedId || !show) return;
+    await deletePlaylist(subscribedId);
+    setSubscribedId(null);
+    toast(`Подписка «${show.name}» отменена`, "info");
   };
 
   if (show) {
@@ -1048,9 +1082,20 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
               {show.episodes ? ` · ${show.episodes} серий` : ""}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button className="btn btn-ink btn-pill" disabled={loadingShow} onClick={() => setSubModal(true)}>
-                <Plus size={16} /> Подписаться
-              </button>
+              {subscribedId ? (
+                <>
+                  <button className="btn btn-ink btn-pill" onClick={() => gotoPlaylist(subscribedId)}>
+                    <Check size={16} /> Вы подписаны
+                  </button>
+                  <button className="btn btn-ghost btn-pill" onClick={() => void unsubscribeShow()}>
+                    Отписаться
+                  </button>
+                </>
+              ) : (
+                <button className="btn btn-ink btn-pill" disabled={loadingShow} onClick={() => setSubModal(true)}>
+                  <Plus size={16} /> Подписаться
+                </button>
+              )}
               {episodes.length > 0 && (
                 <button className="btn btn-ghost btn-pill bg-current/10" onClick={() => void playEpisodes(episodes, 0)}>
                   <Play size={15} fill="currentColor" strokeWidth={0} /> Слушать свежий
@@ -1177,7 +1222,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-5">
           {Array.from({ length: 10 }, (_, i) => (
             <div key={i} className="space-y-2.5">
               <i className="skeleton block aspect-square w-full rounded-[24%]" />
@@ -1187,10 +1232,20 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
           ))}
         </div>
       ) : what === "shows" ? (
-        shows.length === 0 ? (
+        podErr && !loading ? (
+          <div className="card flex flex-wrap items-center gap-3 p-3.5 text-sm" role="alert">
+            <WifiOff size={18} className="shrink-0 text-bad" />
+            <div className="min-w-0 flex-1">
+              <b>Поиск не удался.</b> <span className="text-muted">{podErr}</span>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setPodNonce((n) => n + 1)}>
+              <RotateCcw size={14} /> Повторить
+            </button>
+          </div>
+        ) : shows.length === 0 ? (
           <EmptyState icon={Mic2} title="Подкасты не найдены" text="Попробуйте другое название или смените страну магазина." />
         ) : (
-          <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-5">
             {shows.map((s, i) => (
               <button key={s.id} onClick={() => setShow(s)} className="group rise text-left" style={{ ["--i" as string]: Math.min(i, 12) }}>
                 <Cover s={{ name: s.name, logo: s.art }} size="fill" className="transition-transform duration-500 group-hover:scale-[1.03]" />
@@ -1250,6 +1305,31 @@ function playTrackItems(items: PlaylistItem[], startIdx: number, title: string, 
   void player.play(start, stations.map((s) => s.id), { sourceContext: { kind: "album", title } });
 }
 
+/** Аудит №61: у релизов без обложки подтягиваем настоящую обложку через ensureAlbumMeta. */
+function fillAlbumCovers(albums: Album[], signal: AbortSignal) {
+  const missing = albums.filter((a) => !a.cover).slice(0, 12);
+  if (!missing.length) return;
+  Promise.all(
+    missing.map(async (a) => {
+      try {
+        const m = await ensureAlbumMeta(a.id);
+        return m.cover ? { id: a.id, cover: m.cover } : null;
+      } catch {
+        return null;
+      }
+    }),
+  ).then((ups) => {
+    if (signal.aborted) return;
+    const patch = new Map(ups.filter((u): u is { id: string; cover: string } => !!u).map((u) => [u.id, u.cover] as const));
+    if (!patch.size) return;
+    // setAlbums живёт в компоненте — патчим через глобальный реестр подпиской ниже
+    albumCoverPatches.dispatchEvent(new CustomEvent("patch", { detail: patch }));
+  });
+}
+
+/** Мостик между fillAlbumCovers и состоянием Collections. */
+const albumCoverPatches = new EventTarget();
+
 function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [q, setQ] = useState("");
   const [mode, setMode] = useState<"artist" | "track" | "all">("artist");
@@ -1258,6 +1338,19 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [tracksRes, setTracksRes] = useState<DiscoveredMusicTrack[]>([]);
   const [loading, setLoading] = useState(true);
+  // Аудит №19/106: «Источники не отвечают» + «Повторить»; №57: честная ошибка Apple 429
+  const [srcErr, setSrcErr] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  useEffect(() => {
+    // Аудит №61: обложки, добытые ensureAlbumMeta, вплетаются в сетку
+    const onPatch = (e: Event) => {
+      const patch = (e as CustomEvent<Map<string, string>>).detail;
+      if (patch) setAlbums((prev) => prev.map((a) => (patch.has(a.id) ? { ...a, cover: patch.get(a.id)! } : a)));
+    };
+    albumCoverPatches.addEventListener("patch", onPatch);
+    return () => albumCoverPatches.removeEventListener("patch", onPatch);
+  }, []);
 
   const [openAlbum, setOpenAlbum] = useState<Album | null>(null);
   const [albumData, setAlbumData] = useState<AlbumContents | null>(null);
@@ -1274,6 +1367,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
     if (!p.online) return;
     const ctl = new AbortController();
     setLoading(true);
+    setSrcErr(null);
     const delay = q.trim() ? 360 : 40;
     const t = window.setTimeout(async () => {
       try {
@@ -1281,25 +1375,37 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
           const term = q.trim() || col.title;
           const scope = mode === "artist" ? "artist" : "all";
           const jobs: Promise<DiscoveredMusicTrack[]>[] = [];
-          if (src === "all" || src === "audius") jobs.push(searchAudiusTracks({ text: term, page: 1, signal: ctl.signal }).then((r) => r.tracks).catch(() => []));
-          if (src === "all" || src === "openverse") jobs.push(searchOpenverseTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks).catch(() => []));
-          if (src === "all" || src === "commons") jobs.push(searchCommonsTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks).catch(() => []));
+          let failed = 0, total = 0, lastErr: unknown = null;
+          const job = (p: Promise<DiscoveredMusicTrack[]>) => {
+            total++;
+            return p.catch((e: unknown) => { failed++; lastErr = e; return [] as DiscoveredMusicTrack[]; });
+          };
+          if (src === "all" || src === "audius") jobs.push(job(searchAudiusTracks({ text: term, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
+          if (src === "all" || src === "openverse") jobs.push(job(searchOpenverseTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
+          if (src === "all" || src === "commons") jobs.push(job(searchCommonsTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
           const merged = (await Promise.all(jobs)).flat();
-          if (!ctl.signal.aborted) setTracksRes(merged);
+          if (!ctl.signal.aborted) {
+            // Аудит №19/106: все выбранные источники не ответили — явное состояние с «Повторить»
+            setSrcErr(failed === total && total > 0 ? (lastErr instanceof Error ? lastErr.message : null) : null);
+            setTracksRes(merged);
+          }
         } else if (q.trim()) {
           const matchedGenre = ARCHIVE_GENRES.find((g) => g.label.toLowerCase() === q.trim().toLowerCase());
           const page = matchedGenre
             ? await searchAlbums(matchedGenre.query, 1, ctl.signal)
             : await searchTextAlbums(q.trim(), mode === "artist" ? "artist" : "all", 1, ctl.signal);
           if (!ctl.signal.aborted) setAlbums(page.albums);
+          fillAlbumCovers(page.albums, ctl.signal);
         } else {
           const page = await searchAlbums(col.query, 1, ctl.signal);
           if (!ctl.signal.aborted) setAlbums(page.albums);
+          fillAlbumCovers(page.albums, ctl.signal);
         }
-      } catch {
+      } catch (e) {
         if (!ctl.signal.aborted) {
           setAlbums([]);
           setTracksRes([]);
+          setSrcErr(e instanceof Error ? e.message : "Источники не отвечают");
         }
       } finally {
         if (!ctl.signal.aborted) setLoading(false);
@@ -1309,7 +1415,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [p.online, q, mode, src, col, showDirectTracks]);
+  }, [p.online, q, mode, src, col, showDirectTracks, retryNonce]);
 
   useEffect(() => {
     if (!openAlbum) {
@@ -1356,7 +1462,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
         <div className="flex min-w-0 flex-1 gap-3">
           <Info size={19} className="mt-0.5 shrink-0 text-accent" />
           <p className="leading-relaxed text-muted">
-            <b className="text-ink">О каталоге.</b> Здесь — открытые источники: Internet Archive, Audius, Openverse и Wikimedia Commons. Слушайте онлайн или сохраняйте в плейлист для офлайна.
+            <b className="text-ink">О каталоге.</b> Здесь — открытые источники: Internet Archive, Audius, Openverse и Wikimedia Commons. Онлайн слушается прямо из сети; офлайн играют только те треки, которые вы явно скачали в плеер или добавили в офлайн-плейлист — поиск сам ничего не сохраняет.
           </p>
         </div>
         {p.onOpenFeed && (
@@ -1409,6 +1515,17 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
         </div>
       </div>
 
+      {srcErr && !loading && (
+        <div className="card flex flex-wrap items-center gap-3 p-3.5 text-sm" role="alert">
+          <WifiOff size={18} className="shrink-0 text-bad" />
+          <div className="min-w-0 flex-1">
+            <b>Источники не отвечают.</b> <span className="text-muted">{srcErr || "Поиск не дал результата — сеть или каталог временно недоступны."}</span>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setRetryNonce((n) => n + 1)}>
+            <RotateCcw size={14} /> Повторить
+          </button>
+        </div>
+      )}
       {showDirectTracks ? (
         <div className="card divide-y divide-line/60 p-1.5">
           {loading ? (
@@ -1468,7 +1585,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
         <div>
           <div className="eyebrow mb-3">{q.trim() ? `Результаты: «${q.trim()}»` : col.title}</div>
           {loading ? (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-4">
               {Array.from({ length: 8 }, (_, i) => (
                 <div key={i} className="space-y-2.5">
                   <i className="skeleton block aspect-square w-full rounded-[24%]" />
@@ -1480,7 +1597,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
           ) : albums.length === 0 ? (
             <EmptyState icon={Disc3} title="Релизы не найдены" text="Попробуйте переключить режим на «Трек» или выбрать другую коллекцию." />
           ) : (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-4">
               {albums.map((c, i) => (
                 <button key={c.id} onClick={() => setOpenAlbum(c)} className="group rise text-left" style={{ ["--i" as string]: Math.min(i, 12) }}>
                   <Cover
@@ -1571,9 +1688,20 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                   >
                     <Shuffle size={16} /> Перемешать
                   </button>
-                  <button className={cn("btn btn-pill", selecting ? "btn-tint" : "btn-ghost")} onClick={() => setSelecting(!selecting)}>
+                  <button className={cn("btn btn-pill", selecting ? "btn-tint" : "btn-ghost")} onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>
                     <Check size={16} /> Выбрать треки
                   </button>
+                  {selecting && albumData && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-pill"
+                      onClick={() =>
+                        setPicked((prev) => (prev.size === albumData.tracks.length ? new Set() : new Set(albumData.tracks.map((_, i) => i))))
+                      }
+                    >
+                      {picked.size === albumData.tracks.length ? "Снять выбор" : "Выбрать все"}
+                    </button>
+                  )}
                 </div>
 
                 <ul ref={albumListRef} className="card divide-y divide-line/60 p-1.5">
