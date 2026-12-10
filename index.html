@@ -12,6 +12,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Pocket Radio" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Главный шрифт и герой витрины — preload: это LCP первого экрана (аудит №29/81) -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/onest-cyrillic-wght-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/onest-latin-wght-normal.woff2" crossorigin />
+    <link rel="preload" as="image" href="/globe-hero.jpg" fetchpriority="high" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180.png" />
     <!-- Статический каркас (аудит №5): первый кадр появляется сразу, даже пока бандл едет по 3G.

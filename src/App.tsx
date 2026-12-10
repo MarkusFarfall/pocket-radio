@@ -6,7 +6,10 @@ import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
 import { MiniPlayer } from "./design/player/MiniPlayer";
 import { GlobeOverlay } from "./design/globe/GlobeOverlay";
-import { Stage } from "./design/player/Stage";
+// Stage — тяжёлый полноэкранный плеер, на первом кадре не нужен: ленивый чанк (аудит №27)
+import type { Stage as StageComponent } from "./design/player/Stage";
+const StageLazy = lazy(() => import("./design/player/Stage").then((m) => ({ default: m.Stage })));
+// type-only: не тянет чанк, сохраняет типы пропсов
 import { Home, HomeEmpty } from "./design/views/Home";
 import { StationForm, StationMenu } from "./design/modals/Station";
 import { AccountModal, AuthModal } from "./design/modals/Account";
@@ -54,6 +57,7 @@ const loadStats = () => import("./design/views/Stats").then((m) => ({ default: m
 const loadSettings = () => import("./design/views/Settings").then((m) => ({ default: m.Settings }));
 const loadEqualizerModal = () => import("./design/player/EqualizerModal").then((m) => ({ default: m.EqualizerModal }));
 const loadShareModals = () => import("./design/modals/Share");
+const loadStage = () => import("./design/player/Stage");
 
 const Catalog = lazy(loadCatalog);
 const Playlists = lazy(loadPlaylists);
@@ -182,6 +186,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     let cancelled = false;
     const warm = () => {
       if (cancelled) return;
+      // Медленные сети и режим экономии трафика не греем: 123 КБ gz чанков дороже первого кадра (аудит №79)
+      const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+      if (conn?.saveData || /(^|-)(slow-)?2g|3g$/i.test(conn?.effectiveType ?? "")) return;
       void Promise.allSettled([
         loadCatalog(),
         loadPlaylists(),
@@ -190,19 +197,27 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         loadStats(),
         loadEqualizerModal(),
         loadShareModals(),
+        loadStage(),
       ]);
     };
-    if (w.requestIdleCallback) {
-      const id = w.requestIdleCallback(warm, { timeout: 1400 });
+    const arm = () => {
+      if (w.requestIdleCallback) {
+        const id = w.requestIdleCallback(warm, { timeout: 4500 });
+        return () => {
+          cancelled = true;
+          w.cancelIdleCallback?.(id);
+        };
+      }
+      const timer = window.setTimeout(warm, 1500);
       return () => {
         cancelled = true;
-        w.cancelIdleCallback?.(id);
+        window.clearTimeout(timer);
       };
-    }
-    const timer = window.setTimeout(warm, 500);
+    };
+    if (document.readyState === "complete") return arm();
+    window.addEventListener("load", arm, { once: true });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, []);
 
@@ -1198,7 +1213,7 @@ function MiniPlayerConnected({
 function StageConnected({
   baseSnap,
   ...rest
-}: Omit<React.ComponentProps<typeof Stage>, "p"> & {
+}: Omit<React.ComponentProps<typeof StageComponent>, "p"> & {
   baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
 }) {
   const pt = usePlayerTimeActive(rest.open);
@@ -1206,6 +1221,10 @@ function StageConnected({
     () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
     [baseSnap, pt.position, pt.duration]
   );
-  return <Stage {...rest} p={snap} />;
+  return rest.open ? (
+    <Suspense fallback={null}>
+      <StageLazy {...rest} p={snap} />
+    </Suspense>
+  ) : null;
 }
 

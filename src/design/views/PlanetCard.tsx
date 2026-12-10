@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
-import type { HubWorkerPayload } from "./hubWorker";
 
 /**
  * «Радио планета» — витрина Глобуса эфира на Главной.
@@ -27,7 +26,7 @@ const fmtTime = (tz: string): string => {
 export function PlanetCard({ onOpen }: { onOpen: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
-  const [stats, setStats] = useState<HubWorkerPayload["stats"]>(null);
+  const [stats, setStats] = useState<{ cities: number; countries: number; stations: number } | null>(null);
   const [top, setTop] = useState<CityRow[]>([]);
   const [tick, setTick] = useState(0);
 
@@ -42,14 +41,20 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
 
   useEffect(() => {
     if (!inView) return;
-    const worker = new Worker(new URL("./hubWorker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e: MessageEvent<HubWorkerPayload>) => {
-      setStats(e.data.stats);
-      setTop(e.data.top);
-      worker.terminate();
+    // Три цифры и топ городов приходят из компактного файла (892 Б), собранного на билде:
+    // слепок городов (1.5 МБ) больше не качается ради подписи на витрине (аудит №28/128).
+    let live = true;
+    void fetch("/data/hubs-stats.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { cities: number; countries: number; stations: number; top14?: Array<{ name: string; tz: string; count: number }> } | null) => {
+        if (!live || !d) return;
+        setStats({ cities: d.cities, countries: d.countries, stations: d.stations });
+        setTop(d.top14 ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
     };
-    worker.postMessage("load");
-    return () => worker.terminate();
   }, [inView]);
 
   useEffect(() => {
@@ -77,13 +82,16 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
         onClick={onOpen}
         aria-label="Открыть глобус эфира — вращайте планету и слушайте станции всего мира"
         className="group relative block h-[232px] w-full overflow-hidden rounded-[28px] border border-line text-left shadow-[0_24px_70px_-32px_rgb(0_0_0/0.8)] transition-transform duration-500 active:scale-[0.985] sm:h-[264px]"
-        style={{ transitionTimingFunction: "var(--spring)" }}
+        style={{ transitionTimingFunction: "var(--spring)", background: "radial-gradient(120% 90% at 30% 20%, #16324f 0%, #0a1a2e 52%, #050b14 100%)" }}
       >
-        {/* реальный скрин WebGL-глобуса */}
+        {/* реальный скрин WebGL-глобуса; фон-градиент не даёт пустой серой плашки на медленной сети */}
         <img
           src="/globe-hero.jpg"
           alt=""
-          loading="lazy"
+          width={1024}
+          height={640}
+          fetchPriority="high"
+          decoding="async"
           className="absolute inset-0 h-full w-full scale-[1.02] object-cover transition-transform duration-[1.6s] group-hover:scale-[1.06]"
           style={{ objectPosition: "58% 42%" }}
         />

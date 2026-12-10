@@ -112,7 +112,8 @@ export const Cover = memo(function Cover({
   useEffect(() => {
     setReady(false);
   }, [logo]);
-  const imgLoading = playing || motion ? "eager" : "lazy";
+  // eager только у играющей станции: анимация обложки не должна заставлять все плитки каталога грузиться сразу (аудит №83)
+  const imgLoading = playing ? "eager" : "lazy";
 
   // Явно заданный глиф уважаем; автоматически нотный стан для vod не подставляем —
   // вместо «дурацкой заглушки» рисуем генеративную плитку (цвет + буква) в стиле сайта.

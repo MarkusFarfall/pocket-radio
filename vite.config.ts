@@ -117,7 +117,10 @@ export default defineConfig({
             if (id.includes("/lucide-react/")) return "vendor-icons";
             if (id.includes("/hls.js/")) return "vendor-hls";
             if (id.includes("/qrcode/")) return "vendor-qr";
+            if (id.includes("/tailwind-merge/")) return "vendor-twmerge";
+            return undefined;
           }
+
         },
       },
     },

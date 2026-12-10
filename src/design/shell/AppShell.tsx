@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import {
   ChevronRight,
   CloudOff,
@@ -20,7 +20,8 @@ import type { AuthUser } from "../types";
 import { MOBILE_PRIMARY, NAV, type Tab } from "../nav";
 import { Avatar, Logo } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
-import { DynamicBackground } from "../ui/DynamicBackground";
+// Фон — WebGL-сцены (~100 КБ): первый кадр не ждёт их (аудит №27)
+const DynamicBackground = lazy(() => import("../ui/DynamicBackground").then((m) => ({ default: m.DynamicBackground })));
 import { setAppearance, useAppearance, useResolvedTheme } from "../theme";
 import { useCompactPlayer } from "../player/MiniPlayer";
 import { safeStorage } from "../../lib/safeStorage";
@@ -145,7 +146,9 @@ export function AppShell(p: ShellProps) {
     <>
       {shellDynActive && (
         <>
-          <DynamicBackground variant="shell" paused={!!p.stageOpen} className="fixed inset-0 z-0" />
+          <Suspense fallback={null}>
+            <DynamicBackground variant="shell" paused={!!p.stageOpen} className="fixed inset-0 z-0" />
+          </Suspense>
           <div
             aria-hidden="true"
             className="pointer-events-none fixed inset-0 z-[1] transition-colors duration-700"

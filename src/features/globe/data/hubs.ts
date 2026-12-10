@@ -140,10 +140,16 @@ export class HubIndex {
 let cached: Promise<HubIndex> | null = null;
 
 /**
- * Загрузка предсобранного слепка. В Pocket Radio вместо динамического импорта можно
- * положить файл в /public/data/world-hubs.json и подтягивать fetch'ем (Service Worker закэширует).
+ * Слепок городов живёт в /data/world-hubs.json (публичный путь, один экземпляр):
+ * раньше JSON попадал в два разных чанка (view + воркер) — двойные 195 КБ gzip (аудит №28).
+ * fetch + HTTP-кэш + SW-кэш: одна копия на все точки использования.
  */
 export function loadHubs(): Promise<HubIndex> {
-  cached ??= import("./world-hubs.json").then((m) => new HubIndex((m.default ?? m) as unknown as RawSnapshot));
+  cached ??= fetch("/data/world-hubs.json")
+    .then((r) => {
+      if (!r.ok) throw new Error(`hubs ${r.status}`);
+      return r.json() as Promise<RawSnapshot>;
+    })
+    .then((raw) => new HubIndex(raw));
   return cached;
 }
