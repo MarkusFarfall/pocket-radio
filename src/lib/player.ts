@@ -33,6 +33,7 @@ import {
 } from "./equalizer";
 
 import { safeStorage } from "./safeStorage";
+import { describeHlsDetails, describeMediaError } from "./mediaErrorText";
 export type Status = "idle" | "loading" | "playing" | "paused" | "buffering" | "error";
 export type EqualizerAvailability = "idle" | "checking" | "available" | "unavailable" | "unsupported";
 
@@ -1178,7 +1179,7 @@ class Engine {
       }
       if (this.retryLive(station, my)) return;
       if (this.retryPlaylistTrack(station, my)) return;
-      this.fail(err?.message || "Не удалось запустить поток", my);
+      this.fail(describeMediaError(err?.message, station.url) || "Не удалось запустить поток", my);
       return;
     }
     this.switching = false;
@@ -1243,7 +1244,7 @@ class Engine {
       }
       if (this.retryLive(station, my)) return true;
       if (this.retryPlaylistTrack(station, my)) return false;
-      this.fail(err?.message || "Не удалось воспроизвести поток", my);
+      this.fail(describeMediaError(err?.message, station.url), my);
       return false;
     }
   }
@@ -2127,7 +2128,7 @@ class Engine {
             hls.recoverMediaError();
           } else {
             this.logEvent("error", `HLS: ${d.details}`);
-            this.fail(`Ошибка HLS: ${d.details}`, my);
+            this.fail(describeHlsDetails(d.details), my);
           }
         });
         hls.loadSource(url);
@@ -2428,7 +2429,7 @@ class Engine {
         return;
       }
       if (this.retryPlaylistTrack(station, my)) return;
-      this.fail(err?.message || "Не удалось запустить трек", my);
+      this.fail(describeMediaError(err?.message, station.url) || "Не удалось запустить трек", my);
     } finally {
       finish();
     }

@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../lib/deleteMotion";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -32,7 +33,7 @@ export function useNow(active: boolean, step = 1000) {
   return now;
 }
 
-const reduced = () => document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => isMotionReduced(); // аудит v2 A11Y-17
 
 /**
  * Лента эфира — вместо полосы прогресса для прямого эфира (где перематывать нечего).
@@ -107,7 +108,8 @@ export function Waveform({ seed, position, duration, onSeek, bars = 72 }: { seed
           if (e.key === "ArrowRight") { e.preventDefault(); commit(Math.min(1, frac + 0.05)); }
           else if (e.key === "ArrowLeft") { e.preventDefault(); commit(Math.max(0, frac - 0.05)); }
           else if (e.key === "Home") { e.preventDefault(); commit(0); }
-          else if (e.key === "End") { e.preventDefault(); commit(1); }
+          // Аудит v2 m19: End не в самый конец — VOD-поток добирает хвост, отступаем 0.25 с
+          else if (e.key === "End") { e.preventDefault(); commit(Math.max(0, duration - 0.25)); }
         }}
       >
         {Array.from({ length: bars }, (_, i) => {

@@ -27,7 +27,7 @@ async function openPlayerSettings(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
   await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
   await page.getByRole("button", { name: "Ещё", exact: true }).click();

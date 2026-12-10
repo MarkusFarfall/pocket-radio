@@ -599,7 +599,9 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
       ...(sameYear ? {} : { year: "numeric" }),
     });
     const fmtEnd = dEnd.toLocaleDateString("ru", { day: "numeric", month: "short", year: "numeric" });
-    return `${fmtStart.replace(".", "")} — ${fmtEnd.replace(" г.", "")}`;
+    // аудит v2 F-11: год двузначным — период «Всё» не переносится на узких экранах
+    const short = (v: string) => v.replace(".", "").replace(/(\d{1,2}\s\S+)\s(\d{4})/, (_m, d, y) => `${d}.${String(y).slice(2)}`);
+    return `${short(fmtStart)} — ${short(fmtEnd.replace(" г.", ""))}`;
   }, [rangeStart, rangeEnd]);
 
   // Построение координат SVG для графика динамики
@@ -621,7 +623,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
               <div className="inline-flex items-center rounded-full border border-line bg-surface p-0.5">
                 <button
                   type="button"
-                  className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
+                  className="grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
                   aria-label="Предыдущий период"
                   title="Шаг назад во времени"
                   onClick={() => {
@@ -639,7 +641,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                     setPinnedIdx(null);
                   }}
                   className={cn(
-                    "px-2.5 text-xs font-semibold transition",
+                    "min-h-10 px-2.5 py-2 text-xs font-semibold transition",
                     windowOffset === 0 ? "text-muted" : "text-ink hover:underline"
                   )}
                   title="Вернуться к текущему периоду"
@@ -649,7 +651,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                 <button
                   type="button"
                   disabled={windowOffset === 0}
-                  className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-35"
+                  className="grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-35"
                   aria-label="Следующий период"
                   title="Шаг вперёд во времени"
                   onClick={() => {
@@ -758,14 +760,14 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                     <div className="mt-1 font-display text-xl font-bold tracking-tight sm:text-2xl">{persona.title}</div>
                     <p className="mt-1 text-xs leading-relaxed opacity-80 sm:text-sm">{persona.tagline}</p>
                   </div>
-                  <div className="flex shrink-0 -space-x-2.5">
-                    {topStations.slice(0, 3).map((t) => (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {topStations.slice(0, 3).map((t, i) => (
                       <Cover
                         key={t.s.stationId}
                         s={{ name: t.s.stationName ?? "", logo: t.s.stationLogo }}
                         size={44}
                         radius={28}
-                        className="ring-2 ring-[var(--hero-bg)]"
+                        className={cn("ring-2 ring-[var(--hero-bg)]", i === 2 && "max-sm:hidden")}
                       />
                     ))}
                   </div>
@@ -1567,7 +1569,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
             </Card>
 
             <Card title="Личные рекорды" hint="Максимумы за выбранный период" i={7}>
-              <dl className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 [&>div]:flex [&>div]:flex-col">
                 {(
                   [
                     [
@@ -1597,10 +1599,11 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                   ] as const
                 ).map(([I, label, val, detail]) => (
                   <div key={label} className="min-w-0 rounded-2xl bg-surface-2 p-3 sm:p-3.5">
-                    <I size={18} className="text-accent" />
-                    <dd className="mt-2 truncate font-display text-lg font-bold tracking-tight tnum sm:text-xl">{val}</dd>
-                    <dt className="mt-0.5 truncate text-xs font-semibold">{label}</dt>
-                    <p className="mt-0.5 truncate text-[0.68rem] text-muted">{detail}</p>
+                    <I size={18} className="order-1 text-accent" />
+                    {/* Аудит v2 A11Y-14: в <dl> термин (dt) идёт перед описанием (dd); визуально значение сверху */}
+                    <dt className="order-3 mt-0.5 truncate text-xs font-semibold">{label}</dt>
+                    <dd className="order-2 mt-2 truncate font-display text-lg font-bold tracking-tight tnum sm:text-xl">{val}</dd>
+                    <p className="order-4 mt-0.5 truncate text-[0.68rem] text-muted">{detail}</p>
                   </div>
                 ))}
               </dl>

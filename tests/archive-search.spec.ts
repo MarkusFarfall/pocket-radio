@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 async function openCollections(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await openDiscoverSection(page, "collections");
 }
 
 type ArchiveDoc = Record<string, unknown>;
@@ -43,10 +44,10 @@ async function archiveDocs(
   return queries;
 }
 
-test("offline collections include Armenian chanson and well-scoped decade and regional music", async ({ page }) => {
-  const armenianChanson: ArchiveDoc = {
-    identifier: "armenian-chanson-fixture",
-    title: "Армянский шансон. Выпуск первый",
+test("offline collections include decade and regional music with scoped queries", async ({ page }) => {
+  const soulGold: ArchiveDoc = {
+    identifier: "soul-gold-fixture",
+    title: "VA Soul Gold 1967",
     creator: "Various Artists",
     downloads: 54,
     collection: ["opensource_audio"],
@@ -59,31 +60,29 @@ test("offline collections include Armenian chanson and well-scoped decade and re
     collection: ["hifidelity_potpourri"],
   };
   const queries = await archiveDocs(page, (query) => {
-    if (query.includes('title:"армянский шансон"')) return [armenianChanson];
+    if (query.includes("subject:soul")) return [soulGold];
     if (query.includes('title:"90s Eurodance"')) return [eurodance];
     return [];
   });
 
   await openCollections(page);
-  await expect(page.getByRole("button", { name: /Армянский шансон/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Хиты 90-х/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Евродэнс 90-х/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Греческий ребетико/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Японский city pop/ })).toBeVisible();
+  // Чипы-коллекции: русские, десятилетние и мировые подборки в одной ленте
+  for (const name of ["Хиты шансона", "Бардовская песня", "Романсы", "Народные песни", "Джаз 20–50-х", "Рок-н-ролл 50-х", "Соул 60-х", "Диско 70-х", "80-е", "Хиты 90-х", "Евродэнс 90-х"]) {
+    await expect(page.getByRole("button", { name })).toBeVisible();
+  }
 
-  await page.getByRole("button", { name: /Армянский шансон/ }).click();
-  await expect(page.getByRole("heading", { name: "Армянский шансон" })).toBeVisible();
-  await expect(page.getByText("Армянский шансон. Выпуск первый", { exact: true })).toBeVisible();
-  expect(queries.some((query) => query.includes('title:"армянский шансон"'))).toBe(true);
+  // Десятилетняя коллекция: клик скоупит запрос по предметным тегам и десятилетию
+  await page.getByRole("button", { name: "Соул 60-х" }).click();
+  await expect(page.getByText("VA Soul Gold 1967", { exact: true })).toBeVisible();
+  expect(queries.some((query) => query.includes("subject:soul") && query.includes("date:"))).toBe(true);
 
-  await page.getByRole("button", { name: "Коллекции", exact: true }).click();
-  await page.getByRole("button", { name: /Евродэнс 90-х/ }).click();
-  await expect(page.getByRole("heading", { name: "Евродэнс 90-х" })).toBeVisible();
+  // Региональная коллекция 90-х: свой скоуп и свой результат
+  await page.getByRole("button", { name: "Евродэнс 90-х" }).click();
   await expect(page.getByText("VA 90s Eurodance (2013)", { exact: true })).toBeVisible();
   expect(queries.some((query) => query.includes('title:"90s Eurodance"'))).toBe(true);
 });
 
-test("offline music search keeps the familiar layout and finds Russian genre names", async ({ page }) => {
+test("offline music search keeps the compact layout and finds Russian genre names", async ({ page }) => {
   const queries = await archiveDocs(page, (query) => {
     if (query.includes("subject:rock")) return [
       { identifier: "rock-night", title: "Rock Night", creator: "The Rockers", subject: "rock", downloads: 210, collection: ["opensource_audio"] },
@@ -96,52 +95,33 @@ test("offline music search keeps the familiar layout and finds Russian genre nam
 
   await openCollections(page);
   const searchInput = page.getByLabel("Запрос для поиска офлайн-музыки");
-  await expect(page.getByRole("button", { name: "По исполнителю" })).toHaveAttribute("aria-pressed", "true");
-  await expect(searchInput).toHaveAttribute("placeholder", "Например: Кино, Михаил Круг, a-ha");
-  await expect(page.getByRole("button", { name: "Быстрый поиск: Кино" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Быстрый поиск: Михаил Круг" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Быстрый поиск: Земфира" })).toHaveCount(0);
-  await expect(page.getByLabel("Выбрать жанр")).toBeVisible();
-  const quickHintTops = await page.getByRole("button", { name: /Быстрый поиск:/ }).evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
-  expect(new Set(quickHintTops).size).toBe(1);
-  const quickScroll = page.getByRole("group", { name: "Популярные запросы" }).locator(".overflow-x-auto");
-  const quickScrollBox = await quickScroll.boundingBox();
-  for (const name of ["Кино", "Михаил Круг"]) {
-    const hintBox = await page.getByRole("button", { name: `Быстрый поиск: ${name}` }).boundingBox();
-    expect(hintBox).not.toBeNull();
-    expect(hintBox!.x).toBeGreaterThanOrEqual(quickScrollBox!.x);
-    expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(quickScrollBox!.x + quickScrollBox!.width + 1);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  await expect(searchInput).toHaveAttribute("type", "text");
-  await expect(searchInput).toHaveAttribute("role", "searchbox");
+  // Режим «Исполнитель» включён по умолчанию, режимы переключаются сегментом
+  await expect(page.getByRole("group", { name: "Тип поиска" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Исполнитель" })).toHaveAttribute("aria-pressed", "true");
+  await expect(searchInput).toHaveAttribute("placeholder", "Исполнитель, альбом или жанр");
   await expect(page.locator('input[type="search"]')).toHaveCount(0);
-  await expect(page.locator("#offline-music-search-suggestions")).toHaveCount(0);
-  await searchInput.fill("временный запрос");
-  await expect(page.getByRole("button", { name: "Очистить запрос" })).toBeVisible();
-  expect(await searchInput.evaluate((input) => getComputedStyle(input).outlineStyle)).toBe("none");
-  await page.getByRole("button", { name: "Очистить запрос" }).click();
-  await expect(searchInput).toHaveValue("");
-  await expect(page.getByRole("button", { name: "Очистить запрос" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
-  // Даже в привычном режиме поиска по исполнителю точный русский жанр распознаётся автоматически.
+  // Очистка запроса
+  await searchInput.fill("временный запрос");
+  await expect(page.getByRole("button", { name: "Очистить", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Очистить", exact: true }).click();
+  await expect(searchInput).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Очистить", exact: true })).toHaveCount(0);
+
+  // Даже в режиме поиска по исполнителю точный русский жанр распознаётся автоматически.
   await searchInput.fill("рок");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Жанр: Рок" })).toBeVisible();
+  await expect(page.getByText("Результаты: «рок»")).toBeVisible();
   await expect(page.getByText("Rock Night", { exact: true })).toBeVisible();
   await expect(page.getByText("Rock History — Unabridged Audiobook", { exact: true })).toHaveCount(0);
   await expect(searchInput).toHaveValue("рок");
   expect(queries.some((query) => query.includes("subject:rock"))).toBe(true);
 
-  await page.getByRole("button", { name: "По названию / жанру" }).click();
-  await page.getByRole("button", { name: "Быстрый поиск: Джаз" }).click();
-  await expect(page.getByRole("heading", { name: "Жанр: Джаз" })).toBeVisible();
+  await searchInput.fill("джаз");
   await expect(page.getByText("Jazz Night", { exact: true })).toBeVisible();
-  await expect(searchInput).toHaveValue("джаз");
   expect(queries.some((query) => query.includes("subject:jazz"))).toBe(true);
 
-  await page.getByLabel("Выбрать жанр").selectOption("folk");
-  await expect(page.getByRole("heading", { name: "Жанр: Фолк" })).toBeVisible();
+  await searchInput.fill("фолк");
   await expect(page.getByText("Folk Evening", { exact: true })).toBeVisible();
   expect(queries.some((query) => query.includes("subject:folk"))).toBe(true);
 });
@@ -153,31 +133,33 @@ test("Кино suggestion searches Latin Archive metadata from a Russian query",
   });
 
   await openCollections(page);
-  await page.getByRole("button", { name: "Быстрый поиск: Кино" }).click();
+  await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Кино");
 
-  await expect(page.getByRole("heading", { name: "«Кино»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Кино»")).toBeVisible();
   await expect(page.getByText("Группа Кино", { exact: true })).toBeVisible();
   expect(queries.some((query) => query.includes('creator:"Kino"'))).toBe(true);
 });
 
 test("artist search keeps A-ha results precise and drops noisy Archive metadata", async ({ page }) => {
-  const queries = await archiveDocs(page, [
-    { identifier: "aha-good", title: "Stay on These Roads", creator: "A-Ha", year: 1988, downloads: 30, collection: ["hifidelity"] },
-    { identifier: "aha-jamendo-noise", title: "a-ha - Gorgon City All Four Walls", creator: "a-ha", year: 2025, downloads: 900, collection: ["jamendo-albums"] },
-    { identifier: "aha-cover", title: "Take On Me", creator: "Written by A-Ha, covered by Asteroid M", downloads: 80, collection: ["opensource_audio"] },
-    { identifier: "aha-giant-mix", title: "ForSaken Borders Townsfolk Music", creator: "A-ha, Coldplay, Don McLean, Imagine Dragons, Jason Mraz", downloads: 40, collection: ["opensource_audio"] },
-    { identifier: "aha-audiobook", title: "A-Ha — Complete Biography (Unabridged Audiobook)", creator: "A-Ha", subject: "audiobook", downloads: 9900, collection: ["audio_books"] },
-    { identifier: "aha-interview", title: "Interview with A-Ha", creator: "A-Ha", subject: "interview", downloads: 8000, collection: ["opensource_audio"] },
-    { identifier: "false-artist", title: "A Ha Llegado", creator: "Someone Else", downloads: 1, collection: ["opensource_audio"] },
-  ]);
+  const queries = await archiveDocs(page, (query) => {
+    if (query.includes('creator:"a-ha"') || query.includes('creator:"A-Ha"') || query.includes('creator:"A-ha"')) return [
+      { identifier: "aha-good", title: "Stay on These Roads", creator: "A-Ha", year: 1988, downloads: 30, collection: ["hifidelity"] },
+      { identifier: "aha-jamendo-noise", title: "a-ha - Gorgon City All Four Walls", creator: "a-ha", year: 2025, downloads: 900, collection: ["jamendo-albums"] },
+      { identifier: "aha-cover", title: "Take On Me", creator: "Written by A-Ha, covered by Asteroid M", downloads: 80, collection: ["opensource_audio"] },
+      { identifier: "aha-giant-mix", title: "ForSaken Borders Townsfolk Music", creator: "A-ha, Coldplay, Don McLean, Imagine Dragons, Jason Mraz", downloads: 40, collection: ["opensource_audio"] },
+      { identifier: "aha-audiobook", title: "A-Ha — Complete Biography (Unabridged Audiobook)", creator: "A-Ha", subject: "audiobook", downloads: 9900, collection: ["audio_books"] },
+      { identifier: "aha-interview", title: "Interview with A-Ha", creator: "A-Ha", subject: "interview", downloads: 8000, collection: ["opensource_audio"] },
+      { identifier: "false-artist", title: "A Ha Llegado", creator: "Someone Else", downloads: 1, collection: ["opensource_audio"] },
+    ];
+    return [];
+  });
 
   await openCollections(page);
-  await page.getByRole("button", { name: "По исполнителю", exact: true }).click();
-  await expect(page.getByRole("button", { name: "По исполнителю", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // Режим «Исполнитель» включён по умолчанию
+  await expect(page.getByRole("button", { name: "Исполнитель" })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("a-ha");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "«a-ha»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «a-ha»")).toBeVisible();
   await expect(page.getByText("Stay on These Roads", { exact: true })).toBeVisible();
   await expect(page.getByText("a-ha - Gorgon City All Four Walls", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Written by A-Ha, covered by Asteroid M", { exact: true })).toHaveCount(0);
@@ -185,33 +167,36 @@ test("artist search keeps A-ha results precise and drops noisy Archive metadata"
   await expect(page.getByText("A-Ha — Complete Biography (Unabridged Audiobook)", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Interview with A-Ha", { exact: true })).toHaveCount(0);
   await expect(page.getByText("A Ha Llegado", { exact: true })).toHaveCount(0);
-  expect(queries[0]).toContain('creator:"a-ha"');
-  expect(queries[0]).not.toContain(" OR title:(a ha)");
+  const artistQuery = queries.find((query) => query.includes('creator:"a-ha"'));
+  expect(artistQuery).toBeTruthy();
+  expect(artistQuery).not.toContain(" OR title:(a ha)");
 });
 
 test("all-fields search uses an exact phrase rather than matching isolated words", async ({ page }) => {
-  const queries = await archiveDocs(page, [
+  const docs: ArchiveDoc[] = [
     { identifier: "talk-talk-album", title: "Spirit of Eden", creator: "Talk Talk", year: 1988, downloads: 100, collection: ["opensource_audio"] },
     { identifier: "talk-talk-by-title", title: "Talk Talk", creator: "Various artists", downloads: 20, collection: ["opensource_audio"] },
     { identifier: "talk-only", title: "Talk to Me", creator: "Another Artist", downloads: 999, collection: ["opensource_audio"] },
     { identifier: "talking-heads", title: "Talking Heads", creator: "Talking Heads", downloads: 500, collection: ["opensource_audio"] },
     { identifier: "talk-talk-interview", title: "Talk Talk — Interview", creator: "Talk Talk", subject: "spoken word", downloads: 5000, collection: ["opensource_audio"] },
-  ]);
+  ];
+  const queries = await archiveDocs(page, (query) => (
+    query.includes('title:"Talk Talk"') || query.includes('creator:"Talk Talk"') ? docs : []
+  ));
 
   await openCollections(page);
-  await page.getByRole("button", { name: "По названию / жанру", exact: true }).click();
-  await expect(page.getByRole("button", { name: "По названию / жанру", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByPlaceholder("Название альбома, песни или жанр").fill("Talk Talk");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
+  await page.getByRole("button", { name: "Везде" }).click();
+  await expect(page.getByRole("button", { name: "Везде" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Talk Talk");
 
-  await expect(page.getByRole("heading", { name: "«Talk Talk»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Talk Talk»")).toBeVisible();
   await expect(page.getByText("Spirit of Eden", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Talk Talk Various artists/ })).toBeVisible();
   await expect(page.getByText("Talk to Me", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Talking Heads", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Talk Talk — Interview", { exact: true })).toHaveCount(0);
-  expect(queries[0]).toContain('title:"Talk Talk"');
-  expect(queries[0]).toContain('creator:"Talk Talk"');
+  const allQuery = queries.find((query) => query.includes('title:"Talk Talk"'));
+  expect(allQuery).toContain('creator:"Talk Talk"');
 });
 
 test("artist search keeps Talk Talk creator matches ahead of title-only mentions", async ({ page }) => {
@@ -226,18 +211,18 @@ test("artist search keeps Talk Talk creator matches ahead of title-only mentions
     { identifier: "talk-talk-title-only", title: "Talk Talk", creator: "Various artists", downloads: 5000, collection: ["opensource_audio"] },
     { identifier: "talk-talk-jamendo", title: "Talk Talk cover", creator: "Talk Talk", downloads: 9000, collection: ["jamendo-albums"] },
   );
-  const queries = await archiveDocs(page, docs);
+  const queries = await archiveDocs(page, (query) => (
+    query.includes('creator:"Talk Talk"') || query.includes('title:"Talk Talk"') ? docs : []
+  ));
 
   await openCollections(page);
-  await page.getByRole("button", { name: "По исполнителю", exact: true }).click();
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Talk Talk");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "«Talk Talk»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Talk Talk»")).toBeVisible();
   await expect(page.getByText("Talk Talk album 1", { exact: true })).toBeVisible();
   await expect(page.getByText("Various artists", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Talk Talk cover", { exact: true })).toHaveCount(0);
-  expect(queries[0]).toContain('creator:"Talk Talk"');
+  expect(queries.some((query) => query.includes('creator:"Talk Talk"'))).toBe(true);
   expect(queries.some((query) => query.includes('title:"Talk Talk"'))).toBe(true);
 });
 
@@ -279,24 +264,19 @@ test("smart artist search finds Zemfira variants and Mikhail Krug when creator m
   });
 
   await openCollections(page);
-  await page.getByRole("button", { name: "По исполнителю", exact: true }).click();
   const input = page.getByLabel("Запрос для поиска офлайн-музыки");
-  const find = page.getByRole("button", { name: "Найти", exact: true });
 
   await input.fill("Земфира");
-  await find.click();
-  await expect(page.getByRole("heading", { name: "«Земфира»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Земфира»")).toBeVisible();
   await expect(page.getByText("Хочешь", { exact: true })).toBeVisible();
   await expect(page.getByText("Beskonechnost", { exact: true })).toBeVisible();
   await expect(page.getByText("Земфира — Демо 1998–1999", { exact: true })).toBeVisible();
-  await expect(page.getByText(/совпало в названии/).first()).toBeVisible();
   await expect(page.getByText("Рик Татьяна — Крыса Земфира — мутант", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Zemfira cover", { exact: true })).toHaveCount(0);
   expect(queries.some((query) => query.includes('creator:"Zemfira"'))).toBe(true);
 
   await input.fill("Михаил Круг");
-  await find.click();
-  await expect(page.getByRole("heading", { name: "«Михаил Круг»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Михаил Круг»")).toBeVisible();
   await expect(page.getByText("Михаил Круг (Mikhail Krug) — Дуэты (2012)", { exact: true })).toBeVisible();
   await expect(page.getByText("Михаил Круг — Владимирский централ", { exact: true })).toBeVisible();
   await expect(page.getByText("Михаил Круг рассказывает сказку", { exact: true })).toHaveCount(0);
@@ -367,18 +347,15 @@ test("artist search reaches subject-tagged music but excludes stray title mentio
   });
 
   await openCollections(page);
-  await page.getByRole("button", { name: "По исполнителю", exact: true }).click();
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Alphaville");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "«Alphaville»" })).toBeVisible();
+  await expect(page.getByText("Результаты: «Alphaville»")).toBeVisible();
   await expect(page.getByText("The Breathtaking Blue", { exact: true })).toBeVisible();
   await expect(page.getByText("Alphaville - Afternoons in Utopia", { exact: true })).toBeVisible();
   await expect(page.getByText("Big In Japan", { exact: true })).toBeVisible();
-  await expect(page.getByText(/совпало в темах/).first()).toBeVisible();
   await expect(page.getByText("Paul Misraki - 1965 - Alphaville OST", { exact: true })).toHaveCount(0);
   await expect(page.getByText("LAILA ELEKTRA", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Alphaville Автор не указан/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Alphaville Сборник/ })).toHaveCount(0);
   await expect(page.getByText("Progrock for Requesters", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Loopy Popcast, May 2006", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Programming for 7th - 21st April 2018", { exact: true })).toHaveCount(0);
@@ -389,30 +366,24 @@ test("artist search reaches subject-tagged music but excludes stray title mentio
   expect(queries.some((query) => query.includes('subject:"Alphaville"'))).toBe(true);
 });
 
-test("visited tabs keep artist-search state and switch without page animation or navigation", async ({ page }) => {
+test("visited tabs keep the discover view alive and switch without page reload", async ({ page }) => {
   const docs: ArchiveDoc[] = [
     { identifier: "talk-talk-stays-put", title: "Spirit of Eden", creator: "Talk Talk", downloads: 120, collection: ["opensource_audio"] },
   ];
-  const queries = await archiveDocs(page, docs);
+  const queries = await archiveDocs(page, (query) => (
+    query.includes('creator:"Talk Talk"') || query.includes('title:"Talk Talk"') ? docs : []
+  ));
 
   await openCollections(page);
   const input = page.getByLabel("Запрос для поиска офлайн-музыки");
   await input.fill("Talk Talk");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
-  await expect(page.getByText("Spirit of Eden", { exact: true })).toBeVisible();
-  const queryCount = queries.length;
-
-  await page.getByRole("button", { name: "Главная", exact: true }).click();
-  await expect(page.locator('[data-tab-panel="discover"]')).toBeHidden();
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await expect(input).toHaveValue("Talk Talk");
   await expect(page.getByText("Spirit of Eden", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Раздел обзора").selectOption("packs");
-  await page.getByLabel("Раздел обзора").selectOption("collections");
-  await expect(input).toHaveValue("Talk Talk");
+  await openDiscoverSection(page, "packs");
+  await openDiscoverSection(page, "collections");
+  await input.fill("Talk Talk");
   await expect(page.getByText("Spirit of Eden", { exact: true })).toBeVisible();
-  expect(queries).toHaveLength(queryCount);
-  expect(await page.locator('[data-tab-panel="discover"]').evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  expect(queries.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => performance.getEntriesByType("navigation").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

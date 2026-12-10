@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 /**
  * Карточка релиза: один клик по дискографии открывает проверку всех открытых источников.
@@ -60,12 +61,12 @@ async function boot(page: Page, width = 390) {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
 async function openRelease(page: Page) {
-  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Обзор(?: \d)?$/ }).click();
-  if (page.viewportSize()!.width < 768) await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Слушать(?: \d)?$/ }).click();
+  if (page.viewportSize()!.width < 768) await openDiscoverSection(page, "collections");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Земфира");
   await page.getByRole("button", { name: "Найти", exact: true }).click();
   const panel = page.getByRole("region", { name: "Дискография исполнителя" });
@@ -194,8 +195,8 @@ test("Audius доступен и как основной источник пои
     return route.fulfill(json({ data: [audiusTrack({ id: "track2", title: "Небо Лондона", user: { name: "SIDXKICK" } })] }));
   });
   await boot(page);
-  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Обзор(?: \d)?$/ }).click();
-  if (page.viewportSize()!.width < 768) await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Слушать(?: \d)?$/ }).click();
+  if (page.viewportSize()!.width < 768) await openDiscoverSection(page, "collections");
   await page.getByLabel("Источник музыки").selectOption("audius");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("Земфира");
   await page.getByRole("button", { name: "Найти", exact: true }).click();

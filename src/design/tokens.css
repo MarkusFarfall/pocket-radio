@@ -52,11 +52,12 @@
 
 :root.dark {
   --bg: #0d0e0b;
-  --surface: #161711;
-  --surface-2: #20211a;
+  /* аудит v2 F-09: поверхность различима с фоном (было 1.009:1) */
+  --surface: #1e2018;
+  --surface-2: #282a20;
   --ink: #f2f0e6;
   --muted: #9b9886;
-  --line: #2b2c23;
+  --line: rgb(255 255 255 / 0.16);
   --ok: #4cd08a;
   --bad: #ff6b5e;
   --warn: #f0b429;
@@ -120,9 +121,9 @@ body {
   --island-bg: oklch(0.985 0.015 var(--tint-h) / 0.88);
 }
 :root.dark[data-dynbg="on"] {
-  --surface: rgb(19 21 30 / 0.78);
-  --surface-2: rgb(32 35 48 / 0.72);
-  --line: rgb(255 255 255 / 0.11);
+  --surface: rgb(27 29 40 / 0.82);
+  --surface-2: rgb(40 43 58 / 0.76);
+  --line: rgb(255 255 255 / 0.16);
   --island-bg: oklch(0.18 0.032 var(--tint-h) / 0.86);
 }
 ::selection {

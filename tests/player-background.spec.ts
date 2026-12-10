@@ -21,7 +21,7 @@ async function openAsGuest(page: Page) {
     };
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
   await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
 }

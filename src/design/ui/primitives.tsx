@@ -86,7 +86,7 @@ export function Eq({ active, className }: { active: boolean; className?: string 
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" disabled={disabled} aria-checked={checked} aria-label={label} onClick={() => !disabled && onChange(!checked)} className={cn("switch", disabled && "pointer-events-none opacity-45")}>
+    <button type="button" role="switch" disabled={disabled} aria-checked={checked} aria-label={`${label}: ${checked ? "включено" : "выключено"}`} onClick={() => !disabled && onChange(!checked)} className={cn("switch", disabled && "pointer-events-none opacity-45")}>
       <span className="switch-knob" />
     </button>
   );
@@ -115,13 +115,31 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   const i = Math.max(0, options.findIndex((o) => o.id === value));
+  // Аудит v2 A11Y-08: roving tabindex + стрелки/Home/End, как у радиогруппы
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const last = options.length - 1;
+    let next: number | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = i >= last ? 0 : i + 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = i <= 0 ? last : i - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    if (next === null) return;
+    e.preventDefault();
+    onChange(options[next].id);
+    btnRefs.current[next]?.focus();
+  };
   return (
-    <div className={cn("seg", className)} role="group" aria-label={ariaLabel} style={{ ["--n" as string]: options.length, ["--i" as string]: i }}>
+    <div className={cn("seg", className)} role="group" aria-label={ariaLabel} onKeyDown={onKey} style={{ ["--n" as string]: options.length, ["--i" as string]: i }}>
       <span className="seg-thumb" aria-hidden />
-      {options.map((o) => (
+      {options.map((o, idx) => (
         <button
           key={o.id}
           type="button"
+          ref={(el) => {
+            btnRefs.current[idx] = el;
+          }}
+          tabIndex={idx === i ? 0 : -1}
           aria-pressed={o.id === value}
           aria-label={o.title}
           title={o.title}
@@ -137,12 +155,13 @@ export function Segmented<T extends string>({
 }
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  // Аудит v2 A11Y-16: видимый текст метки связан с полем — оборачиваем в <label>
   return (
-    <div className={cn("block", className)}>
+    <label className={cn("block", className)}>
       <span className="eyebrow mb-1.5 block">{label}</span>
       {children}
       {hint && <span className="mt-1.5 block text-xs leading-relaxed text-muted">{hint}</span>}
-    </div>
+    </label>
   );
 }
 
@@ -182,10 +201,12 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, c
 
 /* ------------------------------ Заголовки страниц ------------------------------ */
 export function PageHeader({ eyebrow, title, subtitle, actions }: { eyebrow?: ReactNode; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  // аудит v2 F-15: eyebrow, дублирующий заголовок («Аккаунт» под «Аккаунт»), не рисуем
+  const dupEyebrow = typeof eyebrow === "string" && typeof title === "string" && eyebrow.trim().toLowerCase() === title.trim().toLowerCase();
   return (
     <header className="rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-1">
       <div className="min-w-0">
-        {eyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
+        {eyebrow && !dupEyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
         <h1 className="font-display text-[1.7rem] font-bold leading-[1.05] tracking-[-0.03em] md:text-[2.4rem]">{title}</h1>
         {subtitle && <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted md:text-[0.95rem]">{subtitle}</p>}
       </div>
@@ -196,12 +217,13 @@ export function PageHeader({ eyebrow, title, subtitle, actions }: { eyebrow?: Re
 
 export function SectionTitle({ children, action, eyebrow }: { children: ReactNode; action?: ReactNode; eyebrow?: ReactNode }) {
   return (
-    <div className="mb-3.5 flex items-end justify-between gap-3">
+    // аудит v2 F-04: на узких экранах заголовок и действия в колонку, кнопки — без переноса
+    <div className="mb-3.5 flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
       <div className="min-w-0">
         {eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}
         <h2 className="font-display text-[1.1rem] font-bold tracking-[-0.02em] md:text-[1.25rem]">{children}</h2>
       </div>
-      {action}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 [&_button]:whitespace-nowrap">{action}</div>
     </div>
   );
 }

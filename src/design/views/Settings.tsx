@@ -195,7 +195,7 @@ export function Settings(p: SettingsProps) {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[17rem_minmax(0,48rem)] xl:justify-center">
+      <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8 xl:grid-cols-[17rem_minmax(0,48rem)] xl:justify-center">
         <nav aria-label="Разделы настроек" className={cn("space-y-1.5 lg:sticky lg:top-3 lg:self-start", mobileOpen && "max-lg:hidden")}>
           {SECTIONS.map((s, i) => (
             <button
@@ -207,7 +207,9 @@ export function Settings(p: SettingsProps) {
               aria-current={section === s.id ? "page" : undefined}
               className={cn(
                 "rise flex w-full items-center gap-3.5 rounded-2xl border p-3 text-left transition active:scale-[0.98]",
-                section === s.id ? "border-ink bg-surface lg:shadow-[4px_4px_0_var(--ink)]" : "border-transparent hover:bg-surface-2 max-lg:border-line max-lg:bg-surface"
+                section === s.id
+              ? "border-ink bg-surface lg:shadow-[4px_4px_0_var(--ink)] dark:border-tint-strong dark:shadow-none dark:lg:ring-1 dark:lg:ring-inset dark:lg:ring-[color-mix(in_oklab,var(--tint)_55%,transparent)]"
+              : "border-transparent hover:bg-surface-2 max-lg:border-line max-lg:bg-surface"
               )}
               style={{ ["--i" as string]: i }}
             >
@@ -695,7 +697,7 @@ function Appearance() {
           />
         </SettingRow>
         <SettingRow title="Меньше анимаций" desc="Экономит батарею и убирает движение">
-          <Toggle checked={ap.reduceMotion} onChange={(v) => setAppearance({ reduceMotion: v })} label="Меньше анимаций" />
+          <Toggle checked={ap.reduceMotion} onChange={(v) => setAppearance({ reduceMotion: v, reduceMotionTouched: true })} label="Меньше анимаций" />
         </SettingRow>
       </SettingGroup>
       <SettingGroup title="Плеер">
@@ -867,7 +869,7 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
             <option value="home">Главная</option>
             <option value="catalog">Каталог</option>
             <option value="playlists">Плейлисты</option>
-            <option value="discover">Обзор</option>
+            <option value="discover">Слушать</option>
             <option value="stats">Статистика</option>
             <option value="tracks">Треки</option>
             <option value="settings">Настройки</option>

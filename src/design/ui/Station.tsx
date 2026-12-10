@@ -84,11 +84,11 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
         </div>
         <div className="mt-2.5 min-w-0 px-0.5 pr-8">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-[0.95rem] font-semibold leading-tight">{s.name}</span>
+            <span className="line-clamp-2 text-[0.95rem] font-semibold leading-tight" title={s.name}>{s.name}</span>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
             <Health s={s} />
-            <span className="truncate">{[s.genre, s.city].filter(Boolean).join(" · ")}</span>
+            <span className="truncate" title={[s.genre, s.city].filter(Boolean).join(" · ")}>{[s.genre, s.city].filter(Boolean).join(" · ")}</span>
           </div>
         </div>
       </button>

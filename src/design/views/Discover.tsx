@@ -52,7 +52,7 @@ type Sub = "feed" | "packs" | "search" | "podcasts" | "collections" | "playlists
 const TABS: [Sub, string, string, typeof Package][] = [
   ["feed", "Лента", "Подкасты и музыка", Sparkles],
   ["packs", "Паки", "Готовые подборки", Package],
-  ["search", "Поиск станций", "Мировой эфир", Globe2],
+  ["search", "Поиск станций", "Мировой каталог", Globe2],
   ["podcasts", "Подкасты", "Шоу и выпуски", Mic2],
   ["collections", "Музыка офлайн", "Скачать в плеер", Disc3],
   ["playlists", "Каталоги M3U", "Списки потоков со всего мира", FileText],
@@ -97,7 +97,7 @@ export function Discover(p: DiscoverProps) {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Откройте новое"
-        title="Обзор"
+        title="Слушать"
         subtitle="Бесконечная лента подкастов и офлайн-музыки, мировые радиостанции, паки и каталоги."
       />
 
@@ -112,7 +112,6 @@ export function Discover(p: DiscoverProps) {
               type="button"
               role="tab"
               aria-selected={active}
-              aria-pressed={active}
               onClick={() => {
                 if (id === "feed") setFeedPreset("all");
                 setSub(id);
@@ -145,7 +144,7 @@ export function Discover(p: DiscoverProps) {
       </div>
 
       {/* Планшет / десктоп: парящая полупрозрачная капсула без прямоугольной подложки */}
-      <div className="sticky top-2 z-30 hidden overflow-x-auto py-1 no-scrollbar md:block">
+      <div className="sticky top-2 z-30 hidden overflow-x-auto py-1 no-scrollbar md:block" data-discover-tabs>
         <div
           className="seg seg-dock min-w-max"
           style={{ ["--n" as string]: TABS.length, ["--i" as string]: TABS.findIndex((t) => t[0] === sub) }}
@@ -159,8 +158,7 @@ export function Discover(p: DiscoverProps) {
               type="button"
               role="tab"
               aria-selected={sub === id}
-              aria-pressed={sub === id}
-              className="seg-btn !px-3.5 lg:!px-4.5"
+              className="seg-btn !px-2.5 md:!text-[0.78rem] lg:!px-4.5 lg:!text-[0.85rem]"
               onClick={() => {
                 if (id === "feed") setFeedPreset("all");
                 setSub(id);
@@ -712,6 +710,7 @@ function WebSearch(p: DiscoverProps) {
   const [res, setRes] = useState<Found[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (!p.online) return;
@@ -737,7 +736,13 @@ function WebSearch(p: DiscoverProps) {
               : all
           );
         } else if (src === "rg") {
-          const term = q.trim() || tag || "fm";
+          // Radio Garden — тяжёлый fuzzy-поиск: не бьём прокси без запроса от 2 символов или тега
+          const term = q.trim() || tag || "";
+          if (term.length < 2) {
+            setRes([]);
+            setLoading(false);
+            return;
+          }
           const items = await gardenSearch(term, ctl.signal);
           if (!ctl.signal.aborted) setRes(items);
         } else {
@@ -756,7 +761,9 @@ function WebSearch(p: DiscoverProps) {
         }
       } catch (e) {
         if (!ctl.signal.aborted && (e as Error).name !== "AbortError") {
-          setErr((e as Error).message || "Не удалось выполнить поиск");
+          const msg = (e as Error).message || "Не удалось выполнить поиск";
+          // Обрыв сети браузер отдаёт как "Failed to fetch" — показываем честный локализованный текст (аудит №57)
+          setErr(/failed to fetch|networkerror|load failed/i.test(msg) ? "Каталог Radio Browser недоступен — проверьте подключение" : msg);
           setRes([]);
         }
       } finally {
@@ -767,7 +774,7 @@ function WebSearch(p: DiscoverProps) {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [p.online, src, q, tag, country, lang, codec, bitrate, order]);
+  }, [p.online, src, q, tag, country, lang, codec, bitrate, order, nonce]);
 
   if (!p.online) return <EmptyState icon={WifiOff} title="Поиск недоступен без сети" text="Готовые паки, шаблоны и ваш каталог работают офлайн." />;
 
@@ -808,7 +815,7 @@ function WebSearch(p: DiscoverProps) {
             </button>
           )}
           {src === "rb" && (
-            <button type="button" className={cn("btn btn-ghost shrink-0 !px-3.5", filters && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
+            <button type="button" aria-label="Фильтры" aria-expanded={filters} className={cn("btn btn-ghost shrink-0 !px-3.5", filters && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
               <SlidersHorizontal size={16} /> <span className="hidden sm:inline">Фильтры</span>
             </button>
           )}
@@ -884,7 +891,14 @@ function WebSearch(p: DiscoverProps) {
             </div>
           ))
         ) : err ? (
-          <div className="p-8 text-center text-sm text-bad">{err}</div>
+          <div className="p-8 text-center text-sm text-bad" role="alert">
+            {err}
+            <div className="mt-3">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNonce((n) => n + 1)}>
+                <RotateCcw size={14} /> Повторить
+              </button>
+            </div>
+          </div>
         ) : res.length ? (
           res.map((r, i) => (
             <DraftRow
@@ -1458,7 +1472,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
 
   return (
     <div className="space-y-5">
-      <div className="card flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
+      <div className="card flex flex-col items-start gap-3 p-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 gap-3">
           <Info size={19} className="mt-0.5 shrink-0 text-accent" />
           <p className="leading-relaxed text-muted">

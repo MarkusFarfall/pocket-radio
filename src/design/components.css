@@ -180,7 +180,9 @@
   transition-duration: 0.001ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="on"]) *, :root:not([data-motion="on"]) *::before, :root:not([data-motion="on"]) *::after {
+  /* «auto» = пользователь не выбирал сам: уважаем системную настройку (аудит v2 A11Y-17) */
+  :root[data-motion="auto"] *, :root[data-motion="auto"] *::before, :root[data-motion="auto"] *::after,
+  :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
@@ -299,7 +301,8 @@
   @media (min-width: 640px) {
     .seg-btn { padding: 0 0.9rem; font-size: 0.85rem; gap: 0.4rem; }
   }
-  .seg-btn[aria-pressed="true"] { color: var(--ink); }
+  /* аудит v2 A11Y-03: в тёмной теме --ink светлый и на ярком тинте-thumb давал 1,37:1 */
+  .seg-btn[aria-pressed="true"] { color: var(--tint-ink); }
 
   /* ------------------------------ карточки ------------------------------ */
   .card {
@@ -338,7 +341,24 @@
   .card-hover:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
   .eyebrow { font-size: 0.75rem; letter-spacing: 0.12em; /* 12px — аудит №86 */ text-transform: uppercase; font-weight: 700; color: var(--muted); }
   .kbd { display: inline-flex; min-width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface-2); font-size: 0.75rem; font-weight: 700; }
-  .row-hover { transition: background-color 0.2s; }
+  .skip-link {
+  position: fixed; top: 0.5rem; left: 50%; transform: translate(-50%, -250%); z-index: 100;
+  padding: 0.55rem 1.1rem; border-radius: 999px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); font-weight: 700; font-size: 0.85rem; box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.4);
+  transition: transform 0.25s var(--ease);
+}
+.skip-link:focus { transform: translate(-50%, 0); }
+
+/* Аудит v2 c23: на выбранных элементах тинт-заливка съедает акцентное кольцо — рисуем чернильное */
+.is-on:focus-visible,
+.seg-btn[aria-pressed="true"]:focus-visible,
+.switch[aria-checked="true"]:focus-visible,
+.chip-tint:focus-visible,
+.btn-tint:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.row-hover { transition: background-color 0.2s; }
   .row-hover:hover { background: color-mix(in oklab, var(--surface-2) 70%, transparent); }
   .live-dot { width: 7px; height: 7px; border-radius: 99px; background: currentColor; animation: live-ping 1.6s ease-out infinite; }
   .skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in oklab, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
@@ -358,6 +378,8 @@
     --h: 118;
     container-type: size;
     position: relative; overflow: hidden; isolation: isolate; flex-shrink: 0;
+    /* Аудит v2 A11Y-18: 2px внутреннее кольцо цвета фона прячет ореол blur-копии у скруглений */
+    box-shadow: inset 0 0 0 2px var(--bg);
     background: oklch(0.9 0.085 var(--h));
     color: oklch(0.22 0.06 var(--h));
     border-radius: calc(var(--rr, 24%) * var(--rs));
@@ -368,7 +390,7 @@
     background: repeating-radial-gradient(circle at 26% 20%, transparent 0 9px, oklch(1 0 0 / 0.2) 9px 10px);
   }
   :root.dark .art::before { background: repeating-radial-gradient(circle at 26% 20%, transparent 0 9px, oklch(1 0 0 / 0.07) 9px 10px); }
-  .art-bg { position: absolute; inset: -25%; width: 150%; height: 150%; max-width: none; object-fit: cover; filter: blur(14px) saturate(1.35); opacity: 0.6; z-index: -1; }
+  .art-bg { position: absolute; inset: -25%; width: 150%; height: 150%; max-width: none; object-fit: cover; filter: blur(14px) saturate(1.35); opacity: 0.6; z-index: -1; border-radius: inherit; }
   .art-plate {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: 1; overflow: hidden;
     border-radius: calc(24% * var(--rs)); background: #fff;
@@ -531,9 +553,10 @@
   }
 
   /* крупная «цветная» карточка (главная, паки, плейлисты) */
-  .hero { --h: var(--tint-h); --hero-bg: oklch(0.9 0.115 var(--h)); background: var(--hero-bg); color: oklch(0.2 0.05 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
+  /* Аудит v2 M4: в светлой теме тинт — акцент, а не сплошная заливка (хрома/2, насыщенность ниже) */
+  .hero { --h: var(--tint-h); --hero-bg: oklch(0.935 0.055 var(--h)); background: var(--hero-bg); color: oklch(0.22 0.045 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
   :root.dark .hero { --hero-bg: oklch(0.3 0.09 var(--h)); color: oklch(0.96 0.03 var(--h)); }
-  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.945 0.05 var(--h)); background: var(--hero-bg); color: oklch(0.25 0.05 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
+  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.962 0.028 var(--h)); background: var(--hero-bg); color: oklch(0.24 0.04 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
   :root.dark .hero-soft { --hero-bg: oklch(0.26 0.05 var(--h)); color: oklch(0.95 0.03 var(--h)); }
   .rings-bg { background: repeating-radial-gradient(circle at 100% 0%, transparent 0 22px, color-mix(in oklab, currentColor 9%, transparent) 22px 23px); }
 
@@ -584,7 +607,8 @@
   .stage .seg { background: color-mix(in oklab, currentColor 10%, transparent); }
   .stage .seg-thumb { background: var(--st-fg); box-shadow: none; }
   .stage .seg-btn { color: color-mix(in oklab, currentColor 62%, transparent); }
-  .stage .seg-btn[aria-pressed="true"] { color: var(--st-bg); }
+  /* аудит v2 M3: --st-bg в светлой теме почти белый на ярком тинте-thumb — тот же tint-ink */
+  .stage .seg-btn[aria-pressed="true"] { color: var(--tint-ink); }
   :root[data-art="drift"] .art-ring, :root[data-art="still"] .art-ring, :root[data-art="still"] .art-blob, :root[data-art="rings"] .art-blob { display: none; }
 
   /* иконка play ⇄ pause: две иконки с перекрёстным морфингом */
@@ -597,6 +621,7 @@
   .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
   .nav-item:hover { color: var(--ink); }
   .nav-item[aria-current="page"] { color: var(--tint-ink); }
+  .bn-item:focus-visible { outline-offset: -3px; }
   .bn-item {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 4px; flex: 1; padding: 7px 0 6px; font-size: 0.75rem; /* 12px — аудит №86 */ line-height: 1.15; font-weight: 650;

@@ -246,7 +246,7 @@ export function Catalog(p: CatalogProps) {
           <div className="sticky-bar space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
-              <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open}>
+              <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Фильтры каталога">
                 <Filter size={16} /> <span className="hidden sm:inline">Фильтры</span>
                 {val && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">1</span>}
               </button>
@@ -281,7 +281,7 @@ export function Catalog(p: CatalogProps) {
                     <Chip active={!val} onClick={() => setVal(null)}>Все</Chip>
                     {options.map(([v, n]) => (
                       <Chip key={v} tint active={val === v} onClick={() => setVal(val === v ? null : v)}>
-                        {v} <span className="opacity-55">{n}</span>
+                        {v} <span className="opacity-70">{n}</span>
                       </Chip>
                     ))}
                   </div>
@@ -298,7 +298,7 @@ export function Catalog(p: CatalogProps) {
                 onClick={() => p.onSearchGlobe?.(q.trim())}
               >
                 <Globe2 size={16} className="shrink-0 text-tint" />
-                Искать «{q.trim()}» на радио-планете — 11 тысяч станций мира
+                Искать «{q.trim()}» в мировом каталоге радио
               </button>
             </div>
           )}
@@ -310,7 +310,7 @@ export function Catalog(p: CatalogProps) {
                 {web.phase === "busy" ? <>Ищем «{q.trim()}» в мировом каталоге…</> : web.phase === "error" ? <>Мировой каталог не ответил</> : <>Из мирового каталога Radio Browser: {web.items.length ? web.items.length : "ничего"}</>}
               </div>
               {web.phase === "busy" && (
-                <div className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Поиск по 50 тысячам станций мира…</div>
+                <div className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-muted"><Loader2 size={16} className="animate-spin" /> Ищем в мировом каталоге радио…</div>
               )}
               {web.phase === "error" && (
                 <div className="px-4 py-4 text-sm">
@@ -401,15 +401,16 @@ export function Catalog(p: CatalogProps) {
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
             disabled={!picked.size || !online || !!checking}
+            aria-label="Проверить доступность станций"
             onClick={() => void runSelectedCheck()}
           >
             {checking ? <Loader2 size={16} className="animate-spin" /> : <Activity size={16} />}
             <span className="hidden sm:inline">{checking ? `${checking.done}/${checking.total}` : "Проверить"}</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U}>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U} aria-label="Экспорт выбранных в M3U">
             <Download size={16} /> <span className="hidden sm:inline">M3U</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-bad disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)}>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-bad disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)} aria-label="Удалить выбранные станции">
             <Trash2 size={16} />
           </button>
         </div>

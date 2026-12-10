@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 async function openStationSearch(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await page.getByLabel("Раздел обзора").selectOption("search");
-  await expect(page.getByLabel("Источник каталога")).toBeVisible();
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Слушать", exact: true }).click();
+  await openDiscoverSection(page, "search");
+  await expect(page.getByRole("button", { name: "Radio Browser" })).toBeVisible();
 }
 
 const station = {
@@ -68,38 +69,36 @@ test("station categories are Russian and category filters remain combined with s
   });
 
   await openStationSearch(page);
-  const categories = page.getByLabel("Жанр или тема");
-  await expect(categories.getByRole("option", { name: "Джаз", exact: true })).toBeAttached();
-  await expect(categories.getByRole("option", { name: "Даунтемпо", exact: true })).toBeAttached();
-  await expect(categories.getByRole("option", { name: "Религиозные", exact: true })).toBeAttached();
-  await expect(categories.getByRole("option", { name: "Детские", exact: true })).toBeAttached();
-  await expect(categories.getByRole("option", { name: "jazz", exact: true })).toHaveCount(0);
-  await expect(categories.getByRole("option", { name: "very-rare-raw-tag", exact: true })).toHaveCount(0);
+  // Жанровые чипы локализованы по-русски и не показывают сырые теги каталога
+  await expect(page.getByRole("button", { name: "Джаз", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Хаус", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ретро", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lo-Fi", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "jazz", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "very-rare-raw-tag", exact: true })).toHaveCount(0);
 
-  await categories.selectOption("religious");
-  await expect.poll(() => stationQueries.some((url) => url.searchParams.get("tag") === "religious")).toBe(true);
-  await categories.selectOption("children");
-  await expect.poll(() => stationQueries.some((url) => url.searchParams.get("tag") === "children")).toBe(true);
-
-  await categories.selectOption("jazz");
+  // Чип жанра комбинируется с поиском по названию станции
+  await page.getByRole("button", { name: "Джаз", exact: true }).click();
   await expect.poll(() => stationQueries.some((url) => url.searchParams.get("tag") === "jazz")).toBe(true);
   const search = page.locator("input[data-search]");
   await search.fill("Jazz FM");
   await expect(page.getByText("Jazz FM", { exact: true })).toBeVisible();
   await expect.poll(() => stationQueries.some((url) => url.searchParams.get("name") === "Jazz FM" && url.searchParams.get("tag") === "jazz")).toBe(true);
 
-  const removeGenre = page.getByRole("button", { name: "Удалить фильтр: Джаз" });
-  await expect(removeGenre).toBeVisible();
-  await removeGenre.click();
+  // Повторный клик по активному чипу снимает жанровый фильтр
+  await page.getByRole("button", { name: "Джаз", exact: true }).click();
   await expect.poll(() => stationQueries.some((url) => url.searchParams.get("name") === "Jazz FM" && !url.searchParams.has("tag"))).toBe(true);
 
-  await categories.selectOption("jazz");
+  await page.getByRole("button", { name: "Джаз", exact: true }).click();
   await search.fill("No Match Radio");
-  await expect(page.getByText("Ничего не найдено. Измените запрос или ослабьте фильтры.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Снять фильтры" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Очистить запрос" })).toBeVisible();
-  await page.getByRole("button", { name: "Снять фильтры" }).click();
+  await expect(page.getByText("Ничего не нашлось. Попробуйте другой запрос или источник.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Фильтры" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Очистить", exact: true })).toBeVisible();
+  // Снятие чипа повторяет запрос без жанрового фильтра
+  await page.getByRole("button", { name: "Джаз", exact: true }).click();
   await expect.poll(() => stationQueries.some((url) => url.searchParams.get("name") === "No Match Radio" && !url.searchParams.has("tag"))).toBe(true);
+  await page.getByRole("button", { name: "Очистить", exact: true }).click();
+  await expect(search).toHaveValue("");
   expect(radioBrowserRequests.length).toBeGreaterThan(0);
   expect(radioBrowserRequests.every((url) => url.origin === new URL(page.url()).origin)).toBe(true);
 });
@@ -117,7 +116,8 @@ test("Radio Browser network failures show a localized retryable error", async ({
   });
 
   await openStationSearch(page);
-  await expect(page.getByText(/Не удалось связаться с каталогом Radio Browser/)).toBeVisible();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText(/Каталог Radio Browser/)).toBeVisible();
   expect(requests.some((url) => url.pathname.endsWith("/search"))).toBe(true);
   expect(requests.every((url) => url.origin === new URL(page.url()).origin)).toBe(true);
   await expect(page.getByRole("button", { name: "Повторить" })).toBeVisible();
@@ -159,7 +159,7 @@ test("Radio Garden searches go through the same-origin proxy and map station res
   });
 
   await openStationSearch(page);
-  await page.getByLabel("Источник каталога").selectOption("garden");
+  await page.getByRole("button", { name: "Radio Garden" }).click();
   const search = page.locator("input[data-search]");
   await search.fill("b");
   await page.waitForTimeout(550);

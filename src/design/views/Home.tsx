@@ -268,7 +268,7 @@ export function Home(props: HomeProps) {
                     "Для начала"
                   )}
                 </div>
-                <h2 className="line-clamp-2 break-words [overflow-wrap:anywhere] font-display text-[1.35rem] font-bold leading-[1.08] tracking-[-0.035em] sm:text-[1.65rem] md:line-clamp-none md:text-[2.6rem]">
+                <h2 className="line-clamp-2 break-words [overflow-wrap:break-word] font-display text-[1.35rem] font-bold leading-[1.08] tracking-[-0.035em] sm:text-[1.65rem] md:line-clamp-none md:text-[clamp(1.6rem,3.6vw,2.4rem)]">
                   {hero.name}
                 </h2>
                 <p className="mt-1.5 line-clamp-2 text-sm opacity-75 md:mt-2 md:text-base">{[hero.genre, hero.city].filter(Boolean).join(" · ")}</p>
@@ -532,7 +532,7 @@ export function Home(props: HomeProps) {
       )}
       <p className="flex items-center gap-2 pt-2 text-xs text-muted">
         <Clock size={13} />
-        <Flame size={13} /> Больше музыки и подкастов — в «Обзоре»: паки, поиск по миру, подкасты и музыка для офлайна.
+        <Flame size={13} /> Больше музыки и подкастов — в разделе «Слушать»: паки, поиск по миру, подкасты и музыка для офлайна.
       </p>
     </div>
   );
@@ -542,7 +542,7 @@ export function Home(props: HomeProps) {
 export function HomeEmpty({ onAdd, onScan, onDemo, onSurprise }: { onAdd: () => void; onScan: () => void; onDemo: () => void; onSurprise?: () => void }) {
   const cards = [
     { icon: Wand2, title: "Быстрый старт", text: "Проверенные станции на любой вкус — одним нажатием.", run: onDemo, primary: true },
-    ...(onSurprise ? [{ icon: Shuffle, title: "Случайная станция", text: "Включить случайный эфир из мирового каталога.", run: onSurprise }] : []),
+    ...(onSurprise ? [{ icon: Shuffle, title: "Случайная станция", text: "Включить случайную станцию из мирового каталога.", run: onSurprise }] : []),
     { icon: Plus, title: "Свой адрес потока", text: "Вставьте ссылку на Icecast, Shoutcast, HLS или mp3.", run: onAdd },
     { icon: QrCode, title: "Сканировать QR", text: "Получите станцию с другого устройства за секунду.", run: onScan },
   ];

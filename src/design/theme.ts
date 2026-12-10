@@ -44,6 +44,8 @@ export interface Appearance {
   fontSize: 15 | 16 | 17;
   artMotion: ArtMotion;
   reduceMotion: boolean;
+  /** Аудит v2 A11Y-17: true — пользователь сам двигал тумблер, false — значение по умолчанию */
+  reduceMotionTouched?: boolean;
   tintByStation: boolean;
 
   /** Включён ли живой аудио-реактивный фон */
@@ -288,6 +290,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
   const fontSize: 15 | 16 | 17 = v.fontSize === 15 || v.fontSize === 16 || v.fontSize === 17 ? v.fontSize : DEFAULT_APPEARANCE.fontSize;
   const artMotion: ArtMotion = v.artMotion === "rings" || v.artMotion === "drift" || v.artMotion === "still" ? v.artMotion : DEFAULT_APPEARANCE.artMotion;
   const reduceMotion = typeof v.reduceMotion === "boolean" ? v.reduceMotion : DEFAULT_APPEARANCE.reduceMotion;
+  const reduceMotionTouched = typeof v.reduceMotionTouched === "boolean" ? v.reduceMotionTouched : false;
   const tintByStation = typeof v.tintByStation === "boolean" ? v.tintByStation : DEFAULT_APPEARANCE.tintByStation;
 
   const dynamicBg = typeof v.dynamicBg === "boolean" ? v.dynamicBg : DEFAULT_APPEARANCE.dynamicBg;
@@ -340,6 +343,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
     fontSize,
     artMotion,
     reduceMotion,
+    reduceMotionTouched,
     tintByStation,
     dynamicBg,
     dynamicBgScene,
@@ -463,7 +467,8 @@ function apply() {
   root.style.setProperty("--tint-h", String(hue));
   root.style.setProperty("--rs", String(state.radius));
   root.style.fontSize = state.fontSize + "px";
-  root.dataset.motion = state.reduceMotion ? "off" : "on";
+  // Аудит v2 A11Y-17: «auto» уважает системный prefers-reduced-motion, пока пользователь не трогал тумблер
+  root.dataset.motion = state.reduceMotion ? "off" : state.reduceMotionTouched ? "on" : "auto";
   root.dataset.art = state.artMotion;
 
   const shellDynActive = state.dynamicBg && state.dynamicBgScope === "everywhere";

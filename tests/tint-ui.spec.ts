@@ -182,7 +182,7 @@ test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random statio
 
   // Mobile Discover: all 6 feature cards visible in viewport & equal-width source Segmented
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("nav").getByRole("button", { name: "Обзор" }).click();
+  await page.locator("nav").getByRole("button", { name: "Слушать" }).click();
   const mobileTabs = page.locator('div.md\\:hidden[role="tablist"] [role="tab"]');
   await expect(mobileTabs).toHaveCount(6);
   await mobileTabs.filter({ hasText: "Поиск станций" }).click();
@@ -351,7 +351,7 @@ test("Sidebar collapse animation, signature deletion motion, DynamicBG glass bar
   await expect(page.locator(".del-tile")).toHaveCount(initialCount);
 
   // 3. Discover Infinite Feed: auto-loads mixed items, infinite-scrolls, filters, and 1-click saves offline
-  await page.locator("aside").getByRole("button", { name: "Обзор" }).click();
+  await page.locator("aside").getByRole("button", { name: "Слушать" }).click();
   const feedPanel = page.locator('[data-discover-panel="feed"]');
   await expect(feedPanel).toBeVisible();
 

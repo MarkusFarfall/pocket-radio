@@ -8,7 +8,7 @@ export const NAV: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "catalog", label: "Каталог", icon: LayoutGrid },
   { id: "tracks", label: "Треки", icon: AudioLines },
   { id: "playlists", label: "Плейлисты", icon: ListMusic },
-  { id: "discover", label: "Обзор", icon: Compass },
+  { id: "discover", label: "Слушать", icon: Compass },
   { id: "stats", label: "Статистика", icon: ChartColumn },
   { id: "settings", label: "Настройки", icon: Settings },
 ];

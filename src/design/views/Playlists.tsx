@@ -188,6 +188,8 @@ export function Playlists(p: PlaylistsProps) {
   const setOpenId = (id: string | null) => {
     setOpenIdState(id);
     p.onOpenChange?.(id);
+    // аудит v2 F-08: детальный экран открывается с унаследованной прокруткой — поднимаем наверх
+    if (id) document.querySelector("main")?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   };
 
   const open = playlists.find((x) => x.id === openId) ?? null;
@@ -470,7 +472,7 @@ export function Playlists(p: PlaylistsProps) {
                 { id: "offline", label: `Музыка офлайн (${offlineTracks.length})` },
               ]}
             />
-            <button className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={() => audioInputRef.current?.click()}>
+            <button className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={() => audioInputRef.current?.click()} aria-label="Добавить свои файлы">
               {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}{" "}
               <span className="hidden sm:inline">Свои файлы</span>
             </button>
@@ -561,7 +563,7 @@ export function Playlists(p: PlaylistsProps) {
               <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
                 <span className="block text-sm font-bold">Подкасты и коллекции</span>
                 <span className="mt-0.5 block text-xs leading-snug text-muted">
-                  Найти новые шоу и альбомы в «Обзоре»
+                  Найти новые шоу и альбомы в разделе «Слушать»
                 </span>
               </span>
             </button>
@@ -569,13 +571,13 @@ export function Playlists(p: PlaylistsProps) {
 
           {playlists.length > 0 && (
             <div className="sticky-bar space-y-2.5">
-              {/* Главная строка управления: поиск + кнопка фильтров + сортировка + вид */}
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Главная строка управления: поиск + фильтры + сортировка + вид (аудит v2 F-07: один ряд) */}
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar [&>*]:shrink-0">
                 <SearchInput
                   className="min-w-full flex-1 sm:min-w-[14rem]"
                   value={q}
                   onChange={setQ}
-                  placeholder="Найти плейлист или трек внутри…"
+                  placeholder="Найти плейлист…"
                 />
                 <button
                   type="button"
@@ -595,7 +597,7 @@ export function Playlists(p: PlaylistsProps) {
                   label="Сортировка плейлистов"
                   value={sort}
                   onChange={(v) => setSort(v as PlaylistSort)}
-                  className="min-w-0 flex-1 sm:w-[11.5rem] sm:flex-none"
+                  className="min-w-[8.5rem] flex-1 sm:w-[11.5rem] sm:flex-none"
                 >
                   <option value="updated">Недавние</option>
                   <option value="name">По названию (А–Я)</option>
@@ -1461,7 +1463,7 @@ function OfflineHub({
               <Upload size={17} /> Загрузить свои файлы
             </button>
             <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
-              <Compass size={17} /> Найти коллекции в «Обзоре»
+              <Compass size={17} /> Найти коллекции в разделе «Слушать»
             </button>
           </EmptyState>
         ) : (
@@ -1471,7 +1473,7 @@ function OfflineHub({
                 className="min-w-full flex-1 sm:min-w-[14rem]"
                 value={q}
                 onChange={setQ}
-                placeholder="Найти скачанный трек, автора, альбом или плейлист…"
+                placeholder="Найти в офлайн-музыке…"
               />
               <Select
                 label="Сортировка офлайн-треков"
@@ -2058,7 +2060,7 @@ function PlaylistDetail({
         <EmptyState
           icon={ListX}
           title="Плейлист пуст"
-          text="Добавляйте станции, серии и песни из плеера, «Обзора», каталога или загрузите свои файлы."
+          text="Добавляйте станции, серии и песни из плеера, раздела «Слушать», каталога или загрузите свои файлы."
         >
           <button className="btn btn-tint" onClick={() => localRef.current?.click()}>
             <Upload size={17} /> Выбрать файлы с устройства

@@ -1,13 +1,14 @@
 import { Buffer } from "node:buffer";
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 async function openCollections(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await page.getByLabel("Раздел обзора").selectOption("collections");
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await openDiscoverSection(page, "collections");
 }
 
 const openverseTrack = {

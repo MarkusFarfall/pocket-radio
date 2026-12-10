@@ -37,7 +37,7 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
   return (
     <div
       ref={ref} role="slider" aria-label={label} aria-valuemin={-MAX} aria-valuemax={MAX} aria-valuenow={value} tabIndex={0}
-      className="relative mx-auto h-full w-full max-w-10 cursor-ns-resize touch-none"
+      className="relative mx-auto h-full w-full max-w-10 cursor-ns-resize touch-none before:absolute before:inset-y-0 before:-inset-x-2 before:content-[&quot;&quot;]"
       title="Двойной клик — сброс в 0 дБ"
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); set(e); }}
       onPointerMove={(e) => e.buttons && set(e)}
@@ -129,7 +129,7 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             {EQUALIZER_PRESETS.map((pr) => (
               <button
                 key={pr.id}
-                className={cn("chip", eq.presetId === pr.id && "is-on")}
+                className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")}
                 title={pr.description}
                 onClick={() => player.selectEqualizerPreset(pr.id)}
               >
@@ -138,13 +138,13 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             ))}
             {eq.savedPresets.map((pr) => (
               <span key={pr.id} className="relative inline-flex">
-                <button className={cn("chip", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
+                <button className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
                   {pr.name}
                 </button>
                 <button
                   aria-label="Удалить профиль"
                   title="Удалить профиль"
-                  className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-bad text-white"
+                  className="before:absolute before:inset-0 before:-m-2.5 before:content-[&quot;&quot;] absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-bad text-white"
                   onClick={() => {
                     player.deleteEqualizerPreset(pr.id);
                     toast(`Профиль «${pr.name}» удалён`, "info");
@@ -166,7 +166,7 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             <div className="relative grid grid-cols-10 gap-1">
               <div className="pointer-events-none absolute inset-x-0 top-[1.9rem] h-[13.5rem]">
                 {[0, 25, 50, 75, 100].map((t) => (
-                  <span key={t} className={cn("absolute inset-x-0 border-t", t === 50 ? "border-line" : "border-dashed border-line/60")} style={{ top: `${t}%` }} />
+                  <span key={t} className={cn("absolute inset-x-0 border-t", t === 50 ? "border-line" : "border-dashed border-current/25")} style={{ top: `${t}%` }} />
                 ))}
                 <svg viewBox="0 0 10 24" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
                   <path d={curve(eq.gainsDb) + " L10 12 L0 12 Z"} fill="var(--tint)" opacity=".28" />
@@ -181,13 +181,13 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
                     <div className="h-[13.5rem] w-full">
                       <Fader label={`${band.label} Гц`} value={val} onChange={(v) => player.setEqualizerBand(i, v)} />
                     </div>
-                    <span className="text-[0.72rem] font-semibold text-muted">{band.label}</span>
+                    <span className="text-[0.72rem] font-semibold text-ink/85">{band.label}</span>
                   </div>
                 );
               })}
             </div>
-            <div className="pointer-events-none absolute left-1 top-12 text-[0.58rem] font-bold text-muted/70">+12</div>
-            <div className="pointer-events-none absolute bottom-[3.2rem] left-1 text-[0.58rem] font-bold text-muted/70">−12</div>
+            <div className="pointer-events-none absolute left-1 top-12 text-[0.58rem] font-bold text-ink/85">+12</div>
+            <div className="pointer-events-none absolute bottom-[3.2rem] left-1 text-[0.58rem] font-bold text-ink/85">−12</div>
           </div>
         </div>
 

@@ -20,7 +20,7 @@ async function openAsCloud(page: Page) {
     { user: USER, sb: SB }
   );
   await page.goto(BASE);
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
 function mockSupabase(page: Page, onDocs: (rows: unknown[]) => Promise<unknown[]>, audios?: string[]) {

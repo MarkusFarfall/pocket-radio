@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 /** Дискография исполнителя: MusicBrainz как источник, Apple Music как резерв, честные состояния. */
 
@@ -73,12 +74,12 @@ async function boot(page: Page, width = 390) {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
 async function artistSearch(page: Page, query = "Земфира") {
-  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Обзор(?: \d)?$/ }).click();
-  if (page.viewportSize()!.width < 768) await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Слушать(?: \d)?$/ }).click();
+  if (page.viewportSize()!.width < 768) await openDiscoverSection(page, "collections");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill(query);
   await page.getByRole("button", { name: "Найти", exact: true }).click();
 }

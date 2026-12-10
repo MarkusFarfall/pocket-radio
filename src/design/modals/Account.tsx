@@ -550,7 +550,8 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
               {busy && <Loader2 size={17} className="animate-spin" />}
               {mode === "in" ? "Войти" : mode === "up" ? "Создать профиль" : "Сменить пароль и войти"}
             </button>
-            <button type="button" className="mx-auto block text-sm font-semibold text-muted underline-offset-4 hover:text-ink hover:underline" onClick={closeAsGuest}>
+            {/* аудит v2 U1: настоящий путь новичка — вторичная крупная кнопка, а не серая ссылка */}
+            <button type="button" className="btn btn-ghost btn-lg w-full" onClick={closeAsGuest}>
               Продолжить без аккаунта
             </button>
           </>

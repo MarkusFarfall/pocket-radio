@@ -337,6 +337,12 @@ export function DynamicBackground({
 
     // Спящий режим для карточек превью и отсечённых блоков за пределами экрана
     let inViewport = true;
+    // Аудит v2 M7: превью в «Оформлении» — статичные постеры; оживают на 2,5 с после наведения
+    let previewActiveUntil = 0;
+    const previewWake = () => {
+      previewActiveUntil = performance.now() + 2600;
+      scheduleIfActive();
+    };
     let scheduleIfActive = () => {};
     const io =
       typeof IntersectionObserver !== "undefined"
@@ -351,6 +357,13 @@ export function DynamicBackground({
           )
         : null;
     io?.observe(wrap);
+
+    if (variant === "preview") {
+      wrap.addEventListener("pointerenter", previewWake);
+      wrap.addEventListener("pointermove", previewWake);
+      wrap.addEventListener("pointerdown", previewWake);
+      wrap.addEventListener("focusin", previewWake);
+    }
 
     // Состояние видимости вкладки, заморозки страницы браузером и фокуса окна
     let pageLifecycleFrozen = false;
@@ -604,6 +617,11 @@ export function DynamicBackground({
 
       if (latestRef.current.reduceMotion && staticRendered && !smoothPal.transitioning) {
         return "reduced-motion";
+      }
+
+      // Превью сцен: статичный кадр до наведения — 4 живых WebGL-канваса не нужны (аудит v2 M7)
+      if (variant === "preview" && staticRendered && now > previewActiveUntil && !smoothPal.transitioning) {
+        return "idle-paused";
       }
 
       // Неактивное окно браузера (пользователь переключился в другое приложение):
@@ -911,6 +929,12 @@ export function DynamicBackground({
       ctrl.abort();
       ro?.disconnect();
       io?.disconnect();
+      if (variant === "preview") {
+        wrap.removeEventListener("pointerenter", previewWake);
+        wrap.removeEventListener("pointermove", previewWake);
+        wrap.removeEventListener("pointerdown", previewWake);
+        wrap.removeEventListener("focusin", previewWake);
+      }
       engine.dispose();
     };
   }, [scene, variant, interactiveContainerRef]);

@@ -13,7 +13,7 @@ export default defineConfig({
     browserName: "chromium",
     ignoreHTTPSErrors: true,
     launchOptions: { args: ["--no-sandbox", "--disable-dev-shm-usage"] },
-    trace: "retain-on-failure",
+    trace: "off",
   },
   webServer: {
     command: "npm run dev -- --host 0.0.0.0 --port 4175 --strictPort",

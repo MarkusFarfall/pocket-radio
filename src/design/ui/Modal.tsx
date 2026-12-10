@@ -209,7 +209,7 @@ export function Modal({
             )}
           </div>
         )}
-        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", bodyClassName)}>{children}</div>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1", bodyClassName)}>{children}</div>
         {footer && <div className="shrink-0 border-t border-line bg-surface px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+0.875rem)] md:px-6">{footer}</div>}
       </div>
     </div>,

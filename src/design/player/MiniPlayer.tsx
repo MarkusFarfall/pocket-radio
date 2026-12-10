@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ChevronUp, Maximize2, Minimize2, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from "lucide-react";
+import { ChevronUp, Maximize2, Minimize2, RotateCcw, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { PlayerActions, PlayerSnapshot } from "../contracts";
 import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import { Cover } from "../ui/Cover";
 import { Eq, Marquee, Slider } from "../ui/primitives";
+import { describeMediaError } from "../../lib/mediaErrorText";
 import { PlayPause, Ribbon } from "./bits";
 import { safeStorage } from "../../lib/safeStorage";
 
@@ -229,8 +230,9 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
     setSwipeDx(0);
   };
   const title = error ? "Не удалось подключиться" : p.meta?.title || s.name;
+  const reason = error ? describeMediaError(p.error, s.url) : "";
   const sub = error
-    ? s.name
+    ? reason || s.name
     : delayPriming
       ? `Набираем буфер: ${Math.min(p.delay!.target, Math.round(p.delay!.ahead))} / ${p.delay!.target} с`
       : loading
@@ -368,6 +370,11 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         </div>
       </button>
 
+      {error && (
+        <button type="button" onClick={a.retry} aria-label="Повторить подключение" title="Повторить" className="island-btn !h-9 !w-9 shrink-0 text-bad sm:!h-10 sm:!w-10">
+          <RotateCcw size={17} />
+        </button>
+      )}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
       <button type="button" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform duration-300 hover:scale-105 active:scale-90 lg:h-12 lg:w-12" style={{ transitionTimingFunction: "var(--spring)" }}>
@@ -419,7 +426,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <button
               type="button"
               className="island-btn !h-9 !w-9"
-              aria-label="Звук"
+              aria-label={p.muted || p.volume === 0 ? "Включить звук" : "Выключить звук"}
               title={p.muted || p.volume === 0 ? "Включить звук" : `Громкость: ${Math.round(p.volume * 100)}%`}
               onClick={a.toggleMute}
             >

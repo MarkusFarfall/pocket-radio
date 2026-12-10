@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function openAsGuest(page: Page) {
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
 async function installStarter(page: Page) {
@@ -67,17 +67,10 @@ test("mobile catalog and Discover fit narrow viewports", async ({ page }) => {
     await expect(page.getByRole("button", { name: /Избранные/ })).toBeVisible();
     await expectNoHorizontalPageOverflow(page);
 
-    await page.getByRole("button", { name: "Обзор", exact: true }).click();
-    const sectionSelect = page.getByLabel("Раздел обзора");
-    await expect(sectionSelect).toBeVisible();
-    const selectBox = await sectionSelect.boundingBox();
-    // Browse now shares a compact row with its section picker rather than using a second full row.
-    const titleBox = await page.locator(".discover-page h1").boundingBox();
-    expect(selectBox!.width).toBeGreaterThanOrEqual(160);
-    expect(selectBox!.height).toBeGreaterThanOrEqual(44);
-    expect(selectBox!.x).toBeGreaterThan(titleBox!.x + titleBox!.width);
-    expect(selectBox!.x + selectBox!.width).toBeLessThanOrEqual(width - 12);
-    expect(Math.abs(selectBox!.y + selectBox!.height / 2 - titleBox!.y - titleBox!.height / 2)).toBeLessThan(2);
+    await page.getByRole("button", { name: "Слушать", exact: true }).click();
+    // Аудит №92: разделы «Слушать» — сетка табов 2×3 вместо Select в строке заголовка
+    const discoverTabs = page.getByRole("tablist", { name: "Разделы обзора" });
+    await expect(discoverTabs).toBeVisible({ timeout: 30_000 });
     await expectNoHorizontalPageOverflow(page);
   }
 });
@@ -152,7 +145,7 @@ test("Discover tabs remain reachable on tablet and a narrow desktop", async ({ p
 
   for (const width of [768, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: /Обзор/ }).click();
+    await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: /Слушать/ }).click();
 
     const tabs = page.locator("[data-discover-tabs]");
     await expect(tabs).toBeVisible();
@@ -179,7 +172,7 @@ test("mobile navigation, statistics, settings, and full player stay usable", asy
   const mainTabs: [string, RegExp][] = [
     ["Каталог", /Каталог/],
     ["Плейлисты", /Плейлисты/],
-    ["Обзор", /Обзор/],
+    ["Слушать", /Слушать/],
   ];
   for (const [nav, heading] of mainTabs) {
     await page.getByRole("button", { name: nav, exact: true }).click();

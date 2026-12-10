@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../lib/deleteMotion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -135,7 +136,7 @@ export function Stage(props: StageProps) {
       setDy(0);
       el.getAnimations().forEach((anim) => anim.cancel());
       inner.current?.getAnimations().forEach((anim) => anim.cancel());
-      const reduced = document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = isMotionReduced(); // аудит v2 A11Y-17: общая логика auto/off/on
       if (!reduced) {
         el.animate([{ clipPath: clipOf(originRef.current) }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], {
           duration: 520,
@@ -146,7 +147,7 @@ export function Stage(props: StageProps) {
       ran.current = false;
       el.getAnimations().forEach((anim) => anim.cancel());
       inner.current?.getAnimations().forEach((anim) => anim.cancel());
-      const reduced = document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = isMotionReduced(); // аудит v2 A11Y-17: общая логика auto/off/on
       if (reduced) {
         setPresent(false);
         setDy(0);
@@ -199,7 +200,7 @@ export function Stage(props: StageProps) {
           setZen(false);
           return;
         }
-        if (document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
+        if (document.querySelector('[role="dialog"]:not([data-closing="true"]):not(.stage)')) return;
         closeRef.current();
         return;
       }
@@ -209,6 +210,12 @@ export function Stage(props: StageProps) {
       } else if (e.code === "KeyH" && !e.metaKey && !e.ctrlKey && !e.altKey && ap.dynamicBg) {
         e.preventDefault();
         setZen((z) => !z);
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        // Аудит v2 A11Y-02: громкость сцены доступна с клавиатуры
+        e.preventDefault();
+        const step = e.shiftKey ? 0.1 : 0.05;
+        const next = Math.min(1, Math.max(0, Number((p.volume + (e.key === "ArrowUp" ? step : -step)).toFixed(2))));
+        a.setVolume(next);
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
@@ -385,12 +392,12 @@ export function Stage(props: StageProps) {
                 className="mx-auto inline-flex max-w-full flex-col items-center rounded-xl px-3 py-0.5 transition hover:bg-current/10 active:scale-[0.98]"
                 title="Перейти к источнику"
               >
-                <span className="eyebrow !text-current opacity-60">Сейчас играет</span>
+                <span className="eyebrow !text-current opacity-75">Сейчас играет</span>
                 <span className="max-w-full truncate text-[0.85rem] font-semibold">{p.sourceLabel ?? "Каталог"}</span>
               </button>
             ) : (
               <>
-                <div className="eyebrow !text-current opacity-60">Сейчас играет</div>
+                <div className="eyebrow !text-current opacity-75">Сейчас играет</div>
                 <div className="truncate text-[0.85rem] font-semibold">{p.sourceLabel ?? "Каталог"}</div>
               </>
             )}
@@ -631,7 +638,9 @@ export function Stage(props: StageProps) {
 
             <div style={{ ["--i" as string]: 1 }}>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[0.72rem] font-semibold opacity-80">
-                {p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
+                {error ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]"><TriangleAlert size={11} /> Нет соединения</span>
+                ) : p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
                 {/* Один статус вместо трёх (аудит №69): «Набираем буфер» → «Запись · −N с» после ручного отмота; у живого края чипа нет */}
                 {p.isLive && p.delay && p.delay.priming && (
                   <span
@@ -649,7 +658,7 @@ export function Stage(props: StageProps) {
                     Запись · −{Math.round(p.delay.ahead)} с
                   </span>
                 )}
-                <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>
+                {!error && <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>}
                 {p.equalizerOn && <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider"><SlidersHorizontal size={11} /> EQ</span>}
                 {p.meta?.title && (
                   <button
@@ -666,17 +675,22 @@ export function Stage(props: StageProps) {
               <p className="mt-2 truncate text-[1.05rem] font-medium opacity-70 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
               {/* Аудит №24: при ошибке — явные действия вместо автоперебора станций */}
               {error && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button type="button" className="stage-btn !h-10 gap-2 rounded-full px-4 text-sm font-bold" onClick={a.retry}>
+                <div className="mt-3 flex flex-wrap items-start gap-2">
+                  <button type="button" className="stage-btn !h-10 shrink-0 gap-2 rounded-full bg-[var(--st-fg)] px-4 text-sm font-bold text-[var(--st-bg)]" onClick={a.retry}>
                     <RotateCcw size={15} /> Повторить
                   </button>
-                  <button type="button" className="stage-btn !h-10 gap-2 rounded-full px-4 text-sm font-bold" onClick={() => void resilience.startFailureAmbient(s)}>
+                  <button type="button" className="stage-btn !h-10 shrink-0 gap-2 rounded-full px-4 text-sm font-bold" onClick={() => void resilience.startFailureAmbient(s)}>
                     <AudioLines size={15} /> Эмбиент
                   </button>
                 </div>
               )}
               {/* аудит №102: показываем конкретную причину сбоя */}
-              {error && p.error && <p className="mt-2 text-xs font-medium opacity-65">{p.error}</p>}
+              {error && p.error && (
+                <p className="mt-2 text-xs font-medium opacity-65">
+                  {p.error}
+                  <span className="sr-only"> Причина: {p.error}</span>
+                </p>
+              )}
             </div>
 
             <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2.5">
@@ -691,8 +705,8 @@ export function Stage(props: StageProps) {
                       onJumpToLive={a.jumpToLive}
                     />
                   )}
-                  <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-60">
-                    {loading ? "Связь…" : playing ? "В эфире" : "Пауза"}
+                  <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-75">
+                    {error ? "Нет соединения" : loading ? "Связь…" : playing ? "В эфире" : "Пауза"}
                   </span>
                 </div>
               ) : (
@@ -703,11 +717,11 @@ export function Stage(props: StageProps) {
               )}
             </div>
 
-            {!isAmbient && (
+            {!isAmbient && !error && (
               <div style={{ ["--i" as string]: 2.5 }}>
                 <TrackRecognizerCard
                   stationId={s.id}
-                  disabled={loading || error}
+                  disabled={loading}
                   onSaveTrack={props.onSaveTrack}
                 />
               </div>
@@ -724,8 +738,8 @@ export function Stage(props: StageProps) {
                   className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold disabled:opacity-35"
                   onClick={() => a.seekBy(-15)}
                   disabled={p.delay.rewindable < 1}
-                  aria-label="Перемотать эфир на 15 секунд назад"
-                  title="Назад на 15 секунд в эфире"
+                  aria-label="Назад на 15 секунд"
+                  title="Назад на 15 секунд"
                 >
                   <RotateCcw size={22} />
                   <span className="-mt-[22px] text-[0.55rem]">15</span>
@@ -743,7 +757,7 @@ export function Stage(props: StageProps) {
                   className="stage-btn !h-14 !w-14 disabled:opacity-35"
                   onClick={() => a.seekBy(15)}
                   disabled={p.delay.atLiveEdge && p.delay.ahead < 1.2}
-                  aria-label="Вперёд на 15 секунд к прямому эфиру"
+                  aria-label="Вперёд на 15 секунд"
                   title="Вперёд на 15 секунд"
                 >
                   <RotateCw size={22} />
@@ -757,7 +771,7 @@ export function Stage(props: StageProps) {
             <div className="grid grid-cols-5 gap-1 lg:max-w-md" style={{ ["--i" as string]: 4 }}>
               <Action icon={Heart} label="Избранное" on={s.favorite} onClick={a.toggleFavorite} fill disabled={isAmbient} />
               <SleepAction sleepAt={p.sleepAt} setSleep={a.setSleep} />
-              <Action icon={SlidersHorizontal} label="Звук" on={p.equalizerOn} onClick={props.onEqualizer} />
+              <Action icon={SlidersHorizontal} label="Эквалайзер" on={p.equalizerOn} onClick={props.onEqualizer} />
               <Action icon={ListPlus} label="В плейлист" onClick={() => props.onAddToPlaylist(s)} disabled={isAmbient} />
               <Action icon={QrCode} label="QR-код" onClick={() => props.onQr(s)} disabled={isAmbient} />
             </div>
@@ -773,7 +787,7 @@ export function Stage(props: StageProps) {
                   a.setVolume(Math.min(1, Math.max(0, Math.round((base + step) * 100) / 100)));
                 }}
               >
-                <button type="button" className="stage-btn !h-9 !w-9 shrink-0" onClick={a.toggleMute} aria-label="Звук">
+                <button type="button" className="stage-btn !h-9 !w-9 shrink-0" onClick={a.toggleMute} aria-label={p.muted || p.volume <= 0 ? "Включить звук" : "Выключить звук"}>
                   {p.muted || p.volume <= 0 ? <VolumeX size={19} /> : p.volume < 0.5 ? <Volume1 size={19} /> : <Volume2 size={19} />}
                 </button>
                 <Slider stage label="Громкость" value={p.muted ? 0 : Math.round(p.volume * 100)} onChange={(v) => a.setVolume(v / 100)} />
@@ -1044,7 +1058,7 @@ function TrackRecognizerCard({
     setStatusNote(null);
     setLyricsOpen(false);
     setSavedOnce(false);
-    setProgress({ stage: "capturing", pct: 10, label: "Слушаем эфир…" });
+    setProgress({ stage: "capturing", pct: 10, label: "Слушаем станцию…" });
     try {
       const res = await player.recognizeTrack(ctl.signal, (p) => setProgress(p));
       if (ctl.signal.aborted) return;
@@ -1087,7 +1101,7 @@ function TrackRecognizerCard({
           title="Акустическое распознавание музыки прямо из потока (без микрофона)"
         >
           <AudioLines size={15} className={cn(busy && "animate-pulse")} />
-          <span>{busy ? progress?.label || "Слушаем эфир…" : "Распознать трек"}</span>
+          <span>{busy ? progress?.label || "Слушаем станцию…" : "Распознать трек"}</span>
           {busy && <X size={13} className="ml-0.5 opacity-75" />}
         </button>
 

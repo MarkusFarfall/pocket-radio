@@ -369,7 +369,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
           <EmptyState
             icon={AudioLines}
             title="Копилка пуста"
-            text="Нажмите «В треки» в плеере во время эфира, добавьте трек из Обзора — или найдите его на Archive.org и сохраните прямо здесь."
+            text="Нажмите «В треки» в плеере во время эфира, добавьте трек из раздела «Слушать» — или найдите его на Archive.org и сохраните прямо здесь."
           />
         ) : (
           <div className="card divide-y divide-line overflow-hidden">

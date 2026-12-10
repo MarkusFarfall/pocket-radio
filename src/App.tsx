@@ -16,6 +16,7 @@ import { AccountModal, AuthModal } from "./design/modals/Account";
 import { OfflineOfferModal, PlaylistPicker, RecoveryOfferModal } from "./design/modals/Misc";
 import { Toasts, toast } from "./design/ui/Modal";
 import type { SceneId } from "./lib/ambient";
+import { NAV } from "./design/nav";
 import { initBackNav, useBackNav, useTabNav } from "./lib/appHistory";
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
@@ -220,6 +221,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       cancelled = true;
     };
   }, []);
+
+  // Аудит v2 A11Y-09: заголовок документа отражает активный раздел
+  useEffect(() => {
+    const label = NAV.find((t) => t.id === tab)?.label;
+    document.title = label ? `${label} — Pocket Radio` : "Pocket Radio — интернет-радио в кармане";
+  }, [tab]);
 
   const prevTab = useRef(tab);
   useLayoutEffect(() => {
@@ -516,7 +523,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (p.sourceContext) return p.sourceContext.title;
     if (p.station?.id.startsWith("pli:")) return "Плейлист";
     if (p.station?.id.startsWith("ambient:")) return "Фоновая сцена";
-    if (isPreview) return "Предпросмотр · Обзор";
+    if (isPreview) return "Предпросмотр · Слушать";
     return "Каталог";
   }, [p.fallback, matchedPlaylist, p.sourcePlaylistId, p.sourceContext, p.station?.id, isPreview]);
 

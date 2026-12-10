@@ -193,6 +193,8 @@ export function InfiniteFeed({
   const [items, setItems] = useState<FeedItem[]>(() => cachedSession?.items ?? []);
   const [hasMore, setHasMore] = useState<boolean>(() => cachedSession?.hasMore ?? true);
   const [initialLoading, setInitialLoading] = useState<boolean>(() => !cachedSession);
+  // Аудит v2 U5: первая загрузка не удалась (медленная сеть) — отдельное состояние вместо «пока пусто»
+  const [feedLoadError, setFeedLoadError] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
   const cursorRef = useRef(cachedSession?.cursor ?? createFeedCursor());
@@ -251,6 +253,10 @@ export function InfiniteFeed({
           return next;
         });
         setHasMore(res.hasMore);
+        setFeedLoadError(false);
+      } catch {
+        // прерванный запрос (начался новый) — не считаем ошибкой
+        if (abortRef.current === ctl && reset) setFeedLoadError(true);
       } finally {
         if (abortRef.current === ctl) {
           inFlightRef.current = false;
@@ -504,7 +510,7 @@ export function InfiniteFeed({
             className="min-w-full flex-1 sm:min-w-[14rem]"
             value={q}
             onChange={setQ}
-            placeholder="Искать в ленте: подкаст, тему, песню, артиста…"
+            placeholder="Поиск в ленте…"
             label="Поиск по бесконечной ленте"
           />
 
@@ -704,7 +710,9 @@ export function InfiniteFeed({
           <div className="eyebrow !text-current opacity-65">
             {debouncedQ
               ? `Живой поиск · найдено ${visibleItems.length}+`
-              : `${activeCatDef.label} · загружено ${visibleItems.length} ${plural(visibleItems.length, "запись", "записи", "записей")}`}
+              : feedLoadError && visibleItems.length === 0
+                ? `${activeCatDef.label} · не удалось загрузить`
+                : `${activeCatDef.label} · загружено ${visibleItems.length} ${plural(visibleItems.length, "запись", "записи", "записей")}`}
           </div>
           <p className="mt-0.5 truncate text-sm font-medium opacity-85">
             {debouncedQ
@@ -777,6 +785,16 @@ export function InfiniteFeed({
             )
           )}
         </div>
+      ) : visibleItems.length === 0 && feedLoadError ? (
+        <EmptyState
+          icon={WifiOff}
+          title="Лента не загрузилась"
+          text="Сеть отвечает слишком долго. Проверьте соединение и попробуйте ещё раз — мы получим свежие выпуски и треки."
+        >
+          <button type="button" className="btn btn-tint" onClick={() => void fetchBatch(true)}>
+            <RotateCcw size={15} /> Повторить
+          </button>
+        </EmptyState>
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={SearchX}
@@ -1169,14 +1187,14 @@ function FeedCard({
     const isShow = entry.kind === "show";
     return (
       <article
-        className="hero-soft card-hover rise flex flex-col justify-between overflow-hidden rounded-[var(--r-card)] sm:gap-4 sm:p-4.5"
+        className="hero-soft card-hover rise overflow-hidden rounded-[var(--r-card)] sm:grid sm:grid-cols-[84px_minmax(0,1fr)] sm:items-start sm:gap-x-3.5 sm:gap-y-2 sm:p-4.5"
         style={{ ["--h" as string]: hueOf(entry.title), ["--i" as string]: Math.min(idx % 10, 8), contentVisibility: "auto", containIntrinsicSize: "auto 180px" }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-start sm:gap-3.5">
+        <div className="flex flex-col sm:contents">
           <button
             type="button"
             onClick={() => (isShow ? onOpenShow(entry.show, entry.country) : onOpenAlbum(entry.album))}
-            className="block w-full overflow-hidden sm:h-[84px] sm:w-[84px] sm:shrink-0 sm:rounded-[22px]"
+            className="block w-full overflow-hidden sm:h-[84px] sm:w-[84px] sm:rounded-[22px]"
             aria-label={`Открыть ${entry.title}`}
           >
             <Cover
@@ -1213,7 +1231,7 @@ function FeedCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-line/55 px-4 py-3 max-sm:mt-0 sm:border-0 sm:px-0 sm:pt-1">
+        <div className="flex items-center justify-between gap-2 border-t border-line/55 px-4 py-3 max-sm:mt-0 sm:col-span-2 sm:border-0 sm:px-0 sm:pt-1">
           <span className="text-xs font-semibold opacity-70">
             {isShow ? "Подписка и все серии внутри" : "Доступно прослушивание и скачивание"}
           </span>
@@ -1243,12 +1261,13 @@ function FeedCard({
   return (
     <article
       className={cn(
-        "card card-hover rise flex flex-col overflow-hidden sm:flex-row sm:items-start sm:justify-between sm:gap-3.5 sm:p-4",
+        // аудит v2 F-01: две колонки (обложка|текст) и футер отдельной строкой — иначе «Слушать» съедает текст
+        "card card-hover rise overflow-hidden sm:grid sm:grid-cols-[76px_minmax(0,1fr)] sm:items-start sm:gap-x-3.5 sm:gap-y-1.5 sm:p-4",
         isCurrent && "ring-2 ring-tint-strong/70 bg-tint-soft/35"
       )}
       style={{ ["--i" as string]: Math.min(idx % 10, 8) }}
     >
-      <div className="flex min-w-0 flex-col sm:flex-row sm:flex-1 sm:items-start sm:gap-3.5">
+      <div className="flex min-w-0 flex-col sm:contents">
         {/* обложка: на телефоне — широкий медиа-блок во всю ширину карточки */}
         <button
           type="button"
@@ -1286,7 +1305,7 @@ function FeedCard({
             </span>
             <span className="tag">{entry.sourceLabel}</span>
             {entry.durationSec > 0 && <span className="text-xs font-medium text-muted tnum">{fmtClock(entry.durationSec)}</span>}
-            {dateStr && <span className="text-xs text-muted">· {dateStr}</span>}
+            {dateStr && <span className="whitespace-nowrap text-xs text-muted">· {dateStr}</span>}
           </div>
 
           <button
@@ -1318,7 +1337,7 @@ function FeedCard({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 border-t border-line/55 px-3 py-2.5 sm:border-0 sm:px-0 sm:pt-0">
+      <div className="flex items-center gap-2 border-t border-line/55 px-3 py-2.5 sm:col-span-2 sm:border-0 sm:px-0 sm:pt-0">
         <button
           type="button"
           onClick={() => onPlayItem(entry.playlistItem)}

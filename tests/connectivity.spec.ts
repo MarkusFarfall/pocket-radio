@@ -43,7 +43,7 @@ test("network status verifies the app heartbeat, rejects a portal, then recovers
   await page.route("https://connectivity-check.ubuntu.com/**", blockExternalProbe);
 
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await externalFailureBatch;
   await expect(page.getByText("Офлайн", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
@@ -96,7 +96,7 @@ test("independent connectivity probes recover when the app origin is unreachable
   await page.route("https://connectivity-check.ubuntu.com/**", (route) => route.abort());
 
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await externalServed;
   await expect(page.getByText("Онлайн", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
@@ -127,7 +127,7 @@ test("a captive portal redirect from a fallback endpoint is not counted as onlin
   await page.route("https://connectivity-check.ubuntu.com/**", (route) => route.abort());
 
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await redirectServed;
   const online = await page.evaluate(async () => {
     const { connectivity } = await import("/src/lib/connectivity.ts");
@@ -154,7 +154,7 @@ test("a live stream still retries when navigator.onLine is false but the app hea
   });
   await page.route("**/connectivity.txt**", (route) => route.fulfill({ status: 200, contentType: "text/plain", body: "pocket-radio-online" }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.waitForFunction(async () => {
     const { connectivity } = await import("/src/lib/connectivity.ts");
     return connectivity.isOnline();

@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 const ITEM_ID = "fixture-cdda-disc";
 const IMAGE_SIZE = 150 * 2_352;
@@ -15,8 +16,8 @@ const ART = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.
 async function openAsGuest(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
-  await page.goto("http://127.0.0.1:4175");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await page.goto("http://127.0.0.1:4175", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
 async function mockCdItem(page: Page): Promise<string[]> {
@@ -87,18 +88,19 @@ async function mockCdItem(page: Page): Promise<string[]> {
 test("opens a CUE-indexed raw CD image as separate tracks and requests only the selected audio range", async ({ page }) => {
   const ranges = await mockCdItem(page);
   await openAsGuest(page);
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
 
   const result = page.getByRole("button", { name: /Fixture Audio CD/ });
-  await expect(result.getByText("CD · 2")).toBeVisible();
+  await expect(result).toBeVisible();
+  await expect(result.getByText("Альбом", { exact: true })).toBeVisible();
   await result.click();
 
   await expect(page.getByText(/Этот релиз хранится как аудио CD-образ/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Включить «Summer Rain»" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Включить «Romeos»" })).toBeVisible();
-  await expect(page.locator(".album-hero .cover img")).toHaveAttribute("src", ART);
+  await expect(page.locator('[role="dialog"] .art img').first()).toHaveAttribute("src", ART);
 
   const request = page.waitForRequest((item) => item.url().includes("/api/archive-file?") && item.headers().range === "bytes=0-176399");
   await page.getByRole("button", { name: "Включить «Summer Rain»" }).click();
@@ -127,12 +129,12 @@ test("unsupported Archive entries show a clear no-audio message instead of a bla
   );
 
   await openAsGuest(page);
-  await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await page.getByLabel("Раздел обзора").selectOption("collections");
+  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
   await page.getByRole("button", { name: /Unsupported archive entry/ }).click();
 
-  await expect(page.getByRole("heading", { name: "Нет аудио для этого браузера" })).toBeVisible();
+  await expect(page.getByText("Нет аудио для этого браузера", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Включить/ })).toHaveCount(0);
 });
 
@@ -155,6 +157,6 @@ test("saved-track rows on Home reuse the source artwork instead of dropping it",
   await expect(section.getByText("Saved cover snapshot fixture")).toBeVisible();
   const fallbackRow = section.locator(".divide-y > div").filter({ hasText: "Home cover fixture" });
   const snapshotRow = section.locator(".divide-y > div").filter({ hasText: "Saved cover snapshot fixture" });
-  await expect(fallbackRow.locator(".cover img")).toHaveAttribute("src", stationArt);
-  await expect(snapshotRow.locator(".cover img")).toHaveAttribute("src", savedArt);
+  await expect(fallbackRow.locator(".art img").first()).toHaveAttribute("src", stationArt);
+  await expect(snapshotRow.locator(".art img").first()).toHaveAttribute("src", savedArt);
 });

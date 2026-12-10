@@ -20,7 +20,7 @@ export interface CoverSource {
 /** Если у картинки натуральная ширина ≥ этого значения — считаем её «настоящей обложкой» и растягиваем на плитку. */
 const HI_RES = 220;
 const ARTWORK_META_LIMIT = 600;
-const artworkMetaCache = new Map<string, { w: number; rejected: boolean }>();
+const artworkMetaCache = new Map<string, { w: number; h?: number; rejected: boolean }>();
 const artworkMetaListeners = new Set<() => void>();
 let artworkMetaVersion = 0;
 
@@ -35,7 +35,7 @@ function getArtworkMetaVersion() {
   return artworkMetaVersion;
 }
 
-function rememberArtworkMeta(url: string, entry: { w: number; rejected: boolean }) {
+function rememberArtworkMeta(url: string, entry: { w: number; h?: number; rejected: boolean }) {
   const prev = artworkMetaCache.get(url);
   if (prev && prev.w === entry.w && prev.rejected === entry.rejected) return;
   if (artworkMetaCache.has(url)) artworkMetaCache.delete(url);
@@ -89,7 +89,7 @@ export const Cover = memo(function Cover({
   // прокси (без CORS-шума и с чистым canvas).
   const cleanLogo = proxiedLogoUrl(artworkUrl(s.logo) ?? stationLogoFallback(s)) ?? undefined;
   const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
-  const [nat, setNat] = useState<{ url: string; w: number } | null>(() =>
+  const [nat, setNat] = useState<{ url: string; w: number; h?: number } | null>(() =>
     cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null
   );
   const [corsFallbackUrl, setCorsFallbackUrl] = useState<string | null>(null);
@@ -120,7 +120,10 @@ export const Cover = memo(function Cover({
   const fallbackGlyph = s.icon;
   const Icon = glyphIcon(fallbackGlyph);
   const natW = logo ? (cachedMeta && !cachedMeta.rejected ? cachedMeta.w : nat && nat.url === logo ? nat.w : null) : null;
+  const natH = logo ? (cachedMeta && !cachedMeta.rejected ? cachedMeta.h : nat && nat.url === logo ? nat.h : null) : null;
   const big = natW !== null && natW >= HI_RES;
+  // Аудит v2 c25: неквадратный логотип — плашка повторяет пропорции (умеренные 0.6–1.8)
+  const plateRatio = natW && natH && natW / natH >= 0.6 && natW / natH <= 1.8 ? natW / natH : null;
 
   const handleImgLoad = (el: HTMLImageElement, url: string) => {
     const known = artworkMetaCache.get(url);
@@ -129,7 +132,7 @@ export const Cover = memo(function Cover({
         if (rejected !== url) setRejected(url);
         return;
       }
-      if (!nat || nat.url !== url) setNat({ url, w: known.w });
+      if (!nat || nat.url !== url) setNat({ url, w: known.w, h: known.h });
       setReady(true);
       return;
     }
@@ -142,9 +145,9 @@ export const Cover = memo(function Cover({
       setRejected(url);
       return;
     }
-    rememberArtworkMeta(url, { w: el.naturalWidth, rejected: false });
+    rememberArtworkMeta(url, { w: el.naturalWidth, h: el.naturalHeight, rejected: false });
     if (!nat || nat.url !== url) {
-      setNat({ url, w: el.naturalWidth });
+      setNat({ url, w: el.naturalWidth, h: el.naturalHeight });
     }
     setReady(true);
   };
@@ -206,7 +209,7 @@ export const Cover = memo(function Cover({
             referrerPolicy="no-referrer"
             onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
           />
-          <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)` }}>
+          <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)`, ...(plateRatio ? { aspectRatio: String(plateRatio) } : {}) }}>
             <img
               key={effectiveCors ? "plate-cors" : "plate-plain"}
               className={cn(ready && "art-in")}

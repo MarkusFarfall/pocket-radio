@@ -156,6 +156,8 @@ export function AppShell(p: ShellProps) {
           />
         </>
       )}
+      {/* Аудит v2 A11Y-19: skip-link мимо навигации — первый фокус-останов */}
+      <a href="#main-content" className="skip-link">Перейти к содержимому</a>
       <div id="app-shell" className={cn("relative z-10 flex h-dvh overflow-hidden text-ink", shellDynActive ? "bg-transparent" : "bg-bg")}>
         {/* ---------- боковая панель (ПК) с плавной моушн-шторкой ---------- */}
         <aside
@@ -216,7 +218,7 @@ export function AppShell(p: ShellProps) {
                 >
                   <n.icon size={19} strokeWidth={p.tab === n.id ? 2.2 : 1.9} />
                   {n.label}
-                  <kbd className="ml-auto text-[0.65rem] font-bold opacity-35">{i + 1}</kbd>
+                  <kbd className="ml-auto text-[0.65rem] font-bold opacity-75">{i + 1}</kbd>
                 </button>
               ))}
             </nav>
@@ -225,7 +227,7 @@ export function AppShell(p: ShellProps) {
               <div className="rounded-2xl bg-tint-soft px-4 py-3 text-xs leading-relaxed text-accent">
                 <b className="font-bold">В каталоге: {p.stationCount}</b>
                 <br />
-                <span className="opacity-80">Цвет интерфейса подстраивается под играющую станцию</span>
+                <span className="text-muted">Цвет интерфейса подстраивается под играющую станцию</span>
               </div>
               <button
                 onClick={p.onAccount}
@@ -355,7 +357,7 @@ export function AppShell(p: ShellProps) {
 
           {p.banner}
 
-          <main ref={p.mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth">
+          <main id="main-content" tabIndex={-1} ref={p.mainRef} data-tab-panel={p.tab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth focus:outline-none">
             <div
               className={cn(
                 "mx-auto w-full px-4 pt-4 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:px-10 lg:pt-3",

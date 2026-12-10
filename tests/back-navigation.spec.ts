@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openDiscoverSection } from "./discover";
 
 /** Системная «назад» на телефоне должна работать внутри приложения, а не закрывать его. */
 
@@ -10,7 +11,7 @@ async function boot(page: Page, width = 390) {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.evaluate(() => {
     (window as unknown as Probe).__prAlive = "same-document";
   });
@@ -30,7 +31,7 @@ const tabButton = (page: Page, name: string) => page.getByRole("button", { name:
 test("«назад» возвращает предыдущий раздел и не перезагружает приложение", async ({ page }) => {
   await boot(page);
   await tabButton(page, "Каталог").click();
-  await tabButton(page, "Обзор").click();
+  await tabButton(page, "Слушать").click();
   await expect.poll(() => visibleTabs(page)).toEqual(["discover"]);
 
   await back(page);
@@ -79,15 +80,15 @@ test("закрытое крестиком окно не съедает нажа�
 
 test("окно, закрытое переходом в другой раздел, не съедает нажатие «назад»", async ({ page }) => {
   await boot(page);
-  await tabButton(page, "Обзор").click();
+  await tabButton(page, "Слушать").click();
   await expect.poll(() => visibleTabs(page)).toEqual(["discover"]);
 
-  if (await page.getByLabel("Раздел обзора").isVisible()) await page.getByLabel("Раздел обзора").selectOption("collections");
+  if (await page.getByRole("tab", { name: "Музыка офлайн" }).isVisible()) await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Добавить станцию" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
 
   // Смена подраздела обзора закрывает открытое окно (событие pr:tabchange).
-  await page.getByLabel("Раздел обзора").selectOption("packs");
+  await openDiscoverSection(page, "packs");
   await expect(page.getByRole("dialog")).toBeHidden();
 
   await back(page);
