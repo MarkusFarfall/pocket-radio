@@ -5,6 +5,7 @@ import {
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X,
 } from "lucide-react";
 import { player } from "../../lib/player";
+import { resilience } from "../../lib/resilience";
 import type { RecognizedTrackPayload } from "../../../api/recognize";
 import type { RecognizeProgress } from "../../lib/trackRecognizer";
 import { cn } from "../../utils/cn";
@@ -631,12 +632,21 @@ export function Stage(props: StageProps) {
             <div style={{ ["--i" as string]: 1 }}>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[0.72rem] font-semibold opacity-80">
                 {p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
-                {p.isLive && p.delay && (
+                {/* Один статус вместо трёх (аудит №69): «Набираем буфер» → «Запись · −N с» после ручного отмота; у живого края чипа нет */}
+                {p.isLive && p.delay && p.delay.priming && (
                   <span
                     className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
-                    title={p.delay.priming ? "Накапливается живой буфер задержки эфира" : "Реальный MSE-буфер задержки эфира защищает от провалов связи"}
+                    title="Накапливается живой буфер задержки эфира"
                   >
-                    {p.delay.priming ? `Буфер ${Math.min(p.delay.target, Math.round(p.delay.ahead))}/${p.delay.target} с` : `Запас ${Math.round(p.delay.ahead)} с`}
+                    Набираем буфер {Math.min(p.delay.target, Math.round(p.delay.ahead))}/{p.delay.target} с
+                  </span>
+                )}
+                {p.isLive && p.delay && !p.delay.priming && (p.delay.detached ?? !p.delay.atLiveEdge) && (
+                  <span
+                    className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
+                    title={`Запись эфира: отставание −${Math.round(p.delay.ahead)} с (MSE-буфер защищает от провалов связи)`}
+                  >
+                    Запись · −{Math.round(p.delay.ahead)} с
                   </span>
                 )}
                 <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>
@@ -654,6 +664,17 @@ export function Stage(props: StageProps) {
               </div>
               <h1 key={title} className="line-clamp-3 font-display text-[1.65rem] font-bold leading-[1.1] tracking-[-0.035em] lg:text-[2.7rem]" style={{ animation: "rise .5s var(--ease) both" }}>{title}</h1>
               <p className="mt-2 truncate text-[1.05rem] font-medium opacity-70 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
+              {/* Аудит №24: при ошибке — явные действия вместо автоперебора станций */}
+              {error && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button type="button" className="stage-btn !h-10 gap-2 rounded-full px-4 text-sm font-bold" onClick={a.retry}>
+                    <RotateCcw size={15} /> Повторить
+                  </button>
+                  <button type="button" className="stage-btn !h-10 gap-2 rounded-full px-4 text-sm font-bold" onClick={() => void resilience.startFailureAmbient(s)}>
+                    <AudioLines size={15} /> Эмбиент
+                  </button>
+                </div>
+              )}
             </div>
 
             <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2.5">
@@ -669,7 +690,7 @@ export function Stage(props: StageProps) {
                     />
                   )}
                   <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-60">
-                    {loading ? "Связь…" : playing ? (p.delay && !p.delay.atLiveEdge ? `−${Math.round(p.delay.ahead)} с` : "В эфире") : "Пауза"}
+                    {loading ? "Связь…" : playing ? "В эфире" : "Пауза"}
                   </span>
                 </div>
               ) : (

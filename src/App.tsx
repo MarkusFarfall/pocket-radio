@@ -552,9 +552,10 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       rate: p.rate,
       crossfadeSec: p.crossfadeSec,
       timeMachineOn: p.timeMachine,
+      noAutoSkip: p.noAutoSkip,
       delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.delay]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.delay]
   );
 
   const actions: PlayerActions = useMemo(

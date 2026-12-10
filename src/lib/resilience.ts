@@ -478,6 +478,12 @@ class Resilience {
   async startManual(id: SceneId): Promise<void> {
     await this.startAmbient(null, Date.now(), true, id);
   }
+
+  /** Аудит №24: эмбиент из карточки ошибки — сцена по настройкам или жанру упавшей станции. */
+  async startFailureAmbient(orig: Station | null): Promise<void> {
+    const scene: SceneId = settings.scene === "auto" ? sceneFor(orig ?? {}) : settings.scene;
+    await this.startAmbient(orig, Date.now(), true, scene);
+  }
 }
 
 export const resilience = new Resilience();

@@ -80,6 +80,8 @@ export interface PlayerState {
   delaySec: number;
   /** Включена ли «Машина времени» прямого эфира (кольцевой буфер перемотки до 90 с). */
   timeMachine: boolean;
+  /** Аудит №76: «не переключать автоматически» — при сбое показывать ошибку, а не листать плейлист/подборку. */
+  noAutoSkip: boolean;
   /** Длительность плавного кроссфейда при переключении станций и треков (0 — выкл). */
   crossfadeSec: number;
   /** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
@@ -90,6 +92,8 @@ export interface PlayerState {
     target: number;
     priming: boolean;
     atLiveEdge: boolean;
+    /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
+    detached?: boolean;
   } | null;
   /** Сохранённый плейлист, из которого запущен трек; используется для прямого перехода по id. */
   sourcePlaylistId: string | null;
@@ -243,6 +247,7 @@ class Engine {
       dataSaver: safeStorage.getItem("radio.dataSaver") === "1",
       delaySec: Number(safeStorage.getItem("radio.delay") ?? 0) || 0,
       timeMachine: safeStorage.getItem("radio.timeMachine") !== "0",
+      noAutoSkip: safeStorage.getItem("radio.noautoskip") === "1",
       crossfadeSec: initialCf,
       delay: null,
       fromCache: false,
@@ -1695,6 +1700,14 @@ class Engine {
     }
   }
 
+  /** Аудит №76: настройка «не переключать автоматически» при сбоях треков/подборок. */
+  setNoAutoSkip(v: boolean) {
+    if (v === this.state.noAutoSkip) return;
+    try { safeStorage.setItem("radio.noautoskip", v ? "1" : "0"); } catch { /* ignore */ }
+    markSyncKey(prefDocKey("app"));
+    this.set({ noAutoSkip: v });
+  }
+
   setDataSaver(v: boolean) {
     if (v === this.state.dataSaver) return;
     safeStorage.setItem("radio.dataSaver", v ? "1" : "0");
@@ -2662,9 +2675,12 @@ class Engine {
 
     const isPlaylistTrack = failedId.startsWith("pli:");
     const isSurprise = this.state.sourceContext?.kind === "surprise";
-    // Для живых станций листаем очередь только при неудачном первичном подключении (!wasPlaying)
-    // или в режиме случайного радио, чтобы не менять уже игравшую любимую станцию без спроса.
-    if (!isPlaylistTrack && !isSurprise && this.wasPlaying) return;
+    // Аудит №24: при ручном запуске станции автоперебор отключён — показываем карточку ошибки
+    // («Повторить»/«Эмбиент» в плеере), пользователь решает сам, что включать дальше.
+    if (!isPlaylistTrack && !isSurprise) return;
+    // Аудит №76: перебор не срабатывает при открытом меню/диалоге и выключен настройкой.
+    if (this.state.noAutoSkip) return;
+    if (document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
 
     const maxSkips = isSurprise ? 10 : isPlaylistTrack ? 3 : 5;
     const nextCandidate = isPlaylistTrack ? (this.hasNext() ? this.nextUntriedInQueue(failedId) : undefined) : this.nextUntriedInQueue(failedId);

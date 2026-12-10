@@ -811,6 +811,9 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
         >
           <Slider label="Задержка эфира" value={pl.delaySec} max={60} onChange={(sec) => player.setDelay(sec)} />
         </SettingRow>
+        <SettingRow title="Не переключать автоматически" desc="При сбое трека или подборки показывать ошибку с кнопкой «Повторить», а не молча листать список">
+          <Toggle checked={pl.noAutoSkip} onChange={(v) => player.setNoAutoSkip(v)} label="Не переключать автоматически" />
+        </SettingRow>
         <SettingRow title="Не гасить экран" desc={wakeSupported ? "Пока играет эфир, экран не засыпает: удобно для настольного режима" : "Браузер не поддерживает Screen Wake Lock"}>
           <Toggle checked={prefs.wake} disabled={!wakeSupported} onChange={(wake) => setAppPrefs({ wake })} label="Не гасить экран" />
         </SettingRow>

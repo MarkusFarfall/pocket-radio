@@ -187,7 +187,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const loading = p.status === "loading";
   const error = p.status === "error";
   const delayPriming = !!(p.delay && p.delay.priming);
-  const timeShifted = !!(p.isLive && p.delay && !p.delay.atLiveEdge && p.delay.ahead >= 2);
+    // «Запись эфира» — только когда слушатель САМ отмотал (аудит №23): просто наличие буфера не признак отставания
+  const timeShifted = !!(p.isLive && p.delay && (p.delay.detached ?? (!p.delay.atLiveEdge && p.delay.ahead >= 2)));
   const onTouchStart = (e: React.TouchEvent) => {
     // исключаем только зоны перемотки и громкости — там жест означает скраб;
     // кнопки разрешаем: свайп начинается где угодно на острове, тап остаётся тапом
@@ -394,9 +395,10 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
           type="button"
           onClick={a.jumpToLive}
           title="Вернуться в прямой эфир"
-          className="hidden shrink-0 items-center gap-1 rounded-full bg-tint px-2.5 py-1 text-[0.65rem] font-extrabold uppercase tracking-wider text-tint-ink transition hover:opacity-90 active:scale-95 sm:inline-flex"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-tint px-2.5 py-1 text-[0.65rem] font-extrabold uppercase tracking-wider text-tint-ink transition hover:opacity-90 active:scale-95"
         >
-          ● В эфир
+          <span className="sm:hidden">●</span>
+          <span className="hidden sm:inline">● В эфир</span>
         </button>
       )}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>

@@ -36,6 +36,8 @@ export interface ViewProps {
 export type PlayStatus = "idle" | "loading" | "playing" | "paused" | "error";
 
 export interface PlayerSnapshot {
+  /** Аудит №76: «не переключать автоматически» при сбоях. */
+  noAutoSkip: boolean;
   station: Station | null;
   status: PlayStatus;
   /** Текущий трек из ICY-метаданных (если есть) */
@@ -71,6 +73,8 @@ export interface PlayerSnapshot {
     target: number;
     priming: boolean;
     atLiveEdge: boolean;
+    /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
+    detached?: boolean;
   } | null;
 }
 

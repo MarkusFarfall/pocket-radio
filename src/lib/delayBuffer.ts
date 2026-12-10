@@ -37,6 +37,8 @@ export interface DelayProgress {
   priming: boolean;
   /** Находится ли слушатель у живого края эфира (с учётом target). */
   atLiveEdge: boolean;
+  /** true — слушатель сам отмотал эфир (только после этого показываем «Запись эфира · −N с», аудит №23). */
+  detached: boolean;
 }
 
 export interface DelayEvents {
@@ -219,6 +221,7 @@ async function run(
         target,
         priming: !started && target > 0.5,
         atLiveEdge: true,
+        detached: false,
       };
     }
     const cur = Number.isFinite(el.currentTime) ? el.currentTime : end;
@@ -228,7 +231,7 @@ async function run(
     const priming = !started && target > 0.5;
     const liveRef = Math.max(0, target);
     const atLiveEdge = !userDetachedFromLive && Math.abs(ahead - liveRef) <= 2.4 && !el.paused;
-    return { ahead, rewindable, windowSec, target, priming, atLiveEdge };
+    return { ahead, rewindable, windowSec, target, priming, atLiveEdge, detached: userDetachedFromLive };
   };
 
   let lastEmitAt = 0;
