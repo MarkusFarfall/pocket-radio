@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Play, Plus, Search, Shuffle, Trash2 } from "lucide-react";
+import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2 } from "lucide-react";
 import { saveTrack } from "../../lib/db";
-import { player, usePlayer } from "../../lib/player";
+import { player, usePlayer, usePlayerTime } from "../../lib/player";
+import { setInlinePlayer } from "../../lib/inlinePlayer";
 import { itemStationId, itemToStation } from "../../lib/playlistModel";
 import {
   albumTracks,
@@ -77,9 +78,6 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
     openedRef.current = opened;
   }, [opened]);
   const [modalAlbum, setModalAlbum] = useState<Album | null>(null);
-  // закрытие модалки из колбэка игры (компонент модалки сам сбрасывает выбор)
-  const closeRelease = useRef(() => {});
-  closeRelease.current = () => { setModalAlbum(null); };
 
   const pState = usePlayer();
   const p: "idle" | "loading" | "playing" | "paused" | "error" =
@@ -398,7 +396,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
         state={modalAlbum ? opened[modalAlbum.id] : undefined}
         savedTitles={savedTitles}
         onClose={() => setModalAlbum(null)}
-        onPlayAlbum={(a, tracks, shuffle) => { playAlbum(a, tracks, shuffle); closeRelease.current(); }}
+        onPlayAlbum={(a, tracks, shuffle) => playAlbum(a, tracks, shuffle)}
         onPlayOne={playOne}
         onSave={rememberArchiveTrack}
       />
@@ -429,11 +427,19 @@ function ReleaseModal({
   const [selecting, setSelecting] = useState(false);
   const fallbackAlbum: Album = { id: "", title: "", creator: "", year: "", downloads: 0 };
   const cover = useAlbumCover(album ?? fallbackAlbum);
+  const snap = usePlayer();
+  // Пока модалка открыта — звук живёт здесь, мини-остров прячется.
+  useEffect(() => {
+    if (!album) return;
+    setInlinePlayer(true);
+    return () => setInlinePlayer(false);
+  }, [album]);
   if (!album) return null;
   const a = album;
   const tracks = state?.tracks ?? [];
   const chosen = selecting && picked.size > 0 ? tracks.filter((_, idx) => picked.has(idx)) : tracks;
   const resolvedCover = cover ?? tracks[0]?.logo ?? a.cover;
+  const curIdx = snap.station ? tracks.findIndex((t) => sidOf(t) === snap.station!.id) : -1;
   return (
     <Modal open onClose={onClose} size="lg" mobile="page" title="Релиз" eyebrow="Internet Archive">
       <div className="space-y-5 px-5 pb-6 md:px-6">
@@ -479,13 +485,43 @@ function ReleaseModal({
               </button>
             </div>
 
+            {curIdx >= 0 && (
+              <div className="card space-y-3 p-4">
+                <div className="flex items-center gap-2">
+                  <Cover s={{ name: tracks[curIdx].title, logo: resolvedCover }} size={46} radius={20} playing={snap.status === "playing"} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[0.92rem] font-semibold">{tracks[curIdx].title}</p>
+                    <p className="text-xs text-muted">
+                      {snap.status === "loading" ? "Буферизуем…" : snap.status === "playing" ? "Играет прямо здесь" : "Пауза"}
+                    </p>
+                  </div>
+                  <button type="button" className="island-btn !h-9 !w-9 shrink-0" aria-label="Предыдущий" title="Предыдущий" onClick={() => player.step(-1)}>
+                    <SkipBack size={16} fill="currentColor" strokeWidth={2.2} />
+                  </button>
+                  <button
+                    type="button"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform hover:scale-105 active:scale-90"
+                    style={{ transitionTimingFunction: "var(--spring)" }}
+                    aria-label={snap.status === "playing" ? "Пауза" : "Играть"}
+                    onClick={() => player.toggle()}
+                  >
+                    {snap.status === "playing" ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+                  </button>
+                  <button type="button" className="island-btn !h-9 !w-9 shrink-0" aria-label="Следующий" title="Следующий" onClick={() => player.step(1)}>
+                    <SkipForward size={16} fill="currentColor" strokeWidth={2.2} />
+                  </button>
+                </div>
+                <InlineSeek />
+              </div>
+            )}
+
             <ul className="card max-h-[46vh] divide-y divide-line/60 overflow-y-auto p-1.5">
               {tracks.map((item, i) => {
                 const sid = sidOf(item);
                 const saved = savedTitles.has(sid);
                 return (
                   <li key={item.id}>
-                    <div className="row-hover flex items-center gap-3 rounded-2xl px-3 py-2">
+                    <div className={cn("row-hover flex items-center gap-3 rounded-2xl px-3 py-2", curIdx === i && "bg-tint-soft")}>
                       <button
                         type="button"
                         className="grid h-8 w-8 shrink-0 place-items-center"
@@ -496,9 +532,11 @@ function ReleaseModal({
                               n.has(i) ? n.delete(i) : n.add(i);
                               return n;
                             });
+                          } else if (curIdx === i && snap.station) {
+                            // повторный клик по играющему треку — пауза/продолжить, модалка не закрывается
+                            player.toggle();
                           } else {
                             onPlayOne(tracks, item, a.title);
-                            onClose();
                           }
                         }}
                         aria-label={selecting ? `Выбрать: ${item.title}` : `Слушать: ${item.title}`}
@@ -508,8 +546,12 @@ function ReleaseModal({
                             {picked.has(i) ? <Check size={14} strokeWidth={3} /> : null}
                           </span>
                         ) : (
-                          <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint-soft hover:text-tint">
-                            <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                          <span className={cn("grid h-8 w-8 place-items-center rounded-full transition", curIdx === i ? "bg-tint text-tint-ink" : "bg-surface-2 text-ink hover:bg-tint-soft hover:text-tint")}>
+                            {curIdx === i && snap.status === "playing" ? (
+                              <Pause size={13} fill="currentColor" strokeWidth={0} />
+                            ) : (
+                              <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                            )}
                           </span>
                         )}
                       </button>
@@ -551,6 +593,44 @@ function ReleaseModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Полоса перемотки встроенного плеера модалки: время — отдельный сторовый хук, чтобы не перерисовывать весь список. */
+function InlineSeek() {
+  const pt = usePlayerTime();
+  const [scrub, setScrub] = useState<number | null>(null);
+  const dur = pt.duration > 0 ? pt.duration : 0;
+  const pos = Math.min(Math.max(0, scrub ?? pt.position), dur || Number.POSITIVE_INFINITY);
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="text-[11px] text-muted tnum">{fmtClock(pos)}</span>
+      <div className="relative h-3 flex-1">
+        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-current/20">
+          <i className="block h-full rounded-full bg-tint-strong transition-[width] duration-150 dark:bg-tint" style={{ width: dur ? `${(pos / dur) * 100}%` : "0%" }} />
+        </div>
+        {dur > 0 && (
+          <input
+            type="range"
+            aria-label="Перемотка трека"
+            min={0}
+            max={Math.round(dur)}
+            step={1}
+            value={Math.round(Math.min(pos, dur))}
+            className="absolute inset-x-0 top-1/2 h-6 w-full -translate-y-1/2 cursor-pointer opacity-0"
+            onChange={(e) => setScrub(Number(e.target.value))}
+            onPointerDown={() => setScrub(pt.position)}
+            onPointerUp={(e) => {
+              player.seek(Number((e.target as HTMLInputElement).value));
+              setScrub(null);
+            }}
+            onPointerCancel={() => setScrub(null)}
+            onBlur={() => setScrub(null)}
+          />
+        )}
+      </div>
+      <span className="text-[11px] text-muted tnum">{dur ? fmtClock(dur) : "—"}</span>
+    </div>
   );
 }
 

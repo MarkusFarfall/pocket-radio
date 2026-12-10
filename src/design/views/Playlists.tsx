@@ -22,6 +22,7 @@ import {
   ListMusic,
   ListX,
   Loader2,
+  ExternalLink,
   Mic2,
   Music2,
   Pause,
@@ -1718,6 +1719,19 @@ function PlaylistDetail({
       /* ignore */
     }
   };
+  // Плейлист собран из релизов Archive.org? Показываем ссылку на страницу-источник.
+  const archiveSourceId = pl.items
+    .map((i) => /archive\.org\/download\/([^/]+)\//i.exec(i.url ?? "")?.[1] ?? "")
+    .find(Boolean) || null;
+  const archiveSourceName = archiveSourceId
+    ? (() => {
+        try {
+          return decodeURIComponent(archiveSourceId);
+        } catch {
+          return archiveSourceId;
+        }
+      })()
+    : null;
   const [actions, setActions] = useState(false);
   const [confirm, setConfirm] = useState(false);
   /** Защита от случайного удаления: перед «убрать трек» спрашиваем подтверждение */
@@ -1895,7 +1909,7 @@ function PlaylistDetail({
       >
         <PlCover pl={pl} size={176} className="!size-36 shrink-0 shadow-[0_28px_50px_-24px_rgb(0_0_0/0.5)] sm:!size-44" />
         <div className="min-w-0 flex-1">
-          <div className="eyebrow !text-current mb-2 opacity-65">{pl.follow ? "Подписка на подкаст" : isPodcast(pl) ? "Подкасты" : "Плейлист"}</div>
+          <div className="eyebrow !text-current mb-2 opacity-65">{pl.follow ? "Подписка на подкаст" : isPodcast(pl) ? "Подкасты" : archiveSourceId ? "Из Internet Archive" : "Плейлист"}</div>
           <h1 className="font-display text-[1.9rem] font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">{pl.name}</h1>
           {pl.desc && <p className="mt-2 max-w-xl text-sm opacity-75">{pl.desc}</p>}
           <p className="mt-2 text-sm opacity-80">
@@ -1908,6 +1922,17 @@ function PlaylistDetail({
               </span>
             )}
           </p>
+          {archiveSourceId && (
+            <a
+              className="mt-2 inline-flex max-w-full items-center gap-1.5 text-sm underline decoration-line decoration-dotted underline-offset-4 opacity-80 transition hover:opacity-100"
+              href={`https://archive.org/details/${archiveSourceId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink size={13} className="shrink-0" />
+              <span className="truncate">Источник: Internet Archive · {archiveSourceName}</span>
+            </a>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               className="btn btn-ink btn-lg btn-pill"

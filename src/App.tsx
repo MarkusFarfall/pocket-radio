@@ -31,6 +31,7 @@ import {
 } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
+import { useInlinePlayer } from "./lib/inlinePlayer";
 import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
 import {
   addItems, checkDuePodcastFollows, createPlaylist, deletePlaylist, downloadItems, markFollowEpisodesSeen, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
@@ -136,6 +137,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   }, [p.station, stations, loaded]);
   const dragging = useFileDrop();
   const pickerReq = usePicker();
+  // модалка релиза играет сама — мини-остров прячется, чтобы звук не «двоился» в UI
+  const inlinePlayerOpen = useInlinePlayer();
   const offlineOffer = useOfflineOffer();
   const recoveryOffer = useRecoveryOffer();
 
@@ -811,7 +814,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         stageOpen={stageOpen && !!activeStation}
         banner={banner}
         player={
-          activeStation ? (
+          activeStation && !inlinePlayerOpen ? (
             <MiniPlayerConnected
               baseSnap={baseSnap}
               a={actions}

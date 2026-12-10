@@ -1018,9 +1018,11 @@ export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: s
   if (!inFlight) {
     inFlight = withAlbumMetaSlot(() => inspectAlbum(id))
       .then((r) => {
+        // У аудио-тил services/img почти всегда является waveform/превью-заглушкой —
+        // не подставляем её: пусть Cover рисует фирменную плитку (цвет + буква).
         const value = {
           count: r.count && r.count > 0 ? r.count : undefined,
-          cover: r.cover || `https://archive.org/services/img/${encodeURIComponent(id)}`,
+          cover: r.cover || (r.count ? undefined : `https://archive.org/services/img/${encodeURIComponent(id)}`),
         };
         albumMetaCache.set(id, value);
         return value;
@@ -1032,6 +1034,21 @@ export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: s
     albumMetaInFlight.set(id, inFlight);
   }
   return inFlight;
+}
+
+/** map с ограничением параллелизма: результат сохраняет порядок входа. */
+async function pooledMap<T, R>(limit: number, items: T[], run: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      out[index] = await run(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 function hash36(s: string): string {
@@ -1143,13 +1160,19 @@ async function zipAlbumTracks(
 ): Promise<PlaylistItem[]> {
   const multi = zips.length > 1;
   const tracks: PlaylistItem[] = [];
-  for (const zip of zips.slice(0, 8)) {
-    let members: ZipMember[] = [];
+  // Каталоги всех архивов читаем одновременно (пул по 6): суммарно — скорость самого
+  // медленного запроса, а не сумма (27 ZIP последовательно занимали десятки секунд).
+  const zipBatches = zips.slice(0, 8);
+  const memberLists = await pooledMap(6, zipBatches, async (zip) => {
     try {
-      members = (await zipAudioMembers(id, zip.name, signal)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const members = await zipAudioMembers(id, zip.name, signal);
+      return members.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     } catch {
-      continue;
+      return [];
     }
+  });
+  for (const [zipIndex, members] of memberLists.entries()) {
+    const zip = zipBatches[zipIndex];
     const zipLabel = zip.name.replace(/\.zip$/i, "").trim();
     for (const member of members) {
       const base = member.name.split("/").pop() || member.name;
@@ -1278,8 +1301,15 @@ async function buildAlbumTracks(
   if (!tracks.length) {
     const zips = meta.files.filter((f) => /\.zip$/i.test(f.name) && f.private !== true && f.private !== "true" && f.private !== "1");
     if (zips.length) {
-      const zipCover = cover;
-      const zipTracks = await zipAlbumTracks(id, zips, album, cover, signal);
+      // Дискография без вложенных картинок: одна попытка найти обложку релиза в каталоге —
+      // параллельно с чтением архивов, чтобы не добавлять задержку.
+      const zipCatalogPromise = cover
+        ? Promise.resolve(null)
+        : lookupArchiveAlbumBriefly(creator, fixText(meta.album) || album, hint?.year, undefined);
+      const zipTracksRaw = await zipAlbumTracks(id, zips, album, cover, signal);
+      const zipCatalog = await zipCatalogPromise;
+      const zipCover = cover || zipCatalog?.cover;
+      const zipTracks = zipCover ? zipTracksRaw.map((t) => (t.logo ? t : { ...t, logo: zipCover })) : zipTracksRaw;
       if (zipTracks.length) {
         if (!zipCover) {
           // cover.png/jpg внутри архива — используем прямую ссылку на члена
