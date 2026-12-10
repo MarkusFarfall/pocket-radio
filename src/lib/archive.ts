@@ -1018,11 +1018,12 @@ export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: s
   if (!inFlight) {
     inFlight = withAlbumMetaSlot(() => inspectAlbum(id))
       .then((r) => {
-        // У аудио-тил services/img почти всегда является waveform/превью-заглушкой —
-        // не подставляем её: пусть Cover рисует фирменную плитку (цвет + буква).
+        // services/img — штатный thumb тира: у многих аудио-релизов это настоящая обложка
+        // (Archive строит его из картинки в тире). Волна/превью отсеиваются ниже по стеку:
+        // прокси mode=cover + пиксельный детектор Cover рисует тогда фирменную плитку.
         const value = {
           count: r.count && r.count > 0 ? r.count : undefined,
-          cover: r.cover || (r.count ? undefined : `https://archive.org/services/img/${encodeURIComponent(id)}`),
+          cover: r.cover || `https://archive.org/services/img/${encodeURIComponent(id)}`,
         };
         albumMetaCache.set(id, value);
         return value;

@@ -6,8 +6,6 @@
  * Cover рисует букву-плитку, как раньше.
  */
 
-import { isPlaceholderArtwork } from "./artwork";
-
 export function domainFromUrl(url?: string | null): string | null {
   if (!url) return null;
   try {
@@ -81,14 +79,7 @@ export function stationLogoFallback(st: {
   url?: string | null;
   homepage?: string | null;
 }): string | undefined {
-  if (
-    st.logo &&
-    /^(https:\/\/|data:image\/)/i.test(st.logo) &&
-    !/^data:image\/svg/i.test(st.logo) &&
-    // waveform/__ia_thumb/services-img — не логотипы: пусть Cover рисует букву-плитку
-    !isPlaceholderArtwork(st.logo)
-  )
-    return st.logo;
+  if (st.logo && /^(https:\/\/|data:image\/)/i.test(st.logo) && !/^data:image\/svg/i.test(st.logo)) return st.logo;
   for (const raw of [st.homepage, st.url]) {
     const domain = domainFromUrl(raw);
     if (domain && !isGenericStreamHost(domain)) return faviconLogoForDomain(domain);

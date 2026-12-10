@@ -124,7 +124,10 @@ export const Cover = memo(function Cover({
       if (!nat || nat.url !== url) setNat({ url, w: known.w });
       return;
     }
-    if (el.naturalWidth < 2 || el.naturalHeight < 2 || isGeneratedWaveformCover(el)) {
+    // Обложки почти квадратные; широкие «полосы» (>=1.45:1) — это waveform-превью
+    // Archive или баннеры: обложкой не считаем, остаётся фирменная плитка.
+    const ratio = el.naturalWidth / Math.max(1, el.naturalHeight);
+    if (el.naturalWidth < 2 || el.naturalHeight < 2 || ratio > 1.45 || isGeneratedWaveformCover(el)) {
       rememberArtworkMeta(url, { w: 0, rejected: true });
       setRejected(url);
       return;
