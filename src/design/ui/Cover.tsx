@@ -124,10 +124,11 @@ export const Cover = memo(function Cover({
       if (!nat || nat.url !== url) setNat({ url, w: known.w });
       return;
     }
-    // Обложки почти квадратные; широкие «полосы» (>=1.45:1) — это waveform-превью
-    // Archive или баннеры: обложкой не считаем, остаётся фирменная плитка.
+    // Обложки бывают 1:1, 3:2 и 4:3 — а вот автопревью Archive всегда экстремально
+    // широкие: waveform-полоса 180×45 (4.0), баннер-кадр 16:9 (1.78). Порог 1.6
+    // отсекает их, не трогая настоящие 3:2 обложки (проверено: Mike's Pop Hit's 1.5).
     const ratio = el.naturalWidth / Math.max(1, el.naturalHeight);
-    if (el.naturalWidth < 2 || el.naturalHeight < 2 || ratio > 1.45 || isGeneratedWaveformCover(el)) {
+    if (el.naturalWidth < 2 || el.naturalHeight < 2 || ratio > 1.6 || isGeneratedWaveformCover(el)) {
       rememberArtworkMeta(url, { w: 0, rejected: true });
       setRejected(url);
       return;
