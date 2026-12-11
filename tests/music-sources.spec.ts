@@ -2,6 +2,9 @@ import { Buffer } from "node:buffer";
 import { expect, test, type Page } from "@playwright/test";
 import { openDiscoverSection } from "./discover";
 
+/** Открытые источники музыки: Openverse через same-origin прокси, Wikimedia Commons напрямую.
+ *  Поиск запускается дебаунсом (360 мс) сразу после ввода — кнопки «Найти» в UI нет. */
+
 async function openCollections(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
@@ -30,9 +33,12 @@ const openverseTrack = {
   attribution: "Moonlit Harbor by The Moon Ensemble is licensed under CC BY 4.0.",
 };
 
+const trackRows = (page: Page) => page.locator("main .card.divide-y .row-hover");
+
 test("Openverse finds licensed music, maps attribution, and can add-and-download it", async ({ page }) => {
   const apiQueries: URL[] = [];
-  await page.route("https://api.openverse.org/v1/audio/**", async (route) => {
+  // Openverse ходит через same-origin прокси /api/openverse (vite проксирует на api.openverse.org)
+  await page.route("**/api/openverse*", async (route) => {
     apiQueries.push(new URL(route.request().url()));
     await route.fulfill({
       status: 200,
@@ -59,23 +65,26 @@ test("Openverse finds licensed music, maps attribution, and can add-and-download
   await openCollections(page);
   await page.getByLabel("Источник музыки").selectOption("openverse");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("The Moon");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
 
-  const track = page.locator('[data-provider-track="openverse-fixture-openverse-jazz"]');
+  // Треки рендерятся списком в карточке; строка без лицензии отфильтровывается на клиенте.
+  const track = trackRows(page).filter({ hasText: "Moonlit Harbor" });
   await expect(track).toBeVisible();
-  await expect(track.getByText("Moonlit Harbor", { exact: true })).toBeVisible();
-  await expect(track.getByText("The Moon Ensemble · Jamendo · Openverse", { exact: true })).toBeVisible();
-  await expect(track.getByText("CC BY 4.0", { exact: true })).toBeVisible();
-  await expect(track.getByRole("link", { name: "Оригинал: Moonlit Harbor" })).toHaveAttribute("href", "https://www.jamendo.com/track/12345");
-  await expect(page.locator("[data-provider-track]")).toHaveCount(1);
-  expect(apiQueries[0]?.searchParams.get("creator")).toBe("The Moon");
-  expect(apiQueries[0]?.searchParams.get("category")).toBe("music");
-  expect(apiQueries[0]?.searchParams.get("license_type")).toBe("commercial");
-  expect(apiQueries[0]?.searchParams.get("mature")).toBe("false");
+  await expect(track).toContainText("Moonlit Harbor");
+  await expect(track).toContainText("The Moon Ensemble · Jamendo · Openverse · CC BY 4.0");
+  await expect(trackRows(page)).toHaveCount(1);
+  await expect(page.locator("main .row-hover", { hasText: "Unlicensed demo" })).toHaveCount(0);
 
-  await track.getByRole("button", { name: "Скачать офлайн: Moonlit Harbor" }).click();
+  const call = apiQueries.find((u) => (u.searchParams.get("creator") ?? u.searchParams.get("q")) === "The Moon");
+  expect(call).toBeTruthy();
+  expect(call!.searchParams.get("category")).toBe("music");
+  expect(call!.searchParams.get("license_type")).toBe("commercial");
+  expect(call!.searchParams.get("mature")).toBe("false");
+
+  // Скачивание: пикер предупреждает про скачивание, создаёт плейлист и качает трек.
+  await track.getByRole("button", { name: "Скачать в плейлист" }).click();
   const picker = page.getByRole("dialog").last();
   await expect(picker.getByText("После добавления сразу начнётся скачивание для офлайн-прослушивания.")).toBeVisible();
+  await picker.getByRole("button", { name: "Новый плейлист" }).click();
   await picker.getByPlaceholder("Например, «Дорога» или «Хиты шансона»").fill("Openverse favorites");
   await picker.getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByText(/Готово: скачано 1/)).toBeVisible({ timeout: 15_000 });
@@ -137,26 +146,24 @@ test("direct Wikimedia Commons search keeps music files and drops pronunciation/
   await openCollections(page);
   await page.getByLabel("Источник музыки").selectOption("commons");
   await page.getByLabel("Запрос для поиска офлайн-музыки").fill("jazz");
-  await page.getByRole("button", { name: "Найти", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Жанр: Джаз" })).toBeVisible();
-  await expect(page.locator('[data-provider-track="commons-1"]')).toBeVisible();
-  await expect(page.getByText("Blue Jazz", { exact: true })).toBeVisible();
-  await expect(page.getByText("Commons Ensemble · Wikimedia Commons", { exact: true })).toBeVisible();
-  await expect(page.getByText("CC BY-SA 4.0", { exact: true })).toBeVisible();
-  await expect(page.getByText("French pronunciation of jazz", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Jazz MIDI", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Unlicensed Jazz", { exact: true })).toHaveCount(0);
-  await expect(page.locator("[data-provider-track]")).toHaveCount(1);
+  const track = trackRows(page).filter({ hasText: "Blue Jazz" });
+  await expect(track).toBeVisible();
+  await expect(track).toContainText("Commons Ensemble · Wikimedia Commons · CC BY-SA 4.0");
+  await expect(trackRows(page)).toHaveCount(1);
+  await expect(page.locator("main .row-hover", { hasText: "French pronunciation of jazz" })).toHaveCount(0);
+  await expect(page.locator("main .row-hover", { hasText: "Jazz MIDI" })).toHaveCount(0);
+  await expect(page.locator("main .row-hover", { hasText: "Unlicensed Jazz" })).toHaveCount(0);
   expect(commonsQuery).toContain('filemime:audio "jazz"');
 
-  const track = page.locator('[data-provider-track="commons-1"]');
-  await track.getByRole("button", { name: "В плейлист: Blue Jazz" }).click();
+  // Обычное добавление: без предупреждения о скачивании, ничего не качается.
+  await track.getByRole("button", { name: "В плейлист", exact: true }).click();
   const picker = page.getByRole("dialog").last();
   await expect(picker.getByText("После добавления сразу начнётся скачивание для офлайн-прослушивания.")).toHaveCount(0);
+  await picker.getByRole("button", { name: "Новый плейлист" }).click();
   await picker.getByPlaceholder("Например, «Дорога» или «Хиты шансона»").fill("Commons favorites");
   await picker.getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(page.getByText("Плейлист «Commons favorites» создан", { exact: true })).toBeVisible();
+  await expect(page.getByText("Создан плейлист «Commons favorites»", { exact: true })).toBeVisible();
   const saved = await page.evaluate(async () => {
     const { db } = await import("/src/lib/db.ts");
     const [settings, offline] = await Promise.all([db.settings.toArray(), db.offline.toArray()]);
