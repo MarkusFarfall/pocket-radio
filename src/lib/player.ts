@@ -1272,6 +1272,10 @@ class Engine {
       if (checkToken !== this.token) return;
       if (!corsOk) {
         this.equalizerFallbackToken = checkToken;
+        // Аудит v2 (EQ UX): поток без CORS играет нативно — не оставляем availability в «checking»
+        if (this.state.equalizer.enabled) {
+          this.set({ equalizerAvailability: "unavailable", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison() });
+        }
         return;
       }
     }
@@ -2680,12 +2684,15 @@ class Engine {
 
     const isPlaylistTrack = failedId.startsWith("pli:");
     const isSurprise = this.state.sourceContext?.kind === "surprise";
+    // Локальный офлайн-трек (играется из кэша/blob) не зависит от сети: перебор не должен
+    // требовать подтверждения связности и блокироваться открытым плеером-«диалогом».
+    const isLocalTrack = isPlaylistTrack && (this.state.fromCache || failedSt.url.startsWith("blob:"));
     // Аудит №24: при ручном запуске станции автоперебор отключён — показываем карточку ошибки
     // («Повторить»/«Эмбиент» в плеере), пользователь решает сам, что включать дальше.
     if (!isPlaylistTrack && !isSurprise) return;
     // Аудит №76: перебор не срабатывает при открытом меню/диалоге и выключен настройкой.
     if (this.state.noAutoSkip) return;
-    if (document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
+    if (!isLocalTrack && document.querySelector('[role="dialog"]:not([data-closing="true"])')) return;
 
     const maxSkips = isSurprise ? 10 : isPlaylistTrack ? 3 : 5;
     const nextCandidate = isPlaylistTrack ? (this.hasNext() ? this.nextUntriedInQueue(failedId) : undefined) : this.nextUntriedInQueue(failedId);
@@ -2698,7 +2705,7 @@ class Engine {
       this.autoSkipTimer = window.setTimeout(() => {
         this.autoSkipTimer = null;
         if (!alive()) return;
-        void connectivity.probe().then(async (online) => {
+        void (isLocalTrack ? Promise.resolve(true) : connectivity.probe()).then(async (online) => {
           if (!online || !alive()) return;
           const next = isPlaylistTrack
             ? (this.hasNext() ? this.nextUntriedInQueue(failedId) : undefined)

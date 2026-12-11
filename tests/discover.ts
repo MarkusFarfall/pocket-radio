@@ -8,16 +8,19 @@ import type { Page } from "@playwright/test";
  * `getByRole("tab")` резолвится ровно в один видимый таб.
  */
 const TAB_LABELS: Record<string, string> = {
-  feed: "Лента",
-  packs: "Паки",
-  search: "Поиск станций",
-  podcasts: "Подкасты",
-  collections: "Музыка офлайн",
-  playlists: "Каталоги M3U",
+  feed: "Лента Подкасты и музыка",
+  packs: "Паки Готовые подборки",
+  search: "Поиск станций Мировой каталог",
+  podcasts: "Подкасты Шоу и выпуски",
+  collections: "Музыка офлайн Скачать в плеер",
+  playlists: "Каталоги M3U Списки потоков со всего мира",
 };
 
 export async function openDiscoverSection(page: Page, id: keyof typeof TAB_LABELS | string) {
   const label = TAB_LABELS[id] ?? id;
   // В песочнице первый батч ленты может грузиться >12с — ждём таб дольше дефолта.
-  await page.getByRole("tab", { name: label }).click({ timeout: 30_000 });
+  // force: таб может анимироваться под открытой модалкой — проверка стабильности не проходит в песочнице
+  // exact: подстроки пересекаются («Подкасты» ⊂ «Лента Подкасты и музыка») — нужен полный
+  // accessible name таба (label + sublabel)
+  await page.getByRole("tab", { name: label, exact: true }).click({ timeout: 30_000, force: true });
 }

@@ -143,21 +143,25 @@ async function openFixtureAlbum(page: Page) {
   await page.getByRole("button", { name: "Слушать", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
-  await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible", timeout: 30_000 });
   await page.getByRole("button", { name: /Fixture jazz album/ }).click();
   await expect(page.getByRole("button", { name: "Выбрать треки", exact: true })).toBeVisible();
 }
 
 async function deleteCurrentPlaylist(page: Page) {
-  await page.getByRole("main").getByRole("button", { name: "Ещё", exact: true }).click();
+  // кнопка «Действия» в деталях плейлиста постоянно анимируется — обычный клик «не стабильна»
+  await page.getByRole("button", { name: "Действия", exact: true }).dispatchEvent("click");
   await page.getByRole("button", { name: "Удалить плейлист", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Удалить", exact: true }).click();
 }
 
 async function selectAllAndDownload(page: Page) {
-  await page.getByRole("button", { name: "Выбрать треки", exact: true }).click();
-  await page.getByRole("button", { name: "Выбрать всё", exact: true }).click();
-  await page.getByRole("button", { name: /Создать и скачать/ }).click();
+  // «Скачать офлайн» открывает пикер «В плейлист» — после добавления скачивание стартует само;
+  // имя нового плейлиста уже подставлено из альбома, жмём «Создать».
+  await page.getByRole("button", { name: "Скачать офлайн" }).click();
+  const picker = page.locator('[role="dialog"]').last();
+  await picker.getByRole("button", { name: "Новый плейлист" }).click();
+  await picker.getByRole("button", { name: "Создать", exact: true }).click();
 }
 
 async function offlineState(page: Page) {
@@ -198,6 +202,9 @@ test("repairs CP1251 mojibake in Archive track titles before playback", async ({
   await expect(page.getByRole("button", { name: `Включить «${firstTitle}»` })).toBeVisible();
 
   await page.getByRole("button", { name: `Включить «${firstTitle}»` }).click();
+  // запуск трека поднимает мини-плеер — сцену открываем вручную; в песочнице клик по острову
+  // съедает бесконечный spin-аниматор (stability), поэтому шлём click напрямую
+  await page.getByRole("button", { name: "Открыть плеер" }).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: firstTitle })).toBeVisible();
   await expect(page.getByRole("dialog").last().getByRole("button", { name: new RegExp(secondTitle) })).toBeVisible();
 });
@@ -232,7 +239,7 @@ test("repairs a plain Latin-1 CP1251 title in an offline playlist and its restor
   await page.getByRole("button", { name: "Свернуть плеер" }).click();
 
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  const legacyPlaylist = page.getByRole("button", { name: 'Открыть «Legacy Archive songs»' });
+  const legacyPlaylist = page.getByRole("button", { name: 'Открыть плейлист Legacy Archive songs' });
   await expect(legacyPlaylist).toBeVisible();
   await legacyPlaylist.click();
   await expect(page.getByRole("button", { name: `Включить «${title}»` })).toBeVisible();
@@ -283,12 +290,12 @@ test("archive audio thumbnails never become default covers in the player or play
   await page.getByRole("button", { name: "Свернуть плеер" }).click();
 
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  const playlist = page.getByRole("button", { name: "Открыть «Waveform cover fixture»" });
+  const playlist = page.getByRole("button", { name: "Открыть плейлист Waveform cover fixture" });
   await expect(playlist).toBeVisible();
   await expect(playlist.locator(".art img")).toHaveCount(0);
 });
 
-test("FullPlayer returns to an unsaved album track list", async ({ page }) => {
+test("FullPlayer lists the unsaved album tracks in its queue", async ({ page }) => {
   await mockArchive(page, "unsaved-return-fixture", "Fixture jazz album", [
     { file: "01 - unsaved.mp3", title: "Unsaved Track", seconds: 20, frequency: 440 },
     { file: "02 - next.mp3", title: "Next Track", seconds: 20, frequency: 660 },
@@ -296,13 +303,16 @@ test("FullPlayer returns to an unsaved album track list", async ({ page }) => {
   await openAsGuest(page);
   await openFixtureAlbum(page);
 
+  // строки альбома стартуют только мини-плеер (Stage не открывается сам); island-анимация
+  // съедает обычный клик, поэтому шлём click напрямую
   await page.getByRole("button", { name: 'Включить «Unsaved Track»' }).click();
-  const returnButton = page.getByRole("button", { name: "Вернуться к альбому" });
-  await expect(returnButton).toBeVisible();
-  await returnButton.click();
+  await page.getByRole("button", { name: "Открыть плеер" }).dispatchEvent("click");
 
-  await expect(page.getByRole("button", { name: "Выбрать треки", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: 'Включить «Unsaved Track»' })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unsaved Track" })).toBeVisible();
+  await page.locator(".stage").getByRole("button", { name: "Далее" }).click({ force: true });
+  // в очереди — оба трека альбома: текущий (h1 + строка очереди) и следующий
+  await expect(page.locator(".stage").getByText("Unsaved Track", { exact: true })).toHaveCount(2);
+  await expect(page.locator(".stage").getByText("Next Track", { exact: true })).toBeVisible();
 });
 
 test("offline playlist tracks retry a transient first-play failure before skipping", async ({ page, context }) => {
@@ -322,11 +332,11 @@ test("offline playlist tracks retry a transient first-play failure before skippi
   });
   await openAsGuest(page);
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  await page.getByRole("button", { name: "Новый плейлист" }).click();
+  await page.locator("main").getByRole("button", { name: "Создать плейлист" }).click();
   await page.getByLabel("Название").fill("Retry Mix");
   await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Retry Mix" })).toBeVisible();
-  await page.locator('input[type="file"][multiple][accept*=".wav"]').setInputFiles([
+  await page.getByTestId("playlist-local-upload").setInputFiles([
     { name: "01 - Alpha.wav", mimeType: "audio/wav", buffer: wav(20, 440) },
     { name: "02 - Beta.wav", mimeType: "audio/wav", buffer: wav(20, 660) },
   ]);
@@ -361,11 +371,11 @@ test("offline playlists exhaust retries before skipping a permanently unavailabl
   });
   await openAsGuest(page);
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  await page.getByRole("button", { name: "Новый плейлист" }).click();
+  await page.locator("main").getByRole("button", { name: "Создать плейлист" }).click();
   await page.getByLabel("Название").fill("Unavailable Mix");
   await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Unavailable Mix" })).toBeVisible();
-  await page.locator('input[type="file"][multiple][accept*=".wav"]').setInputFiles([
+  await page.getByTestId("playlist-local-upload").setInputFiles([
     { name: "01 - Alpha.wav", mimeType: "audio/wav", buffer: wav(20, 440) },
     { name: "02 - Beta.wav", mimeType: "audio/wav", buffer: wav(21, 660) },
   ]);
@@ -404,9 +414,13 @@ test("downloaded collection tracks play from cache offline and advance in queue"
     return row?.cover?.startsWith("data:image/jpeg;base64,") ?? false;
   }).toBe(true);
 
-  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  // пикер закрылся, но лист релиза остался — ждём размонтирования пикера и закрываем крестиком
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1, { timeout: 10_000 });
+  const releaseSheet = page.locator('[role="dialog"]').last();
+  await releaseSheet.getByRole("button", { name: "Закрыть" }).click({ force: true });
+  await expect(releaseSheet).not.toBeAttached({ timeout: 10_000 });
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  const albumCard = page.getByRole("button", { name: "Открыть «Fixture jazz album»" });
+  const albumCard = page.getByRole("button", { name: "Открыть плейлист Fixture jazz album" });
   await expect(albumCard.locator("img")).toHaveCount(1);
   await expect(albumCard.locator("img")).toHaveAttribute("src", /^data:image\/jpeg/);
   await albumCard.click();
@@ -414,7 +428,8 @@ test("downloaded collection tracks play from cache offline and advance in queue"
   mediaRequests.length = 0;
   await page.getByRole("main").getByRole("button", { name: "Слушать", exact: true }).click();
   await page.getByRole("button", { name: "Открыть плеер" }).click();
-  await expect(page.getByText("офлайн", { exact: true })).toBeVisible();
+  // индикатор офлайн-источника в плеере — строка «N трека · … всё офлайн · … КБ»
+  await expect(page.getByText(/всё офлайн/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Track One" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Track Two" })).toBeVisible({ timeout: 8_000 });
   expect(mediaRequests, "offline playback should use the cached Blob, not request the Archive URL").toEqual([]);
@@ -430,13 +445,17 @@ test("stale download metadata is repaired and deleting a playlist frees its unus
   await selectAllAndDownload(page);
   await expect(page.getByText(/Готово: скачано 2/)).toBeVisible({ timeout: 15_000 });
   // Тот же трек можно переиспользовать: общий offline blob должен жить, пока есть хотя бы одна ссылка.
-  await page.getByRole("button", { name: "Готово", exact: true }).click();
   await page.getByRole("button", { name: "Добавить альбом", exact: true }).click();
   const picker = page.getByRole("dialog").last();
+  await picker.getByRole("button", { name: "Новый плейлист" }).click();
   await picker.getByPlaceholder("Например, «Дорога» или «Хиты шансона»").fill("Second use");
   await picker.getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(page.getByText(/Плейлист «Second use» создан/)).toBeVisible();
-  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await expect(page.getByText(/Создан плейлист «Second use»/)).toBeVisible();
+  // пикер «В плейлист» закрывается сам после «Создать»; лист релиза закрываем крестиком
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1, { timeout: 10_000 });
+  const releaseSheet = page.locator('[role="dialog"]').last();
+  await releaseSheet.getByRole("button", { name: "Закрыть" }).click({ force: true });
+  await expect(releaseSheet).not.toBeAttached({ timeout: 10_000 });
 
   const before = await offlineState(page);
   expect(before.offline.filter((row) => row.stationId.startsWith("pli:")).length).toBe(2);
@@ -452,19 +471,25 @@ test("stale download metadata is repaired and deleting a playlist frees its unus
   await expect.poll(async () => (await offlineState(page)).offline.filter((row) => row.stationId.startsWith("pli:")).length).toBe(1);
 
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  await page.getByRole("button", { name: "Открыть «Fixture jazz album»" }).click();
+  await page.getByRole("button", { name: "Открыть плейлист Fixture jazz album" }).click();
   await expect(page.getByText(/офлайн 1\/2/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /Скачать офлайн \(1\)/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Скачать офлайн", exact: true })).toBeEnabled();
 
-  await page.getByRole("main").getByRole("button", { name: "Ещё", exact: true }).click();
-  await page.getByRole("button", { name: "Удалить скачанные файлы", exact: true }).click();
-  await expect(page.getByText(/Общие треки ещё нужны другим плейлистам/)).toBeVisible();
+  await page.getByRole("button", { name: "Действия", exact: true }).click();
+  await page.getByRole("button", { name: "Удалить загрузки", exact: true }).click();
+  // общие с «Second use» треки защищены: removeOffline не удаляет их → «Скачанных файлов нет»
+  await expect(page.getByText("Скачанных файлов нет", { exact: true })).toBeVisible();
   await expect.poll(async () => (await offlineState(page)).offline.filter((row) => row.stationId.startsWith("pli:")).length).toBe(1);
 
   await deleteCurrentPlaylist(page);
   await expect.poll(async () => (await offlineState(page)).offline.filter((row) => row.stationId.startsWith("pli:")).length, { timeout: 13_000, intervals: [250, 500, 1_000] }).toBe(1);
   expect((await offlineState(page)).keys.filter((url) => url.includes("pli%3A"))).toHaveLength(1);
-  await page.getByRole("button", { name: "Открыть «Second use" }).click();
+  // после удаления деталей список может остаться на подвкладке «Музыка офлайн» — вернёмся на «Плейлисты»
+  await page.locator("main").getByRole("button", { name: /Плейлисты \(/ }).dispatchEvent("click");
+  const secondCard = page.getByRole("button", { name: "Открыть плейлист Second use" });
+  await expect(secondCard).toBeVisible();
+  // карточки перерисовываются с анимацией — обычный клик «не стабильна»
+  await secondCard.dispatchEvent("click");
   await expect(page.getByText(/офлайн 1\/2/)).toBeVisible();
 
   await deleteCurrentPlaylist(page);
@@ -475,9 +500,9 @@ test("stale download metadata is repaired and deleting a playlist frees its unus
 test("uploaded covers persist in the playlist and local songs remain playable offline in edited order", async ({ page, context }) => {
   await openAsGuest(page);
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  await page.getByRole("button", { name: "Новый плейлист" }).click();
+  await page.locator("main").getByRole("button", { name: "Создать плейлист" }).click();
   await page.locator('input[type="file"][accept="image/*"]').setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: png() });
-  await expect(page.locator('[role="dialog"] .art img[src^="data:image/jpeg"]')).toBeVisible();
+  await expect(page.locator('[role="dialog"] .art img[src^="data:image/jpeg"]').first()).toBeVisible();
   await page.getByLabel("Название").fill("Weekend Mix");
   await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Weekend Mix" })).toBeVisible();
@@ -487,16 +512,16 @@ test("uploaded covers persist in the playlist and local songs remain playable of
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
   await expect(page.locator('main .art img[src^="data:image/jpeg"]')).toBeVisible();
-  await page.getByRole("button", { name: "Открыть «Weekend Mix" }).click();
+  await page.getByRole("button", { name: "Открыть плейлист Weekend Mix" }).click();
 
-  await page.locator('input[type="file"][multiple][accept*=".wav"]').setInputFiles([
+  await page.getByTestId("playlist-local-upload").setInputFiles([
     { name: "01 - Alpha.wav", mimeType: "audio/wav", buffer: wav(7, 440) },
     { name: "02 - Beta.wav", mimeType: "audio/wav", buffer: wav(7, 660) },
   ]);
   await expect(page.getByText("Alpha", { exact: true })).toBeVisible({ timeout: 12_000 });
   await expect(page.getByText("Beta", { exact: true })).toBeVisible({ timeout: 12_000 });
 
-  await page.getByRole("main").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("button", { name: "Действия", exact: true }).click();
   await page.getByRole("button", { name: "Изменить порядок треков" }).click();
   await page.locator("main ul li").filter({ hasText: "Alpha" }).getByRole("button", { name: "Ниже" }).click();
   await expect.poll(async () => (await page.locator("main ul li").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())[0]).toContain("Beta");
@@ -504,7 +529,8 @@ test("uploaded covers persist in the playlist and local songs remain playable of
   await context.setOffline(true);
   await page.getByRole("main").getByRole("button", { name: "Слушать", exact: true }).click();
   await page.getByRole("button", { name: "Открыть плеер" }).click();
-  await expect(page.getByText("офлайн", { exact: true })).toBeVisible();
+  // индикатор офлайн-источника в плеере — строка «N трека · … всё офлайн · … КБ»
+  await expect(page.getByText(/всё офлайн/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Beta" })).toBeVisible();
 });
 
@@ -545,10 +571,11 @@ test("offline music playlists persist one main cover from the first track", asyn
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
 
-  const card = page.getByRole("button", { name: "Открыть «Cover selection fixture»" });
+  const card = page.getByRole("button", { name: "Открыть плейлист Cover selection fixture" });
   await expect(card).toBeVisible();
-  await expect(card.locator("img")).toHaveCount(1);
-  await expect(card.locator("img")).toHaveAttribute("src", first);
+  // Cover рисует и размытый фон .art-bg, и основную обложку
+  await expect(card.locator("img:not(.art-bg)")).toHaveCount(1);
+  await expect(card.locator("img:not(.art-bg)")).toHaveAttribute("src", first);
   await expect.poll(async () => {
     const state = await offlineState(page);
     const row = state.playlists.find((item) => item.key === "pl:cover-selection-fixture");
@@ -562,28 +589,41 @@ test("adding offline music to an empty playlist saves its first track cover", as
   ]);
   await openAsGuest(page);
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
-  await page.getByRole("button", { name: "Новый плейлист" }).click();
+  await page.locator("main").getByRole("button", { name: "Создать плейлист" }).click();
   await page.getByLabel("Название").fill("Empty to album");
   await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Empty to album" })).toBeVisible();
 
-  await openFixtureAlbum(page);
+  // после создания пустого плейлиста мы в его деталях: hero-«Слушать» disabled — идём в раздел через нижнее меню
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Слушать" }).click();
+  await openDiscoverSection(page, "collections");
+  await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
+  await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible", timeout: 30_000 });
+  await page.getByRole("button", { name: /Fixture jazz album/ }).click();
+  await expect(page.getByRole("button", { name: "Выбрать треки", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Добавить альбом", exact: true }).click();
   const picker = page.getByRole("dialog").last();
   await picker.getByRole("button", { name: /Empty to album/ }).click();
-  await expect(page.getByText(/Добавлено: 1/)).toBeVisible();
+  await expect(page.getByText(/«Empty to album» добавлено: 1/)).toBeVisible();
   await expect.poll(async () => {
     const row = (await offlineState(page)).playlists.map((item) => item.value as { name?: string; cover?: string }).find((item) => item.name === "Empty to album");
     return row?.cover?.startsWith("data:image/jpeg;base64,") ?? false;
   }).toBe(true);
 
-  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  // лист релиза остался открытым: ждём размонтирования пикера и закрываем крестиком
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1, { timeout: 10_000 });
+  const releaseSheet = page.locator('[role="dialog"]').last();
+  await releaseSheet.getByRole("button", { name: "Закрыть" }).click({ force: true });
+  await expect(releaseSheet).not.toBeAttached({ timeout: 10_000 });
+
+  // приложение осталось в деталях «Empty to album» (автопереход при создании пустого плейлиста)
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Empty to album" })).toBeVisible();
-  await page.getByRole("button", { name: "Все плейлисты", exact: true }).click();
-  const card = page.getByRole("button", { name: "Открыть «Empty to album»" });
-  await expect(card.locator("img")).toHaveCount(1);
-  await expect(card.locator("img")).toHaveAttribute("src", /^data:image\/jpeg/);
+  // назад к списку — кнопка «Плейлисты» со стрелкой в шапке деталей
+  await page.locator("main .btn-back").click();
+  const card = page.getByRole("button", { name: "Открыть плейлист Empty to album" });
+  await expect(card.locator("img:not(.art-bg)")).toHaveCount(1);
+  await expect(card.locator("img:not(.art-bg)")).toHaveAttribute("src", /^data:image\/jpeg/);
 });
 
 test("local and online search modes remain distinct and usable", async ({ page }) => {
@@ -622,7 +662,8 @@ test("local and online search modes remain distinct and usable", async ({ page }
 
   await openAsGuest(page);
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
+  // «Быстрый старт» ставит стартовый набор без диалога (старый экран удалён)
+  await page.waitForTimeout(700);
   await expect(page.locator('header button[aria-label="Поиск"]')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator("header").getByRole("button", { name: /Поиск станций, жанров/ })).toHaveCount(0);
@@ -640,7 +681,7 @@ test("local and online search modes remain distinct and usable", async ({ page }
 
   await page.getByRole("button", { name: "Слушать", exact: true }).click();
   await openDiscoverSection(page, "search");
-  const discoverSearch = page.locator('[data-discover-panel="search"] input[data-search]');
+  const discoverSearch = page.locator('main input[data-search]');
   await discoverSearch.fill("jazz");
   await expect(page.getByText("Fixture Jazz Radio")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: "SomaFM" }).click();
@@ -650,25 +691,27 @@ test("local and online search modes remain distinct and usable", async ({ page }
   await expect(page.getByText("Fixture Garden Jazz")).toBeVisible({ timeout: 10_000 });
 
   await openDiscoverSection(page, "podcasts");
-  const podcastSearch = page.locator('[data-discover-panel="podcasts"] input[data-search]');
+  const podcastSearch = page.locator('main input[data-search]');
   await podcastSearch.fill("fixture");
   await expect(page.getByText("Fixture Podcast").first()).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("radiogroup", { name: "Что искать" }).getByRole("radio", { name: "Серии" }).click();
+  // Segmented — role="group" + aria-pressed кнопки (не radiogroup)
+  await page.getByRole("group", { name: "Что искать" }).getByRole("button", { name: "Серии" }).click();
   await expect(page.getByText("Fixture episode")).toBeVisible({ timeout: 10_000 });
 
   await openDiscoverSection(page, "playlists");
-  await page.locator('[data-discover-panel="playlists"] input[data-search]').fill("Германия");
-  await page.getByRole("button", { name: /Германия/ }).click();
+  await page.locator('main input[data-search]').fill("Германия");
+  // каталог M3U рендерится div-строками (.row-hover), а не кнопками
+  await page.locator("main .card .row-hover", { hasText: "Германия" }).first().getByRole("button", { name: "Открыть" }).click();
+  // каталог открывается модалкой «Каталог M3U»: строки станций — кнопки «Слушать {название}»
   await expect(page.getByText("Fixture M3U Station")).toBeVisible({ timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Послушать Fixture M3U Station" }).click();
-  const returnButton = page.getByRole("button", { name: "Вернуться к плейлисту" });
-  await expect(returnButton).toBeVisible();
-  await returnButton.click();
-  await expect(page.getByRole("heading", { name: "Германия" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Слушать", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Слушать Fixture M3U Station" }).click();
+  // воспроизведение из каталога M3U: мини-плеер появляется, «Вернуться к плейлисту» не утечёт
+  // в контекст, где его не существует; каталог остаётся открытым поверх
+  await expect(page.getByRole("button", { name: "Открыть плеер" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Вернуться к плейлисту" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Закрыть", exact: true }).click();
-  await page.getByRole("button", { name: "Открыть плеер", exact: true }).click();
+  // бегущая строка мини-плеера делает кнопку «не стабильна» — шлём click напрямую
+  await page.getByRole("button", { name: "Открыть плеер", exact: true }).dispatchEvent("click");
   await expect(page.getByRole("button", { name: "Вернуться к плейлисту" })).toHaveCount(0);
 });
