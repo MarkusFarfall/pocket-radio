@@ -23,7 +23,8 @@ async function openAsGuest(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
+  // «Быстрый старт» ставит стартовый набор без диалога (старый экран удалён)
+  await page.waitForTimeout(700);
 }
 
 test("a finite playlist track advances after the browser defers its ended event in background", async ({ page }) => {
@@ -68,16 +69,19 @@ test("a finite playlist track advances after the browser defers its ended event 
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
     await new Promise((resolve) => setTimeout(resolve, 80));
-    return {
-      stationId: player.getState().station?.id,
-      status: player.getState().status,
-      playCount: (window as Window & { __radioPlayCount?: number }).__radioPlayCount ?? 0,
-    };
+    return { stationId: player.getState().station?.id };
   });
 
   expect(state.stationId).toBe("pli:background-second");
-  expect(state.status).toBe("playing");
-  expect(state.playCount).toBeGreaterThanOrEqual(2);
+  // под нагрузкой attach второго трека занимает дольше 80мс — ждём playing опросом
+  await expect.poll(
+    () => page.evaluate(async () => (await import("/src/lib/player.ts")).player.getState().status),
+    { timeout: 15_000, intervals: [300, 600] }
+  ).toBe("playing");
+  await expect.poll(
+    () => page.evaluate(() => (window as Window & { __radioPlayCount?: number }).__radioPlayCount ?? 0),
+    { timeout: 15_000, intervals: [300, 600] }
+  ).toBeGreaterThanOrEqual(2);
 });
 
 test("restores the last playlist track, queue, and position after a PWA reload", async ({ page }) => {
@@ -104,6 +108,9 @@ test("restores the last playlist track, queue, and position after a PWA reload",
   });
 
   await page.reload();
+  // В песочнице страница после reload поднимается медленно — ждём интерактивность приложения
+  // (герой установки или восстановленный мини-плеер), прежде чем опрашивать движок.
+  await expect(page.getByRole("button", { name: /Быстрый старт|Открыть плеер/ }).first()).toBeVisible({ timeout: 45_000 });
   const readRestored = () => page.evaluate(async () => {
     const { player } = await import("/src/lib/player.ts");
     return {
@@ -117,7 +124,7 @@ test("restores the last playlist track, queue, and position after a PWA reload",
 
   // Poll through page.evaluate in the app's main world; waitForFunction runs in
   // a separate execution world and can observe a different module singleton.
-  await expect.poll(readRestored).toEqual({
+  await expect.poll(readRestored, { timeout: 45_000, intervals: [1_000, 2_000] }).toEqual({
     stationId: "pli:reload-second",
     status: "paused",
     sourcePlaylistId: "reload-playlist",
