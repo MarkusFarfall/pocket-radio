@@ -22,7 +22,7 @@ function Pass({ label, value, onChange, placeholder, hint }: { label: string; va
     <Field label={label} hint={hint}>
       <div className="relative">
         <input className="input pr-11" type={show ? "text" : "password"} placeholder={placeholder ?? "••••••••"} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" />
-        <button type="button" className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-surface-2" onClick={() => setShow(!show)} aria-label={show ? "Скрыть пароль" : "Показать пароль"}>
+        <button type="button" aria-pressed={show} className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-surface-2" onClick={() => setShow(!show)} aria-label={show ? "Скрыть пароль" : "Показать пароль"}>
           {show ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>

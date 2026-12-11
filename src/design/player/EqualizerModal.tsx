@@ -42,7 +42,14 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); set(e); }}
       onPointerMove={(e) => e.buttons && set(e)}
       onDoubleClick={() => onChange(0)}
-      onKeyDown={(e) => { if (e.key === "ArrowUp") onChange(Math.min(MAX, value + 0.5)); if (e.key === "ArrowDown") onChange(Math.max(-MAX, value - 0.5)); }}
+      onKeyDown={(e) => {
+        // Аудит v2 (A11Y): role="slider" обязан поддерживать стрелки обеих осей и Home/End
+        const step = (d: number) => { e.preventDefault(); onChange(Math.max(-MAX, Math.min(MAX, value + d))); };
+        if (e.key === "ArrowUp" || e.key === "ArrowRight") step(+0.5);
+        else if (e.key === "ArrowDown" || e.key === "ArrowLeft") step(-0.5);
+        else if (e.key === "Home") step(MAX);
+        else if (e.key === "End") step(-MAX);
+      }}
     >
       <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-surface-2" />
       <span className="absolute left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-tint transition-[top,height] duration-150" style={{ top: `${value >= 0 ? top : 50}%`, height: `${(Math.abs(value) / (2 * MAX)) * 100}%` }} />
@@ -69,10 +76,10 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
     null;
 
   const statusText = !eq.enabled
-    ? "Звук без обработки"
+    ? "Эквалайзер выключен"
     : p.equalizerBypass
-      ? "Режим сравнения: звучит исходный сигнал"
-      : p.equalizerAvailability === "unsupported" && p.station
+      ? "Слушаете оригинал — EQ отложен"
+      : (p.equalizerAvailability === "unsupported" || p.equalizerAvailability === "unavailable") && p.station
         ? "Поток играет напрямую (сервер без CORS для эквалайзера)"
         : currentPresetName
           ? `Профиль: ${currentPresetName}`
@@ -104,9 +111,11 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
               <button
                 className={cn("btn", p.equalizerBypass ? "btn-tint" : "btn-ghost")}
                 aria-pressed={p.equalizerBypass}
+                disabled={p.equalizerAvailability === "unsupported" || p.equalizerAvailability === "unavailable"}
+                title={p.equalizerAvailability === "unsupported" || p.equalizerAvailability === "unavailable" ? "Этот поток не проходит через эквалайзер" : undefined}
                 onClick={() => player.setEqualizerBypass(!p.equalizerBypass)}
               >
-                <Ear size={16} /> {p.equalizerBypass ? "Вернуть EQ" : "До / После"}
+                <Ear size={16} /> {p.equalizerBypass ? "Вернуть EQ" : "Сравнить без EQ"}
               </button>
             )}
           </div>
@@ -118,7 +127,8 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
         <div className="flex items-center gap-4 rounded-2xl bg-surface-2 px-4 py-3">
           <div className="flex-1">
             <div className="text-[0.95rem] font-semibold">Включить эквалайзер</div>
-            <div className="text-xs text-muted">{statusText}</div>
+            {/* Аудит v2 A11Y: изменения состояния EQ озвучиваются скринридером */}
+            <p role="status" className="text-xs text-muted">{statusText}</p>
           </div>
           <Toggle checked={eq.enabled} onChange={(enabled) => player.updateEqualizer({ ...eq, enabled })} label="Включить эквалайзер" />
         </div>
@@ -129,6 +139,7 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             {EQUALIZER_PRESETS.map((pr) => (
               <button
                 key={pr.id}
+                aria-pressed={eq.presetId === pr.id}
                 className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")}
                 title={pr.description}
                 onClick={() => player.selectEqualizerPreset(pr.id)}
@@ -138,7 +149,7 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             ))}
             {eq.savedPresets.map((pr) => (
               <span key={pr.id} className="relative inline-flex">
-                <button className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
+                <button aria-pressed={eq.presetId === pr.id} className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
                   {pr.name}
                 </button>
                 <button
@@ -179,7 +190,15 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
                   <div key={band.hz} className="flex flex-col items-center gap-2">
                     <span className={cn("h-5 text-[0.7rem] font-bold tnum", val === 0 ? "text-muted" : "text-accent")}>{fmt(val)}</span>
                     <div className="h-[13.5rem] w-full">
-                      <Fader label={`${band.label} Гц`} value={val} onChange={(v) => player.setEqualizerBand(i, v)} />
+                      <Fader
+                      label={`Полоса ${band.label} Гц`}
+                      value={val}
+                      onChange={(v) => {
+                        // Правка полосы — слушатель вернулся к обработке: сравнение больше не актуально
+                        if (p.equalizerBypass) player.setEqualizerBypass(false);
+                        player.setEqualizerBand(i, v);
+                      }}
+                    />
                     </div>
                     <span className="text-[0.72rem] font-semibold text-ink/85">{band.label}</span>
                   </div>

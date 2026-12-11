@@ -715,7 +715,7 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
             <div className="relative grid gap-6 lg:grid-cols-[1.25fr_1fr] lg:items-end">
               <div className="min-w-0">
                 <div className="eyebrow !text-current opacity-65">Время звучания · {rangeTitle}</div>
-                <div className="mt-2 font-display text-[3.3rem] font-extrabold leading-none tracking-[-0.05em] tnum sm:text-[4.2rem] md:text-[6rem]">
+                <div data-testid="stats-total-time" className="mt-2 font-display text-[3.3rem] font-extrabold leading-none tracking-[-0.05em] tnum sm:text-[4.2rem] md:text-[6rem]">
                   {showInHours ? heroHours.toFixed(1).replace(".", ",") : Math.max(1, Math.round(heroMinutes))}
                   <span className="ml-2 text-xl font-bold tracking-tight opacity-70 md:text-3xl">
                     {showInHours ? "ч" : "мин"}
@@ -757,8 +757,8 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="eyebrow !text-current opacity-65">Архетип слушателя</div>
-                    <div className="mt-1 font-display text-xl font-bold tracking-tight sm:text-2xl">{persona.title}</div>
-                    <p className="mt-1 text-xs leading-relaxed opacity-80 sm:text-sm">{persona.tagline}</p>
+                    <div data-testid="stats-persona-title" className="mt-1 font-display text-xl font-bold tracking-tight sm:text-2xl">{persona.title}</div>
+                    <p data-testid="stats-persona-tagline" className="mt-1 text-xs leading-relaxed opacity-80 sm:text-sm">{persona.tagline}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {topStations.slice(0, 3).map((t, i) => (

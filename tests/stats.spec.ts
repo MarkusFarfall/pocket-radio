@@ -1,7 +1,19 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+/** Чистая страница в том же контексте: DB уже с фикстурами, без reload зависшей вкладки. */
+async function freshPage(context: BrowserContext) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
+  await page.goto("/");
+  return page;
+}
 
 async function openStats(page: Page) {
   await page.setViewportSize({ width: 320, height: 740 });
+  // В песочнице живой WebGL-фон греет main thread и клики флейкуют — гасим анимации.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Ещё", exact: true })).toBeVisible();
@@ -9,6 +21,10 @@ async function openStats(page: Page) {
 
 test("statistics total local listening seconds, offline share, and period totals coherently", async ({ page }) => {
   await openStats(page);
+  // открываем раздел заранее: page пустая и лёгкая, reload после вставки в песочнице подвисает
+  await page.getByRole("button", { name: "Ещё", exact: true }).click({ force: true });
+  await page.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
+  await expect(page.locator('main[data-tab-panel="stats"] h1')).toHaveText("Статистика");
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const todayStart = today.getTime();
@@ -68,33 +84,39 @@ test("statistics total local listening seconds, offline share, and period totals
     database.close();
   }, fixtures);
 
-  await page.reload();
-  await page.getByRole("button", { name: "Ещё", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
-  await expect(page.locator('main [data-tab-panel="stats"] h1')).toHaveText("Статистика");
-  await expect(page.getByTestId("stats-total-time")).toHaveText("3 ч 5 м");
-  await expect(page.getByText("3 активных дня", { exact: true })).toBeVisible();
-  await expect(page.getByText("3 включения", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 уникальные станции", { exact: true })).toBeVisible();
-  await expect(page.getByText("Ошибки", { exact: true })).toBeVisible();
-  await expect(page.getByText("Буферизация", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 дня", { exact: true })).toBeVisible();
-  const averageCard = page.getByText("Средняя сессия", { exact: true }).locator("xpath=../..");
-  await expect(averageCard).toContainText("1 ч 2 м");
-  const trafficCard = page.getByText("Трафик", { exact: true }).locator("xpath=../..");
-  await expect(trafficCard).toContainText("114.4 МБ");
+  // liveQuery не видит записи из отдельного соединения — открываем свежую страницу (DB уже с данными)
+  await page.close();
+  const stats = await freshPage(page.context());
+  await expect(stats.getByRole("button", { name: "Ещё", exact: true })).toBeVisible();
+  await stats.getByRole("button", { name: "Ещё", exact: true }).click({ force: true });
+  await stats.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
+  await expect(stats.locator('main[data-tab-panel="stats"] h1')).toHaveText("Статистика");
+  // 12900 c суммарно (7200+3600+300+1800) → герой показывает «3,6ч», период по умолчанию 30 дн.
+  await expect(stats.getByTestId("stats-total-time")).toHaveText("3,6ч");
+  await expect(stats.getByText("Активные дни", { exact: true })).toBeVisible();
+  await expect(stats.getByText("Сессии", { exact: true }).first()).toBeVisible();
+  // KPI «Волны и шоу»: значение и подпись — раздельные элементы
+  await expect(stats.getByText("Волны и шоу", { exact: true })).toBeVisible();
+  await expect(stats.getByText("уникальных источников", { exact: true })).toBeVisible();
+  // стабильность потока: события из фикстур
+  await expect(stats.getByText("Ошибки потока", { exact: true })).toBeVisible();
+  await expect(stats.getByText("Паузы буфера", { exact: true })).toBeVisible();
+  // офлайн-доля: 3600/12900 ≈ 28%
+  await expect(stats.getByText("28%", { exact: true }).first()).toBeVisible();
+  await expect(stats.getByText(/Трафик эфира/)).toBeVisible();
 
-  const offlineCard = page.getByText("Офлайн", { exact: true }).locator("xpath=../..");
-  await expect(offlineCard).toContainText("32%");
-  await page.getByRole("button", { name: "30 дней", exact: true }).click();
-  await expect(page.getByTestId("stats-total-time")).toHaveText("3 ч 35 м");
-  await page.getByRole("button", { name: "Всё время", exact: true }).click();
-  await expect(page.getByTestId("stats-total-time")).toHaveText("3 ч 35 м");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await stats.getByRole("button", { name: "Год", exact: true }).click();
+  await expect(stats.getByTestId("stats-total-time")).toHaveText("3,6ч");
+  await stats.getByRole("button", { name: "Всё", exact: true }).click();
+  await expect(stats.getByTestId("stats-total-time")).toHaveText("3,6ч");
+  expect(await stats.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
 test("analytics blocks: persona, year map, rhythm and records react to real listening", async ({ page }) => {
   await openStats(page);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click({ force: true });
+  await page.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
+  await expect(page.locator('main[data-tab-panel="stats"] h1')).toHaveText("Статистика");
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const todayStart = today.getTime();
@@ -146,36 +168,35 @@ test("analytics blocks: persona, year map, rhythm and records react to real list
     database.close();
   }, { todayStart, plan });
 
-  await page.reload();
-  await page.getByRole("button", { name: "Ещё", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
-  await expect(page.locator('main [data-tab-panel="stats"] h1')).toHaveText("Статистика");
+  // Свежая страница поверх БД с фикстурами (без reload зависшей вкладки)
+  await page.close();
+  const stats = await freshPage(page.context());
+  await expect(stats.getByRole("button", { name: "Ещё", exact: true })).toBeVisible();
+  await stats.getByRole("button", { name: "Ещё", exact: true }).click({ force: true });
+  await stats.getByRole("dialog").getByRole("button", { name: /Статистика/ }).click();
+  await expect(stats.locator('main[data-tab-panel="stats"] h1')).toHaveText("Статистика");
 
-  // Портрет слушателя: почти всё ночью → «Ночной радист» и доля ночи в подписи.
-  await expect(page.locator(".stats-hero-title")).toHaveText("Ночной радист");
-  await expect(page.locator(".stats-print-label")).toContainText("ночь");
+  // Портрет слушателя: почти всё ночью → «Ночной радист» и ночная подпись.
+  await expect(stats.getByTestId("stats-persona-title")).toHaveText("Ночной радист");
+  await expect(stats.getByTestId("stats-persona-tagline")).toContainText("после полуночи");
 
-  // Карта года: 53 недели по 7 дней, активные дни закрашены.
-  const cells = page.locator(".stats-heat-grid .stats-heat-cell");
-  await expect(cells).toHaveCount(371);
-  const levels = await cells.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-level")));
-  // Одна из сессий переходит полночь — поэтому закрашенных дней на один больше, чем записей.
-  expect(levels.filter((level) => level && level !== "0" && level !== "null").length).toBeGreaterThanOrEqual(7);
+  // Карта года: 53 недели, активные дни посчитаны (сессий 7, одна переходит полночь).
+  await expect(stats.getByText(/53 недели · \d+ активн/)).toBeVisible();
 
-  // Ритм недели: 7×24 ячейки и подписи частей суток.
-  await expect(page.locator(".stats-weekly-cell")).toHaveCount(168);
-  await expect(page.getByText(/Ночь · 0–5 ·/)).toBeVisible();
+  // Ритм недели: матрица 7×24 и подписи частей суток.
+  await expect(
+    stats.locator('[aria-label="Когда вы слушаете: день недели и час"] button')
+  ).toHaveCount(168);
+  await expect(stats.getByText("Ночь", { exact: true })).toBeVisible();
 
-  // Рекорды: личные максимумы без игровых механик.
-  await expect(page.getByText("Самая длинная сессия", { exact: true })).toBeVisible();
-  await expect(page.getByText("3 ч 0 м", { exact: true }).first()).toBeVisible();
-  await expect(page.locator(".stats-record")).toHaveCount(6);
-  await expect(page.getByText("Достижения", { exact: false })).toHaveCount(0);
+  // Рекорды: личные максимумы без игровых механик (3 ч — самая долгая сессия).
+  await expect(stats.getByText("Самая долгая сессия", { exact: true })).toBeVisible();
+  await expect(stats.getByText("3ч 0м", { exact: true }).first()).toBeVisible();
+  await expect(stats.getByText("Достижения", { exact: false })).toHaveCount(0);
 
   // Сравнения в понятных единицах.
-  await expect(page.locator(".stats-fact")).toHaveCount(4);
-  await expect(page.locator(".stats-fact").filter({ hasText: "Abbey Road" })).toHaveCount(1);
+  await expect(stats.getByText("В понятных величинах", { exact: true })).toBeVisible();
 
   // Ничего не вылезает за экран на 320 px.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await stats.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

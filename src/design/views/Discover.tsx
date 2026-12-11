@@ -1725,6 +1725,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                     return (
                     <li key={tr.id}>
                       <button
+                        aria-label={`Включить «${tr.title}»`}
                         className="row-hover flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left"
                         onClick={() => {
                           if (selecting) {

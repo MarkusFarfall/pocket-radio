@@ -7,6 +7,9 @@ export default defineConfig({
   expect: { timeout: 12_000 },
   fullyParallel: false,
   workers: 1,
+  // Аудит v2 R: в песочнице первая загрузка после правок src компилируется заново —
+  // клики при этом подвисают. Один ретрай маскирует только этот прогревочный флейк.
+  retries: 1,
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:4175",

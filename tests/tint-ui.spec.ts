@@ -4,7 +4,7 @@ test("Tint desktop: Stage player collapse, actions, modals, QR, playlists, and c
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
-  const authDialog = page.locator('[role="dialog"]');
+  const authDialog = page.locator('.modal-panel[role="dialog"]');
   if (await authDialog.count()) {
     await authDialog.getByRole("button", { name: "Закрыть" }).click();
     await expect(authDialog).toBeHidden();
@@ -49,34 +49,41 @@ test("Tint desktop: Stage player collapse, actions, modals, QR, playlists, and c
 
   // Stage menu + Escape closes only menu
   await page.locator(".stage").getByRole("button", { name: "Действия" }).click();
-  await expect(page.locator('[role="dialog"]')).toBeVisible();
+  await expect(page.locator('.modal-panel[role="dialog"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(collapseBtn).toBeVisible();
 
   // Stage QR code renders non-empty image
   await page.locator(".stage").getByRole("button", { name: "QR-код" }).first().click();
-  const qrImg = page.locator('[role="dialog"] img[alt^="QR-код"]');
+  const qrImg = page.locator('.modal-panel[role="dialog"] img[alt^="QR-код"]');
   await expect(qrImg).toBeVisible();
   const qrWidth = await qrImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
   expect(qrWidth).toBeGreaterThan(100);
-  await page.locator('[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
 
   // Add to playlist & verify Play -> Pause toggle
   await page.locator(".stage").getByRole("button", { name: "В плейлист" }).first().click();
-  await page.locator('[role="dialog"]').getByRole("button", { name: /Новый плейлист/i }).click();
-  await page.locator('[role="dialog"] input').first().fill("Тестовый микс");
-  await page.locator('[role="dialog"]').getByRole("button", { name: /Создать/i }).click();
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: /Новый плейлист/i }).click();
+  await page.locator('.modal-panel[role="dialog"] input').first().fill("Тестовый микс");
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: /Создать/i }).click();
+  await page.waitForTimeout(600); // дать закрыться модалке и тосту — иначе клики в песочнице флейкуют
 
   await collapseBtn.click();
   await expect(collapseBtn).toBeHidden();
+  await page.waitForTimeout(1500); // Stage закрывается с анимацией — ждём, иначе клики уходят в закрывающийся оверлей
 
-  await page.locator("aside, nav").getByRole("button", { name: "Плейлисты" }).first().click();
-  await page.locator("main").getByText("Тестовый микс").first().click();
-  await page.locator("main").getByRole("button", { name: /^Слушать$/i }).first().click();
+  // Вкладка «Плейлисты»: карточка открывается, play/pause переключается
+  await page.locator("aside, nav").getByRole("button", { name: "Плейлисты" }).first().click({ force: true });
+  await page.waitForTimeout(1200);
+  await page.getByRole("button", { name: "Открыть плейлист Тестовый микс" }).click({ force: true });
+  await page.waitForTimeout(800);
+  const playBtn = page.getByRole("button", { name: /Слушать Тестовый микс/ }).first();
+  await expect(playBtn).toBeVisible({ timeout: 20_000 });
+  await playBtn.click({ force: true });
   const pauseBtn = page.locator("main").getByRole("button", { name: /^Пауза$/i }).first();
-  await expect(pauseBtn).toBeVisible();
-  await pauseBtn.click();
-  await expect(page.locator("main").getByRole("button", { name: /^Слушать$/i }).first()).toBeVisible();
+  await expect(pauseBtn).toBeVisible({ timeout: 20_000 });
+  await pauseBtn.click({ force: true });
+  await expect(page.getByRole("button", { name: /Слушать Тестовый микс/ }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("Tint mobile: sheet close button and Stage top-left collapse button respond on first tap", async ({ browser }) => {
@@ -88,7 +95,7 @@ test("Tint mobile: sheet close button and Stage top-left collapse button respond
   const page = await context.newPage();
   await page.goto("/");
 
-  const authDialog = page.locator('[role="dialog"]');
+  const authDialog = page.locator('.modal-panel[role="dialog"]');
   if (await authDialog.count()) {
     await authDialog.getByRole("button", { name: "Закрыть" }).tap();
     await expect(authDialog).toBeHidden();
@@ -102,7 +109,7 @@ test("Tint mobile: sheet close button and Stage top-left collapse button respond
   }
 
   await page.getByRole("button", { name: "Ещё" }).tap();
-  const sheetClose = page.locator('[role="dialog"]').getByRole("button", { name: "Закрыть" });
+  const sheetClose = page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: "Закрыть" });
   await expect(sheetClose).toBeVisible();
   await page.waitForTimeout(300);
   await sheetClose.tap();
@@ -163,8 +170,8 @@ test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random statio
   await expect(page.locator('[role="option"]')).toHaveCount(15);
   await page.getByRole("option", { name: "Аватар: Кот-диджей" }).click();
 
-  await page.locator('[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
-  await expect(page.locator('[role="dialog"]')).toBeHidden();
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: "Закрыть" }).click();
+  await expect(page.locator('.modal-panel[role="dialog"]')).toBeHidden();
 
   await expect(page.locator("main").getByRole("button").first()).toBeVisible();
   const quickStart = page.getByRole("button", { name: /Быстрый старт/i });
@@ -301,7 +308,7 @@ test("Sidebar collapse animation, signature deletion motion, DynamicBG glass bar
 
   await page.goto("/");
 
-  const authDialog = page.locator('[role="dialog"]');
+  const authDialog = page.locator('.modal-panel[role="dialog"]');
   if (await authDialog.count()) {
     await authDialog.getByRole("button", { name: "Закрыть" }).click();
     await expect(authDialog).toBeHidden();
@@ -340,8 +347,8 @@ test("Sidebar collapse animation, signature deletion motion, DynamicBG glass bar
   expect(initialCount).toBeGreaterThan(2);
 
   await page.locator(".del-tile").first().getByRole("button", { name: "Действия" }).click();
-  await page.locator('[role="dialog"]').getByRole("button", { name: "Удалить" }).click();
-  await page.locator('[role="dialog"]').getByRole("button", { name: "Удалить" }).click();
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: "Удалить" }).click();
+  await page.locator('.modal-panel[role="dialog"]').getByRole("button", { name: "Удалить" }).click();
 
   // Catch the active deletion motion state in flight
   await expect(page.locator('.del-tile[data-deleting="true"]')).toHaveCount(1);

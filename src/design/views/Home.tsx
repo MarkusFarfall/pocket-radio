@@ -234,7 +234,7 @@ export function Home(props: HomeProps) {
       />
 
       {/* ---------- «Продолжить» ---------- */}
-      <section className="hero rise relative overflow-hidden rounded-[32px] p-5 transition-colors duration-700 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
+      <section data-home-hero className="hero rise relative overflow-hidden rounded-[32px] p-5 transition-colors duration-700 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
         <div className="rings-bg pointer-events-none absolute inset-0" />
         <span className="pointer-events-none absolute -bottom-8 right-2 select-none font-display text-[10rem] font-extrabold uppercase leading-none tracking-tighter opacity-[0.05] md:hidden" aria-hidden>
           {initials(hero.name)}

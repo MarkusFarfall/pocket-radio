@@ -1902,6 +1902,7 @@ function PlaylistDetail({
         accept="audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.weba"
         multiple
         className="hidden"
+        data-testid="playlist-local-upload"
         onChange={(e) => {
           void onAddLocalFiles(e.target.files);
           e.currentTarget.value = "";
@@ -2190,6 +2191,7 @@ function PlaylistDetail({
                     </span>
                     <button
                       type="button"
+                      aria-label={`Включить «${it.title}»`}
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       onClick={() => {
                         if (itemMissingLocal) {

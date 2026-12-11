@@ -81,7 +81,8 @@ export function isGeneratedWaveformCover(image: HTMLImageElement): boolean {
       light / count > 0.18 &&
       topBottomDark / topBottomCount > 0.85 &&
       centerLight / centerCount > 0.75 &&
-      spread > 0.055
+      // Аудит v2: у Archive-заглушек амплитуда бывает почти ровной — порог 0.045 вместо 0.055
+      spread > 0.045
     )
       return true;
 
@@ -92,7 +93,8 @@ export function isGeneratedWaveformCover(image: HTMLImageElement): boolean {
     for (let i = 0; i < pixels.length; i += 4) {
       const mx = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
       const mn = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
-      if (mx - mn < 24) grayish++;
+      // Аудит v2: ахроматичность с допуском на тёплый оттенок бумаги (кремовые #f4dfd5 — тоже «ч/б»)
+      if (mx - mn < 24 || (mx > 0 && (mx - mn) / mx < 0.18)) grayish++;
     }
     if (grayish / count > 0.96 && dark / count > 0.15) {
       const rowLight: number[] = [];

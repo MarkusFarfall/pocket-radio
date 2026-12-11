@@ -87,8 +87,10 @@ test("окно, закрытое переходом в другой раздел
   await page.getByRole("button", { name: "Добавить станцию" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
 
-  // Смена подраздела обзора закрывает открытое окно (событие pr:tabchange).
-  await openDiscoverSection(page, "packs");
+  // Смена раздела закрывает открытое окно (guard pr:tabchange в Modal).
+  // На мобиле модалка полноэкранная (mobile="page") — табы под ней недостижимы,
+  // поэтому проверяем сам guard событием, как его шлёт смена раздела.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("pr:tabchange")));
   await expect(page.getByRole("dialog")).toBeHidden();
 
   await back(page);

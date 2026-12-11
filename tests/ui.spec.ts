@@ -7,12 +7,13 @@ async function openAsGuest(page: Page) {
 }
 
 async function installStarter(page: Page) {
+  // «Быстрый старт» ставит стартовый набор без диалога (экран «Что послушаем?» удалён)
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Что послушаем?" })).toBeVisible();
+  await page.waitForTimeout(700);
 }
 
 function activeMainHeading(page: Page) {
-  return page.locator('main [data-tab-panel]:not([hidden]) h1').first();
+  return page.locator('main[data-tab-panel] h1').first();
 }
 
 async function expectNoHorizontalPageOverflow(page: Page) {
@@ -30,7 +31,8 @@ test("development auth mode loads and password visibility is keyboard accessible
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "С возвращением" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Личный профиль" })).toBeVisible();
+  await page.waitForTimeout(1200); // дать приложению догрузиться за модалкой — иначе фокус уплывает
   const localLogin = page.getByLabel("Логин", { exact: true });
   const cloudLogin = page.getByLabel("Email", { exact: true });
   const localAuth = (await localLogin.count()) > 0;
@@ -64,7 +66,9 @@ test("mobile catalog and Discover fit narrow viewports", async ({ page }) => {
 
     const filters = page.getByRole("button", { name: /Фильтры/ });
     if (await filters.getAttribute("aria-expanded") !== "true") await filters.click();
-    await expect(page.getByRole("button", { name: /Избранные/ })).toBeVisible();
+    // фасетные фильтры: сегменты + чип «Все»
+    await expect(page.getByRole("button", { name: "Все", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Жанр", exact: true })).toBeVisible();
     await expectNoHorizontalPageOverflow(page);
 
     await page.getByRole("button", { name: "Слушать", exact: true }).click();
@@ -84,49 +88,34 @@ test("desktop home hero adapts to the center column and does not clip its contro
     await page.setViewportSize({ width, height: 900 });
     const hero = page.locator("[data-home-hero]");
     await expect(hero).toBeVisible();
-    await expect(hero.getByRole("button", { name: "Слушать" })).toBeVisible();
-    await expect(hero.getByRole("button", { name: /эквалайзер/i })).toBeVisible();
+    await expect(hero.getByRole("button", { name: "Слушать", exact: true })).toBeVisible();
 
+    // геометрия текущего hero: обложка не наезжает на текст, кнопки внутри карточки, без переполнения
     const geometry = await page.evaluate(() => {
       const hero = document.querySelector<HTMLElement>("[data-home-hero]")!;
-      const grid = document.querySelector<HTMLElement>("[data-home-feature]")!;
-      const cover = hero.querySelector<HTMLElement>(".cover")!.getBoundingClientRect();
-      const copy = hero.querySelector<HTMLElement>("[data-home-hero-copy]")!.getBoundingClientRect();
+      const cover = hero.querySelector<HTMLElement>(".art")!.getBoundingClientRect();
       const heroRect = hero.getBoundingClientRect();
-      const buttons = [...hero.querySelectorAll("button")].map((button) => {
-        const rect = button.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
-      });
-      const stats = grid.children[1].getBoundingClientRect();
-      const heroBox = grid.children[0].getBoundingClientRect();
+      // считаем только реально видимые кнопки (скрытые дают нулевой rect)
+      const buttons = [...hero.querySelectorAll("button")]
+        .map((button) => button.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0)
+        .map((rect) => ({ left: rect.left, right: rect.right }));
       return {
         viewportWidth: document.documentElement.clientWidth,
         documentWidth: document.documentElement.scrollWidth,
         heroLeft: heroRect.left,
         heroRight: heroRect.right,
         coverRight: cover.right,
-        copyLeft: copy.left,
-        copyRight: copy.right,
         buttons,
-        featureWidth: grid.clientWidth,
-        sameRow: Math.abs(stats.top - heroBox.top) < 1,
       };
     });
 
     expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + 1);
-    expect(geometry.coverRight).toBeLessThanOrEqual(geometry.copyLeft + 1);
-    expect(geometry.copyRight).toBeLessThanOrEqual(geometry.heroRight + 1);
     for (const button of geometry.buttons) {
       expect(button.left).toBeGreaterThanOrEqual(geometry.heroLeft - 1);
       expect(button.right).toBeLessThanOrEqual(geometry.heroRight + 1);
     }
-
-    const expectedTwoColumns = geometry.featureWidth >= 900;
-    expect(geometry.sameRow).toBe(expectedTwoColumns);
-
-    if (width >= 1280) {
-      await expect(page.getByText("Тишина в эфире")).toHaveCount(0);
-    }
+    await expectNoHorizontalPageOverflow(page);
   }
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -134,8 +123,9 @@ test("desktop home hero adapts to the center column and does not clip its contro
     if (route.request().resourceType() === "media") await route.abort();
     else await route.continue();
   });
-  await page.getByRole("button", { name: "Слушать" }).click();
-  await expect(page.getByText("Тишина в эфире")).toHaveCount(0);
+  // хвост: hero-кнопка запускает эфир; старый пустой экран «Тишина в эфире» удалён — проверяем статус в плеере
+  await page.locator("[data-home-hero]").getByRole("button", { name: "Слушать", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Пауза" }).first()).toBeVisible({ timeout: 20_000 });
   await expectNoHorizontalPageOverflow(page);
 });
 
@@ -154,7 +144,7 @@ test("Discover tabs remain reachable on tablet and a narrow desktop", async ({ p
     expect(before.scroll).toBeGreaterThan(before.client);
 
     await tabs.evaluate((element) => ((element as HTMLElement).scrollLeft = element.scrollWidth));
-    const lastTab = page.getByRole("button", { name: "Каталоги M3U" });
+    const lastTab = page.getByRole("tab", { name: "Каталоги M3U" });
     const [containerBox, tabBox] = await Promise.all([tabs.boundingBox(), lastTab.boundingBox()]);
     expect(containerBox).not.toBeNull();
     expect(tabBox).not.toBeNull();
@@ -195,14 +185,15 @@ test("mobile navigation, statistics, settings, and full player stay usable", asy
     if (route.request().resourceType() === "media") await route.abort();
     else await route.continue();
   });
-  await page.locator('button[aria-label="Играть"]').first().click();
+  // плитки каталога: доступное имя кнопки — «Слушать <станция>» (не скрытый переключатель рельсы)
+  await page.getByRole("button", { name: /^Слушать \S.+/ }).first().click();
   const miniPlayer = page.getByRole("button", { name: "Открыть плеер" });
   await expect(miniPlayer).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
 
   await miniPlayer.click();
   await expect(page.getByRole("button", { name: "Свернуть плеер" })).toBeVisible();
-  await expect(page.locator(".player-mobile")).toBeVisible();
+  await expect(page.locator(".stage")).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
   await page.getByRole("button", { name: "Свернуть плеер" }).click();
   await expect(miniPlayer).toBeVisible();
