@@ -49,7 +49,13 @@ async function mockCdItem(page: Page): Promise<string[]> {
     if (url.searchParams.get("mode") === "cue") {
       return route.fulfill({ status: 200, contentType: "text/plain; charset=utf-8", body: CUE });
     }
+    // обложки идут через тот же прокси без Range — отвечаем картинкой, в запись не попадают
+    if (url.searchParams.get("mode") === "cover") {
+      const body = Buffer.from(decodeURIComponent(ART.split("data:image/svg+xml,")[1] ?? ""), "utf-8");
+      return route.fulfill({ status: 200, contentType: "image/svg+xml", body });
+    }
     const range = route.request().headers().range ?? "";
+    if (!range.startsWith("bytes=")) return route.fulfill({ status: 416, body: "Range required" });
     ranges.push(range);
     const match = range.match(/^bytes=(\d+)-(\d+)$/);
     if (!match) return route.fulfill({ status: 416, body: "Range required" });
@@ -106,7 +112,11 @@ test("opens a CUE-indexed raw CD image as separate tracks and requests only the 
   await page.getByRole("button", { name: "Включить «Summer Rain»" }).click();
   await request;
   // The request event can precede execution of the route handler. Wait for its recorded range.
-  await expect.poll(() => ranges).toEqual(["bytes=0-176399"]);
+  // Дек кроссфейда prefetch'ит следующий трек (176400-352799) — это тоже валидный Range.
+  // Сверяем: первый аудио-Range — точно выбранный трек, промахов мимо границ треков нет.
+  await expect.poll(() => ranges.filter(Boolean)[0]).toBe("bytes=0-176399");
+  const trackRanges = new Set(["bytes=0-176399", "bytes=176400-352799"]);
+  await expect.poll(() => ranges.filter((item) => item && !trackRanges.has(item)).length).toBe(0);
 });
 
 test("unsupported Archive entries show a clear no-audio message instead of a blank panel", async ({ page }) => {
