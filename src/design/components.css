@@ -301,8 +301,10 @@
   @media (min-width: 640px) {
     .seg-btn { padding: 0 0.9rem; font-size: 0.85rem; gap: 0.4rem; }
   }
-  /* аудит v2 A11Y-03: в тёмной теме --ink светлый и на ярком тинте-thumb давал 1,37:1 */
-  .seg-btn[aria-pressed="true"] { color: var(--tint-ink); }
+  /* A11Y-03, исправлено: thumb нейтральный (--surface), значит активный текст — пара --ink
+     (светлый в dark-теме, тёмный в light). --tint-ink здесь давал тёмное-на-тёмном в dark-теме;
+     он нужен только на ЯРКОМ thumb (стейдж: --st-fg) — там своё правило ниже. */
+  .seg-btn[aria-pressed="true"] { color: var(--ink); }
 
   /* ------------------------------ карточки ------------------------------ */
   .card {
