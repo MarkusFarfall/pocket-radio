@@ -170,6 +170,8 @@ test("a stream without CORS keeps playing natively when EQ processing is unavail
 
     await page.getByRole("button", { name: "Главная", exact: true }).click();
     await page.getByRole("button", { name: "Добавить станцию" }).click();
+    // Чузер добавления предлагает поиск; для CORS-кейса нужна ручная форма.
+    await page.getByRole("button", { name: "Заполнить вручную" }).click();
     const stationDialog = page.getByRole("dialog");
     await stationDialog.getByLabel("Адрес потока *").fill(streamUrl);
     // модалка станции — единая форма: заполняем адрес и название, затем «Сохранить и слушать»
@@ -177,7 +179,9 @@ test("a stream without CORS keeps playing natively when EQ processing is unavail
     await stationDialog.getByRole("button", { name: "Сохранить и слушать", exact: true }).click();
 
     await expect(page.getByRole("button", { name: "Открыть плеер" })).toBeVisible({ timeout: 12_000 });
-    await page.getByRole("button", { name: "Открыть плеер" }).click();
+    // мини-плеер с играющим потоком бесконечно анимируется — stability-чек не проходит,
+    // шлём click напрямую (устоявшийся паттерн offline-playlists/openAsPlayer)
+    await page.getByRole("button", { name: "Открыть плеер" }).dispatchEvent("click");
     await page.getByRole("button", { name: "Эквалайзер", exact: true }).click();
     const panel = page.getByRole("dialog").last();
     await expect(panel.locator('p[role="status"]')).toContainText("Поток играет напрямую (сервер без CORS для эквалайзера)", { timeout: 12_000 });

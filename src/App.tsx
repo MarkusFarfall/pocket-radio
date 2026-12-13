@@ -13,7 +13,7 @@ const StageLazy = lazy(() => import("./design/player/Stage").then((m) => ({ defa
 import { Home, HomeEmpty } from "./design/views/Home";
 import { StationForm, StationMenu } from "./design/modals/Station";
 import { AccountModal, AuthModal } from "./design/modals/Account";
-import { OfflineOfferModal, PlaylistPicker, RecoveryOfferModal } from "./design/modals/Misc";
+import { AddStationChooser, OfflineOfferModal, PlaylistPicker, RecoveryOfferModal } from "./design/modals/Misc";
 import { Toasts, toast } from "./design/ui/Modal";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
@@ -155,6 +155,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [addChoiceOpen, setAddChoiceOpen] = useState(false);
   const [editing, setEditing] = useState<Station | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [menuStation, setMenuStation] = useState<Station | null>(null);
@@ -294,7 +295,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     return startSync(auth.user.id);
   }, [auth.user?.id, auth.scope]);
 
+  /** «Добавить станцию» сначала предлагает поиск в мировом каталоге (концепт first-search). */
   const openAdd = useCallback(() => {
+    setAddChoiceOpen(true);
+  }, []);
+
+  const openStationForm = useCallback(() => {
     setEditing(null);
     setDraft(null);
     setFormOpen(true);
@@ -1072,6 +1078,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onDelete={(s) => void handleDeleteStation(s)}
       />
 
+      <AddStationChooser
+        open={addChoiceOpen}
+        onClose={() => setAddChoiceOpen(false)}
+        onFind={() => {
+          setAddChoiceOpen(false);
+          openFind();
+        }}
+        onManual={() => {
+          setAddChoiceOpen(false);
+          openStationForm();
+        }}
+        onScan={() => {
+          setAddChoiceOpen(false);
+          handleOpenScan();
+        }}
+      />
       {formEverOpen && (
         <Suspense fallback={null}>
           <StationForm

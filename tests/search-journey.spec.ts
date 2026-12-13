@@ -130,6 +130,9 @@ test("свой поток пользователя уходит в открыт�
   await expect(page.getByRole("button", { name: /Свой адрес потока/ })).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("button", { name: /Свой адрес потока/ }).click();
+  // Чузер добавления: сначала предлагаем поиск в мировом каталоге, форма — второй шаг.
+  await page.getByRole("button", { name: "Найти в мировом каталоге" }).waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Заполнить вручную" }).click();
   await page.getByLabel("Адрес потока").fill("http://my-stream.example.test/live.mp3");
   await page.getByLabel("Название").fill("Мой вечерний эфир");
   await page.getByLabel(/^Страна/).fill("ru");

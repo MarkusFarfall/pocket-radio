@@ -175,13 +175,18 @@ async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
     ...RB_ALT_ORIGINS.map((origin) => () => attempt<T>(`${origin}/api/radio-browser${path}`, signal, 5_000, "резервный хост")),
     () => raceMirrors<T>(path, signal),
   ];
+  // 4xx одного слоя — не повод останавливать каскад: прокси-хосты могут быть
+  // развёрнуты из разных коммитов (кейс протухшего Vercel-деплоя, валидирующего
+  // иначе). Запоминаем первый «честный» 4xx — если не ответило НИ-ЧЕГО, покажем его.
+  let fatal: CatalogFatalError | null = null;
   for (const layer of layers) {
     try {
       const data = await layer();
       remember(cacheKey, data);
       return data;
     } catch (error) {
-      if (error instanceof CatalogFatalError || signal?.aborted) throw error;
+      if (signal?.aborted) throw error;
+      if (error instanceof CatalogFatalError && !fatal) fatal = error;
     }
   }
   const stale = readStale<T>(cacheKey);
@@ -189,7 +194,7 @@ async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
     reportVia({ via: "кэш", ms: 0, at: stale.ts });
     return stale.data;
   }
-  throw new Error("Каталог Radio Browser недоступен — проверьте подключение");
+  throw fatal ?? new Error("Каталог Radio Browser недоступен — проверьте подключение");
 }
 
 async function rb<T>(path: string, init?: { method?: string; body?: string; signal?: AbortSignal }): Promise<T> {

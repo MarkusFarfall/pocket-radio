@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, CloudOff, Cloud, Download, Plus, Play, Wifi } from "lucide-react";
+import { Check, CloudOff, Cloud, Download, Globe2, PencilLine, Plus, Play, QrCode, Wifi } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { Playlist, Station } from "../types";
 import { SCENES, type SceneId } from "../../lib/ambient";
@@ -190,6 +190,48 @@ export function RecoveryOfferModal({
         <p className="text-sm leading-relaxed text-muted">
           {station ? <>Можно вернуться на <b className="text-ink">{station.name}</b> или доиграть то, что уже скачано.</> : "Можно вернуться в эфир или доиграть скачанное."}
         </p>
+      </div>
+    </Modal>
+  );
+}
+
+/** «Добавить станцию»: сначала предлагаем найти в мировом каталоге, ручная форма — второй шаг. */
+export function AddStationChooser({
+  open, onClose, onFind, onManual, onScan,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onFind: () => void;
+  onManual: () => void;
+  onScan: () => void;
+}) {
+  const rows: { icon: typeof Globe2; title: string; sub: string; primary?: boolean; run: () => void }[] = [
+    { icon: Globe2, title: "Найти в мировом каталоге", sub: "Radio Browser: название, жанр, страна", primary: true, run: onFind },
+    { icon: PencilLine, title: "Заполнить вручную", sub: "Свой адрес потока: Icecast, Shoutcast, HLS, mp3", run: onManual },
+    { icon: QrCode, title: "Сканировать QR", sub: "Перенести станцию с другого устройства", run: onScan },
+  ];
+  return (
+    <Modal open={open} onClose={onClose} size="sm" title="Добавить станцию" eyebrow="Каталог">
+      <div className="space-y-1.5 px-1 pb-2">
+        {rows.map((r) => (
+          <button
+            key={r.title}
+            type="button"
+            onClick={r.run}
+            className={cn(
+              "flex w-full items-center gap-3.5 rounded-2xl p-3 text-left transition hover:bg-surface-2 active:scale-[0.99]",
+              r.primary && "!bg-tint-soft !border-accent/25 border"
+            )}
+          >
+            <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-2xl", r.primary ? "bg-tint text-tint-ink" : "bg-surface-2 text-muted")}>
+              <r.icon size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold leading-tight">{r.title}</span>
+              <span className="mt-0.5 block truncate text-xs text-muted">{r.sub}</span>
+            </span>
+          </button>
+        ))}
       </div>
     </Modal>
   );

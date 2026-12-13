@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
@@ -538,6 +538,23 @@ export function Home(props: HomeProps) {
   );
 }
 
+/** Декоративный глобус: меридианы, параллели и орбита — вход в поиск станций по миру. */
+function PlanetArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 200 200" fill="none" aria-hidden className={className}>
+      <circle cx="100" cy="100" r="56" stroke="currentColor" strokeWidth="2" />
+      <ellipse cx="100" cy="100" rx="24" ry="56" stroke="currentColor" strokeWidth="1.4" opacity="0.7" />
+      <ellipse cx="100" cy="100" rx="44" ry="56" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
+      <path d="M44 100h112" stroke="currentColor" strokeWidth="1.4" opacity="0.7" />
+      <path d="M52 74h96M52 126h96" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
+      <ellipse cx="100" cy="100" rx="84" ry="30" stroke="currentColor" strokeWidth="1.2" opacity="0.4" transform="rotate(-18 100 100)" />
+      <circle cx="164" cy="54" r="4" fill="currentColor" opacity="0.8" />
+      <circle cx="24" cy="148" r="3" fill="currentColor" opacity="0.6" />
+      <circle cx="176" cy="132" r="2.5" fill="currentColor" opacity="0.5" />
+    </svg>
+  );
+}
+
 /** Пустая главная: каталог ещё не собран. */
 export function HomeEmpty({
   onAdd, onScan, onDemo, onSurprise, onFind,
@@ -559,7 +576,7 @@ export function HomeEmpty({
       <PageHeader eyebrow="Каталог пуст" title={greeting()} subtitle="Здесь будет ваше радио. Выберите, с чего начать." />
       <section className="hero relative overflow-hidden rounded-[32px] p-7 md:p-12" style={{ ["--h" as string]: 118 }}>
         <div className="rings-bg pointer-events-none absolute inset-0" />
-        <Radio size={200} strokeWidth={1} className="absolute -bottom-10 -right-6 opacity-[0.1]" />
+        <PlanetArt className="absolute -top-6 -right-4 w-52 text-ink opacity-[0.16] md:-right-2 md:w-72" />
         <div className="relative max-w-lg">
           <Sparkles size={26} />
           <h2 className="mt-4 font-display text-3xl font-bold leading-[1.05] tracking-[-0.035em] md:text-5xl">
@@ -568,40 +585,32 @@ export function HomeEmpty({
             Давайте это исправим.
           </h2>
           <p className="mt-4 text-[0.95rem] opacity-75">Станции, подкасты и музыка работают в одном плеере — и продолжают играть, когда пропадает интернет.</p>
+          {onFind && (
+            <div className="mt-6 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => onFind()}
+                className="btn btn-tint !px-5 !py-3 text-base"
+              >
+                <Search size={18} /> Найти станцию
+              </button>
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  ["Популярное", {}],
+                  ["Из России", { country: "RU" }],
+                  ["Джаз", { tag: "jazz" }],
+                  ["Lo-Fi", { tag: "lofi" }],
+                  ["Новости", { tag: "news" }],
+                ] as [string, { q?: string; tag?: string; country?: string }][]).map(([label, payload]) => (
+                  <Chip key={label} onClick={() => onFind(payload)}>
+                    {label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
-      {onFind && (
-        <section className="space-y-2.5">
-          <button
-            type="button"
-            onClick={() => onFind()}
-            className="card card-hover rise flex w-full items-center gap-3.5 p-4 text-left"
-            style={{ ["--i" as string]: 1 }}
-          >
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-tint text-tint-ink">
-              <Search size={20} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-display text-base font-bold tracking-tight">Найти станцию</span>
-              <span className="block truncate text-sm text-muted">джаз, Ретро FM, Токио, lofi — мировой каталог в одном поиске</span>
-            </span>
-            <ArrowRight size={18} className="shrink-0 text-muted" />
-          </button>
-          <div className="flex flex-wrap gap-1.5">
-            {([
-              ["Популярное", {}],
-              ["Из России", { country: "RU" }],
-              ["Джаз", { tag: "jazz" }],
-              ["Lo-Fi", { tag: "lofi" }],
-              ["Новости", { tag: "news" }],
-            ] as [string, { q?: string; tag?: string; country?: string }][]).map(([label, payload]) => (
-              <Chip key={label} onClick={() => onFind(payload)}>
-                {label}
-              </Chip>
-            ))}
-          </div>
-        </section>
-      )}
       <div className={cn("grid gap-3", cards.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
         {cards.map((c, i) => (
           <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "hero-soft !border-accent/25")} style={{ ["--i" as string]: i + 2 }}>
