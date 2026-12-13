@@ -103,24 +103,29 @@ test("station categories are Russian and category filters remain combined with s
   expect(radioBrowserRequests.every((url) => url.origin === new URL(page.url()).origin)).toBe(true);
 });
 
-test("Radio Browser network failures show a localized retryable error", async ({ page }) => {
+test("Radio Browser недоступен: каскад L1–L3 падает — включается Radio Garden с честным баннером", async ({ page }) => {
   const requests: URL[] = [];
+  // L1+L2 (same-origin и резервные origin'ы приложения) — шаблон покрывает все три.
   await page.route("**/api/radio-browser/**", async (route) => {
-    const url = new URL(route.request().url());
-    requests.push(url);
-    if (url.pathname.endsWith("/search")) {
-      await route.abort("failed");
-      return;
-    }
-    await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    requests.push(new URL(route.request().url()));
+    await route.abort("failed");
   });
+  // L3: прямые CORS-зеркала Radio Browser.
+  for (const mirror of ["de1", "nl1", "at1"]) {
+    await page.route(`https://${mirror}.api.radio-browser.info/**`, async (route) => {
+      requests.push(new URL(route.request().url()));
+      await route.abort("failed");
+    });
+  }
 
   await openStationSearch(page);
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page.getByText(/Каталог Radio Browser/)).toBeVisible();
-  expect(requests.some((url) => url.pathname.endsWith("/search"))).toBe(true);
-  expect(requests.every((url) => url.origin === new URL(page.url()).origin)).toBe(true);
-  await expect(page.getByRole("button", { name: "Повторить" })).toBeVisible();
+
+  // Полный отказ каталога — не «Повторить», а запасной эфир: баннер и переключение источника.
+  await expect(page.getByText(/показан Radio Garden/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Radio Garden", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // Попытки уходили только в наш каскад (прокси/резервные origin'ы) и в официальные зеркала.
+  expect(requests.some((url) => url.pathname.endsWith("/search") || url.pathname.endsWith("stations/search"))).toBe(true);
+  expect(requests.every((url) => url.pathname.includes("/api/radio-browser") || /\.api\.radio-browser\.info$/.test(url.hostname))).toBe(true);
 });
 
 test("Radio Garden searches go through the same-origin proxy and map station results", async ({ page }) => {

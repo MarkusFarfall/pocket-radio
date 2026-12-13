@@ -2,39 +2,219 @@ import type { Draft } from "./types";
 import { guessGenre } from "./genres";
 import { safeStorage } from "./safeStorage";
 
-/** Клиент открытого каталога https://www.radio-browser.info через same-origin proxy. */
+/** Клиент открытого каталога https://www.radio-browser.info.
+ *  Каскад доступности (docs/concept-first-search.md): L1 same-origin прокси →
+ *  L2 резервный origin приложения → L3 прямые CORS-зеркала → L4 сохранённый каталог.
+ *  Ошибка полного каскада — честный текст без советов «включите VPN». */
 
 const RADIO_BROWSER_API = "/api/radio-browser";
 const REQUEST_TIMEOUT_MS = 12_000;
 
-async function rb<T>(path: string, init?: { method?: string; body?: string; signal?: AbortSignal }): Promise<T> {
-  const signal = init?.signal;
+/* ——— Наблюдаемость: откуда пришёл каталог и как быстро ——— */
+
+export interface CatalogVia {
+  /** «прокси» | «резервный хост» | «зеркало:<имя>» | «кэш» | «кэш-офлайн» */
+  via: string;
+  /** латентность успешного сетевого слоя, мс (0 для кэша) */
+  ms: number;
+  /** момент ответа; для кэша — момент сохранения */
+  at: number;
+}
+let lastVia: CatalogVia | null = null;
+const viaListeners = new Set<(v: CatalogVia) => void>();
+function reportVia(v: CatalogVia) {
+  lastVia = v;
+  viaListeners.forEach((cb) => {
+    try {
+      cb(v);
+    } catch {
+      /* слушатель не должен ронять каскад */
+    }
+  });
+}
+export function lastCatalogVia(): CatalogVia | null {
+  return lastVia;
+}
+export function onCatalogVia(cb: (v: CatalogVia) => void): () => void {
+  viaListeners.add(cb);
+  return () => {
+    viaListeners.delete(cb);
+  };
+}
+
+/** Человекочитаемый статус слоя для строки «Каталог: …». */
+export function catalogViaLabel(v: CatalogVia): string {
+  if (v.via === "прокси") return `прокси · ${v.ms} мс`;
+  if (v.via.startsWith("зеркало:")) return `зеркало ${v.via.slice("зеркало:".length)}`;
+  if (v.via === "резервный хост") return `резервный хост · ${v.ms} мс`;
+  if (v.via.startsWith("кэш")) {
+    const date = new Date(v.at).toLocaleDateString("ru", { day: "numeric", month: "short" });
+    return `${v.via} от ${date}`;
+  }
+  return v.via;
+}
+
+/** L2: резервные origin'ы того же приложения (CF Pages основной, Vercel запасной). */
+const RB_ALT_ORIGINS = (["https://pocket-radio.markow39.online", "https://pocket-radio-iota.vercel.app"] as const).filter(
+  (origin) => typeof location === "undefined" || location.origin !== origin
+);
+
+/** L3: прямые CORS-зеркала Radio Browser (пул all.api известен блокировкам — не используем). */
+const RB_DIRECT_MIRRORS = ["https://de1.api.radio-browser.info", "https://nl1.api.radio-browser.info", "https://at1.api.radio-browser.info"] as const;
+
+/** Прокси-путь → upstream-путь (зеркала живут под /json/…; click идёт только через прокси). */
+function upstreamPath(path: string): string {
+  const [pathname, search = ""] = path.split("?");
+  const map: Record<string, string> = {
+    "/search": "/json/stations/search",
+    "/tags": "/json/tags",
+    "/countries": "/json/countries",
+    "/languages": "/json/languages",
+    "/byuuid": "/json/stations/byuuid",
+    "/byurl": "/json/stations/byurl",
+    "/add": "/json/add",
+  };
+  const mapped = map[pathname];
+  return mapped ? `${mapped}${search ? `?${search}` : ""}` : "";
+}
+
+/** Детерминированная 4xx-ошибка: фолбэк бессмыслен, каскад останавливаем. */
+class CatalogFatalError extends Error {}
+
+async function attempt<T>(url: string, signal: AbortSignal | undefined, timeoutMs: number, layer: string): Promise<T> {
   if (signal?.aborted) throw new DOMException("Запрос отменён", "AbortError");
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener("abort", onAbort);
-  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  const started = Date.now();
   try {
-    const response = await fetch(`${RADIO_BROWSER_API}${path}`, {
-      method: init?.method ?? "GET",
-      body: init?.body,
-      headers: init?.body ? { "Content-Type": "application/json" } : undefined,
-      signal: ctl.signal,
-    });
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
-      const message = typeof payload?.error === "string" ? payload.error : `Каталог Radio Browser временно недоступен (HTTP ${response.status})`;
-      throw new Error(message);
+    const response = await fetch(url, { signal: ctl.signal });
+    if (response.ok) {
+      reportVia({ via: layer, ms: Date.now() - started, at: Date.now() });
+      return (await response.json()) as T;
     }
-    return (await response.json()) as T;
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+      const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw new CatalogFatalError(typeof payload?.error === "string" ? payload.error : `Каталог ответил ${response.status}`);
+    }
+    throw new Error(`HTTP ${response.status}`);
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (ctl.signal.aborted) throw new Error("Каталог Radio Browser не ответил вовремя");
+    if (error instanceof CatalogFatalError) throw error;
+    if (ctl.signal.aborted) throw new Error("Каталог не ответил вовремя");
     throw error;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
   }
+}
+
+/** L3: race прямых зеркал — все уходят одновременно, берём первый ответ. */
+async function raceMirrors<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const upstream = upstreamPath(path);
+  if (!upstream) throw new Error("нет прямого маршрута к зеркалам");
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener("abort", onAbort);
+  const timer = setTimeout(() => ctl.abort(), 6_000);
+  const started = Date.now();
+  try {
+    const tasks = RB_DIRECT_MIRRORS.map(async (mirror) => {
+      const response = await fetch(`${mirror}${upstream}`, {
+        headers: { Accept: "application/json" },
+        signal: ctl.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return { data: (await response.json()) as T, mirror };
+    });
+    let failed = 0;
+    const winner = await new Promise<{ data: T; mirror: string }>((resolve, reject) => {
+      tasks.forEach((task) => {
+        task.then(resolve, () => {
+          failed += 1;
+          if (failed === tasks.length) reject(new Error("зеркала не ответили"));
+        });
+      });
+    });
+    if (signal?.aborted) throw new DOMException("Запрос отменён", "AbortError");
+    reportVia({ via: `зеркало:${new URL(winner.mirror).hostname.split(".")[0]}`, ms: Date.now() - started, at: Date.now() });
+    return winner.data;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+/** L4: сохранённый ответ каталога (safeStorage, ts внутри). */
+function readStale<T>(key: string): { data: T; ts: number } | null {
+  try {
+    const raw = safeStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: unknown };
+    if (typeof parsed?.ts !== "number" || parsed.data === undefined) return null;
+    return { data: parsed.data as T, ts: parsed.ts };
+  } catch {
+    return null;
+  }
+}
+
+/** GET-каскад: прокси → резервный origin → прямые зеркала → сохранённый каталог. */
+async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const cacheKey = `rb.get:${path}`;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const stale = readStale<T>(cacheKey);
+    if (stale) {
+      reportVia({ via: "кэш-офлайн", ms: 0, at: stale.ts });
+      return stale.data;
+    }
+    throw new Error("Нет подключения к интернету");
+  }
+  const layers: Array<() => Promise<T>> = [
+    () => attempt<T>(`${RADIO_BROWSER_API}${path}`, signal, 5_000, "прокси"),
+    ...RB_ALT_ORIGINS.map((origin) => () => attempt<T>(`${origin}/api/radio-browser${path}`, signal, 5_000, "резервный хост")),
+    () => raceMirrors<T>(path, signal),
+  ];
+  for (const layer of layers) {
+    try {
+      const data = await layer();
+      remember(cacheKey, data);
+      return data;
+    } catch (error) {
+      if (error instanceof CatalogFatalError || signal?.aborted) throw error;
+    }
+  }
+  const stale = readStale<T>(cacheKey);
+  if (stale) {
+    reportVia({ via: "кэш", ms: 0, at: stale.ts });
+    return stale.data;
+  }
+  throw new Error("Каталог Radio Browser недоступен — проверьте подключение");
+}
+
+async function rb<T>(path: string, init?: { method?: string; body?: string; signal?: AbortSignal }): Promise<T> {
+  // POST (вклад станции в открытый каталог) — только same-origin, без каскада и кэша.
+  if (init?.method === "POST" || init?.body) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${RADIO_BROWSER_API}${path}`, {
+        method: init.method ?? "GET",
+        body: init.body,
+        headers: { "Content-Type": "application/json" },
+        signal: ctl.signal,
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        const message = typeof payload?.error === "string" ? payload.error : `Каталог Radio Browser временно недоступен (HTTP ${response.status})`;
+        throw new Error(message);
+      }
+      return (await response.json()) as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return rbGet<T>(path, init?.signal);
 }
 
 interface RbStation {

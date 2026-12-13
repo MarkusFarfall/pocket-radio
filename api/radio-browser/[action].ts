@@ -325,6 +325,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     controller.abort(); // остальные зеркала больше не нужны
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("X-RB-Mirror", new URL(winner.mirror).hostname.split(".")[0]);
+    // L2-фолбэк: чтение GET с другого домена приложения разрешено; POST add — только same-origin.
+    if (postBody === null) res.setHeader("Access-Control-Allow-Origin", "*");
     return res.status(200).json(winner.payload);
   } catch {
     return fail(res, 502, "Каталог Radio Browser временно недоступен. Попробуйте ещё раз позже.");

@@ -68,6 +68,9 @@ export async function fromMirrors(
     const winner = await firstSuccess(attempts);
     controller.abort(); // остальные зеркала больше не нужны
     const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "X-RB-Mirror": new URL(winner.mirror).hostname.split(".")[0] };
+    // L2-фолбэк: клиент другого домена приложения может читать GET-ответы из браузера.
+    // POST add намеренно без CORS — вклад станции только с собственного origin.
+    if (!post) headers["Access-Control-Allow-Origin"] = "*";
     if (cache) headers["Cache-Control"] = cache;
     return new Response(JSON.stringify(winner.payload), { status: 200, headers });
   } catch {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, Check, ChevronDown, RotateCcw, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff,
+  ArrowLeft, Check, ChevronDown, RotateCcw, Disc3, Download, ExternalLink, FileText, Globe2, Info, Link2, ListPlus, Loader2, Mic2, Package, Pause, Play, Plus, Search as SearchIcon, Shuffle, SlidersHorizontal, Sparkles, ThumbsUp, WifiOff, X,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useVirtualWindow } from "../ui/virtualWindow";
@@ -32,8 +32,11 @@ import { itemToStation } from "../../lib/playlistModel";
 import { createPlaylist, deletePlaylist, listPlaylists, stationToItem } from "../../lib/playlists";
 import { episodeToItem, playEpisodes, searchEpisodes, showEpisodes, type Episode } from "../../lib/podcasts";
 import {
+  catalogViaLabel,
+  lastCatalogVia,
   loadCountries,
   loadLanguages,
+  onCatalogVia,
   registerClick,
   searchStations,
   type CountryInfo,
@@ -46,6 +49,7 @@ import { Cover } from "../ui/Cover";
 import { Modal, toast } from "../ui/Modal";
 import { Chip, Disclosure, EmptyState, Eq, Field, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { fmtClock, hueOf, plural } from "../util";
+import type { CatalogVia } from "../../lib/radiobrowser";
 import { safeStorage } from "../../lib/safeStorage";
 
 type Sub = "feed" | "packs" | "search" | "podcasts" | "collections" | "playlists";
@@ -711,6 +715,10 @@ function readPendingSearch(): { q?: string; tag?: string; country?: string } | n
 
 function WebSearch(p: DiscoverProps) {
   const [src, setSrc] = useState<"rb" | "rg" | "soma">("rb");
+  const [via, setVia] = useState<CatalogVia | null>(lastCatalogVia());
+  useEffect(() => onCatalogVia(setVia), []);
+  /** E5: авто-фолбэк — Radio Browser упал, показываем Radio Garden с честной пометкой. */
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [pending] = useState(readPendingSearch);
   useEffect(() => {
     safeStorage.removeItem("pr.pendingSearch");
@@ -729,6 +737,20 @@ function WebSearch(p: DiscoverProps) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  /** E6: первая станция из поиска — одноразовая подсказка закрепления в каталоге. */
+  const previewFromSearch = (d: Draft, list?: Draft[], title?: string) => {
+    if (!p.isAdded(d) && !safeStorage.getItem("radio.findPinHint")) {
+      try {
+        safeStorage.setItem("radio.findPinHint", "1");
+      } catch {
+        /* ignore */
+      }
+      toast(`Добавить «${d.name ?? "станцию"}» в каталог?`, "info", { label: "Добавить", run: () => p.onToggleDraft(d) });
+    }
+    p.onPreview(d, list, title);
+  };
+  const searchProps: DiscoverProps = { ...p, onPreview: previewFromSearch };
+
   const [recent, setRecent] = useState<string[]>(() => {
     try {
       const parsed = JSON.parse(safeStorage.getItem("radio.recentSearches") ?? "[]") as unknown;
@@ -804,8 +826,15 @@ function WebSearch(p: DiscoverProps) {
         if (!ctl.signal.aborted && (e as Error).name !== "AbortError") {
           const msg = (e as Error).message || "Не удалось выполнить поиск";
           // Обрыв сети браузер отдаёт как "Failed to fetch" — показываем честный локализованный текст (аудит №57)
-          setErr(/failed to fetch|networkerror|load failed/i.test(msg) ? "Каталог Radio Browser недоступен — проверьте подключение" : msg);
-          setRes([]);
+          const normalized = /failed to fetch|networkerror|load failed/i.test(msg) ? "Каталог Radio Browser недоступен — проверьте подключение" : msg;
+          // Весь RB-каскад (прокси → резервный хост → зеркала → кэш) не ответил: L5 — запасной эфир.
+          if (src === "rb" && /Каталог Radio Browser недоступен|проверьте подключение/i.test(normalized)) {
+            setFallbackNotice("Radio Browser недоступен — показан Radio Garden (запасной каталог)");
+            setSrc("rg");
+          } else {
+            setErr(normalized);
+            setRes([]);
+          }
         }
       } finally {
         if (!ctl.signal.aborted) setLoading(false);
@@ -825,7 +854,10 @@ function WebSearch(p: DiscoverProps) {
         <Segmented
           className="w-full sm:w-auto"
           value={src}
-          onChange={setSrc}
+          onChange={(next) => {
+            setFallbackNotice(null);
+            setSrc(next);
+          }}
           ariaLabel="Источник каталога"
           options={[
             { id: "rb", label: "Radio Browser" },
@@ -849,7 +881,7 @@ function WebSearch(p: DiscoverProps) {
                 }
                 const curUrl = normDraftUrl(p.activeStation?.url);
                 const pick = shuffled.find((x) => normDraftUrl(x.url) !== curUrl) ?? shuffled[0];
-                p.onPreview(pick, shuffled, "Случайные станции");
+                searchProps.onPreview(pick, shuffled, "Случайные станции");
               }}
             >
               <Shuffle size={16} />
@@ -911,6 +943,16 @@ function WebSearch(p: DiscoverProps) {
         </div>
       )}
 
+      {fallbackNotice && (
+        <div role="status" className="flex items-center gap-2 rounded-2xl border border-line bg-surface-2 px-3 py-2 text-xs">
+          <WifiOff size={14} className="shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 text-muted">{fallbackNotice}</span>
+          <button type="button" className="btn btn-ghost btn-sm shrink-0" aria-label="Скрыть уведомление" onClick={() => setFallbackNotice(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar lg:mx-0 lg:px-0">
         <Chip active={!tag} onClick={() => setTag(null)}>Все</Chip>
         {QUICK_TAGS.map(([id, label]) => (
@@ -935,6 +977,10 @@ function WebSearch(p: DiscoverProps) {
         <span className="eyebrow">
           {q.trim() ? `Результаты: «${q.trim()}»` : tag ? `Подборка: ${tag}` : "Популярные в мировом каталоге"}
         </span>
+        {/* Нормальный прокси не кричит о себе: статус появляется только на запасных слоях или при задержке */}
+        {src === "rb" && via && (via.via !== "прокси" || via.ms > 2500) && (
+          <span className="text-[0.7rem] text-muted">Каталог: {catalogViaLabel(via)}</span>
+        )}
       </div>
 
       <div className="card p-1.5">
@@ -962,7 +1008,7 @@ function WebSearch(p: DiscoverProps) {
             <DraftRow
               key={r.id || r.url}
               d={r}
-              p={p}
+              p={searchProps}
               list={res}
               sourceTitle={
                 src === "soma"

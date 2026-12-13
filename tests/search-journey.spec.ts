@@ -57,6 +57,7 @@ const boot = (page: Page) =>
   page.addInitScript(() => {
     localStorage.setItem("pr.guest", "1");
     localStorage.removeItem("radio.recentSearches");
+    localStorage.removeItem("radio.findPinHint");
   });
 
 test("раздел «Найти» ведёт в поиск станций; пустой запрос — популярные", async ({ page }) => {
@@ -144,4 +145,96 @@ test("свой поток пользователя уходит в открыт�
   expect(addCalls[0].body.name).toBe("Мой вечерний эфир");
   expect(addCalls[0].body.url).toBe("http://my-stream.example.test/live.mp3");
   expect(addCalls[0].body.countrycode).toBe("RU");
+});
+
+const down = (route: { fulfill: (r: unknown) => void }) =>
+  route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "каталог недоступен (тест)" }) });
+
+test("каскад L2: прокси упал — отвечает резервный хост, статус виден", async ({ page }) => {
+  await page.route("**/api/radio-browser/search**", (route) => {
+    const url = route.request().url();
+    if (url.startsWith("https://pocket-radio.markow39.online/")) return route.fulfill(json([RB_STATION]));
+    return down(route);
+  });
+  await page.route("**/api/radio-browser/countries**", (route) => route.fulfill(json([{ name: "Russia", iso_3166_1: "RU", stationcount: 900 }])));
+  await page.route("**/api/radio-browser/languages**", (route) => route.fulfill(json([{ name: "russian", iso_639: "ru", stationcount: 800 }])));
+  await boot(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Найти(?: \d)?$/ }).click();
+  await openDiscoverSection(page, "search");
+  await page.getByPlaceholder("Название, жанр, город…").fill("Ретро ФМ");
+
+  // Результаты пришли с резервного origin — с честной пометкой в статусе каталога.
+  await expect(page.getByText("Radio Record").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Каталог: резервный хост/)).toBeVisible();
+  // Баннера фолбэка нет: L2 ответил, до L5 дело не дошло.
+  await expect(page.getByText(/показан Radio Garden/)).toHaveCount(0);
+});
+
+test("каскад L4: весь каталог недоступен — показан сохранённый каталог с датой", async ({ page }) => {
+  // Шаг 1: обычный успешный поиск — популярное и запрос уходят в сохранённый каталог.
+  const searchCalls: URL[] = [];
+  await mockCatalog(page, { searchCalls });
+  await boot(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Найти(?: \d)?$/ }).click();
+  await openDiscoverSection(page, "search");
+  await expect(page.getByText("Radio Record").first()).toBeVisible({ timeout: 20_000 });
+  await page.getByPlaceholder("Название, жанр, город…").fill("Ретро ФМ");
+  await expect(page.getByText("Результаты: «Ретро ФМ»")).toBeVisible();
+  await page.close();
+
+  // Шаг 2: новая страница того же контекста (localStorage с кэшем общий), все RB-слои уронены.
+  const dead = await page.context().newPage();
+  await dead.route("**/api/radio-browser/search**", (route) => down(route));
+  await dead.route("https://pocket-radio.markow39.online/api/radio-browser/search**", (route) => down(route));
+  await dead.route("https://pocket-radio-iota.vercel.app/api/radio-browser/search**", (route) => down(route));
+  await dead.route("https://de1.api.radio-browser.info/**", (route) => down(route));
+  await dead.route("https://nl1.api.radio-browser.info/**", (route) => down(route));
+  await dead.route("https://at1.api.radio-browser.info/**", (route) => down(route));
+  await dead.setViewportSize({ width: 390, height: 844 });
+  await dead.goto("/");
+  await expect(dead.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await dead.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Найти(?: \d)?$/ }).click();
+  await openDiscoverSection(dead, "search");
+
+  // Популярное поднимается из кэша: фолбэк на Radio Garden не срабатывает.
+  await expect(dead.getByText("Radio Record").first()).toBeVisible({ timeout: 20_000 });
+  await expect(dead.getByText(/Каталог: кэш от/)).toBeVisible();
+  await dead.getByPlaceholder("Название, жанр, город…").fill("Ретро ФМ");
+  await expect(dead.getByText("Результаты: «Ретро ФМ»")).toBeVisible();
+  await expect(dead.getByText(/Radio Garden \(запасной каталог\)/)).toHaveCount(0);
+});
+
+test("каскад L5 + E6: полный отказ каталога переключает на Radio Garden; превью предлагает закрепление", async ({ page }) => {
+  // Всё уронено до первого поиска: популярное недоступно, кэша нет.
+  await page.route("**/api/radio-browser/**", (route) => down(route));
+  await page.route("https://pocket-radio.markow39.online/api/radio-browser/**", (route) => down(route));
+  await page.route("https://pocket-radio-iota.vercel.app/api/radio-browser/**", (route) => down(route));
+  await page.route("https://*.api.radio-browser.info/**", (route) => down(route));
+  let gardenCalls = 0;
+  await page.route("**/api/radio-garden/search**", (route) => {
+    gardenCalls += 1;
+    return route.fulfill(json({ items: [] }));
+  });
+  await boot(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("navigation", { name: "Разделы", exact: true }).getByRole("button", { name: /^Найти(?: \d)?$/ }).click();
+  await openDiscoverSection(page, "search");
+
+  // Честный баннер вместо ошибки + источник переключился на Radio Garden.
+  await expect(page.getByText(/показан Radio Garden/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Radio Garden", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByPlaceholder("Название, жанр, город…").fill("jazz");
+  await expect.poll(() => gardenCalls).toBeGreaterThan(0);
+
+  // Ручное переключение источника гасит баннер.
+  await page.getByRole("button", { name: "Radio Browser", exact: true }).click();
+  await expect(page.getByText(/показан Radio Garden/)).toHaveCount(0);
 });
