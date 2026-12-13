@@ -109,15 +109,18 @@ test("с главной: пресеты открывают поиск, запр�
   await again.close();
 });
 
-test("свой поток пользователя уходит в открытый каталог (json/add)", async ({ page }) => {
-  const addCalls: URL[] = [];
+test("свой поток пользователя уходит в открытый каталог (POST json/add)", async ({ page }) => {
+  const addCalls: { url: string; body: Record<string, string> }[] = [];
   let byurlCalls = 0;
   await page.route("**/api/radio-browser/byurl**", (route) => {
     byurlCalls += 1;
     return route.fulfill(json([]));
   });
-  await page.route("**/api/radio-browser/add**", (route) => {
-    addCalls.push(new URL(route.request().url()));
+  await page.route("**/api/radio-browser/add**", async (route) => {
+    addCalls.push({
+      url: route.request().url(),
+      body: (route.request().postDataJSON() ?? {}) as Record<string, string>,
+    });
     return route.fulfill(json({ ok: true }));
   });
   await boot(page);
@@ -128,6 +131,7 @@ test("свой поток пользователя уходит в открыт�
   await page.getByRole("button", { name: /Свой адрес потока/ }).click();
   await page.getByLabel("Адрес потока").fill("http://my-stream.example.test/live.mp3");
   await page.getByLabel("Название").fill("Мой вечерний эфир");
+  await page.getByLabel(/^Страна/).fill("ru");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
   await expect(page.getByText("«Мой вечерний эфир» добавлена")).toBeVisible();
 
@@ -136,6 +140,8 @@ test("свой поток пользователя уходит в открыт�
     .poll(() => addCalls.length, { message: "add должен уйти в прокси", timeout: 10_000 })
     .toBe(1);
   expect(byurlCalls).toBeGreaterThanOrEqual(1);
-  expect(addCalls[0].searchParams.get("name")).toBe("Мой вечерний эфир");
-  expect(addCalls[0].searchParams.get("url")).toBe("http://my-stream.example.test/live.mp3");
+  // POST с JSON-телом: API требует name, url и countrycode (ISO 3166-1 alpha-2)
+  expect(addCalls[0].body.name).toBe("Мой вечерний эфир");
+  expect(addCalls[0].body.url).toBe("http://my-stream.example.test/live.mp3");
+  expect(addCalls[0].body.countrycode).toBe("RU");
 });

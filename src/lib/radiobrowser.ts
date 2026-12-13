@@ -7,14 +7,20 @@ import { safeStorage } from "./safeStorage";
 const RADIO_BROWSER_API = "/api/radio-browser";
 const REQUEST_TIMEOUT_MS = 12_000;
 
-async function rb<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function rb<T>(path: string, init?: { method?: string; body?: string; signal?: AbortSignal }): Promise<T> {
+  const signal = init?.signal;
   if (signal?.aborted) throw new DOMException("Запрос отменён", "AbortError");
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   signal?.addEventListener("abort", onAbort);
   const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(`${RADIO_BROWSER_API}${path}`, { signal: ctl.signal });
+    const response = await fetch(`${RADIO_BROWSER_API}${path}`, {
+      method: init?.method ?? "GET",
+      body: init?.body,
+      headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+      signal: ctl.signal,
+    });
     if (!response.ok) {
       const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
       const message = typeof payload?.error === "string" ? payload.error : `Каталог Radio Browser временно недоступен (HTTP ${response.status})`;
@@ -97,7 +103,7 @@ async function searchOnce(o: SearchOpts): Promise<StationSearchPage> {
   // (в т.ч. крупные российские, напр. «Ретро ФМ») только с http-потоком, и этот фильтр
   // вырезал их из выдачи (для «ретро фм»: 16 -> 3 результата, без флагмана). Проигрывание
   // http-потоков на https-странице обеспечивает апгрейд в плеере (см. player.ts).
-  const list = await rb<RbStation[]>(`/search?${q}`, o.signal);
+  const list = await rb<RbStation[]>(`/search?${q}`, { signal: o.signal });
   const seen = new Set<string>();
   const out: Found[] = [];
   for (const s of list) {
@@ -436,29 +442,31 @@ export async function enrichStationMeta(
 /* ——— Вклад пользователя в открытый каталог ——— */
 
 /**
- * Пользователь добавил свой поток — регистрируем его в Radio Browser (/json/add),
- * чтобы станцию нашли другие слушатели каталога. Сначала проверяем /byurl: если
- * такой адрес уже зарегистрирован, ничего не отправляем. Best-effort: любые ошибки
- * (нет сети, каталог недоступен) молча игнорируются и на UI не влияют.
+ * Пользователь добавил свой поток — регистрируем его в открытом каталоге Radio
+ * Browser (POST /json/add через same-origin прокси). Станция становится видимой
+ * другим слушателям каталога. Требования API: name, url и countrycode (ISO-2)
+ * обязательны; без страны вклад невозможен — молча пропускаем. Best-effort:
+ * любые ошибки не влияют на UI.
  */
 export function shareWithRadioBrowser(d: Draft): void {
   const url = (d.url ?? "").trim();
   const name = (d.name ?? "").trim().slice(0, 200);
-  if (!/^https?:\/\/\S{4,}$/i.test(url) || name.length < 2) return;
+  const countrycode = (d.country ?? "").trim().toUpperCase();
+  if (!/^https?:\/\/\S{4,}$/i.test(url) || name.length < 2 || !/^[A-Z]{2}$/.test(countrycode)) return;
   void (async () => {
     try {
       const existing = await rb<unknown[]>(`/byurl?url=${encodeURIComponent(url)}`);
       if (Array.isArray(existing) && existing.length > 0) return;
-      const params = new URLSearchParams({ name, url });
+      const payload: Record<string, string> = { name, url, countrycode };
       const tags = (d.tags ?? [])
         .map((t) => String(t).trim().toLowerCase())
         .filter(Boolean)
         .slice(0, 8)
         .join(",");
-      if (tags) params.set("tags", tags.slice(0, 300));
+      if (tags) payload.tags = tags.slice(0, 300);
       const homepage = (d.homepage ?? "").trim();
-      if (/^https?:\/\//i.test(homepage)) params.set("homepage", homepage.slice(0, 500));
-      await rb(`/add?${params.toString()}`);
+      if (/^https?:\/\//i.test(homepage)) payload.homepage = homepage.slice(0, 500);
+      await rb("/add", { method: "POST", body: JSON.stringify(payload) });
     } catch {
       /* вклад в общий каталог не должен мешать пользователю */
     }

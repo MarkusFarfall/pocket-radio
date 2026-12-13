@@ -18,13 +18,14 @@ interface Form {
   genre: string;
   mood: string;
   city: string;
+  country: string;
   tags: string[];
   note: string;
   bitrate: string;
   icon: string;
   logo: string;
 }
-const empty: Form = { url: "", kind: "http", name: "", genre: "", mood: "", city: "", tags: [], note: "", bitrate: "128", icon: "", logo: "" };
+const empty: Form = { url: "", kind: "http", name: "", genre: "", mood: "", city: "", country: "", tags: [], note: "", bitrate: "128", icon: "", logo: "" };
 
 export function StationForm({
   open, editing, draft, stations, onClose, onScan, onSave,
@@ -265,6 +266,15 @@ export function StationForm({
               </Field>
               <Field label="Город / локация">
                 <input className="input" placeholder="Москва, Берлин, Дом…" value={f.city} onChange={(e) => set("city", e.target.value)} />
+              </Field>
+              <Field label="Страна" hint="ISO-код для открытого каталога Radio Browser">
+                <input
+                  className="input"
+                  placeholder="RU, DE, US…"
+                  maxLength={2}
+                  value={f.country}
+                  onChange={(e) => set("country", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
+                />
               </Field>
               <Field label="Битрейт, кбит/с">
                 <input className="input" inputMode="numeric" value={f.bitrate} onChange={(e) => set("bitrate", e.target.value.replace(/\D/g, ""))} />

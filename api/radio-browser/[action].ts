@@ -226,6 +226,47 @@ function firstSuccess<T>(tasks: Promise<T>[]): Promise<T> {
   });
 }
 
+/** Читает тело запроса целиком, не превышая maxBytes (иначе — пустая строка-отказ). */
+function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBytes) over = true;
+      if (!over) chunks.push(chunk);
+    });
+    req.on("end", () => resolve(over ? "" : Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => resolve(""));
+  });
+}
+
+/** Тело POST /add: JSON клиента → form-urlencoded upstream. Возвращает ошибку-строку или готовое тело. */
+function validateAddBody(raw: string): string | URLSearchParams {
+  if (!raw) return "Пустое тело запроса";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return "Некорректный JSON";
+  }
+  if (typeof parsed !== "object" || parsed === null) return "Некорректный JSON";
+  const obj = parsed as Record<string, unknown>;
+  const name = typeof obj.name === "string" ? obj.name.trim() : "";
+  const url = typeof obj.url === "string" ? obj.url.trim() : "";
+  const countrycode = typeof obj.countrycode === "string" ? obj.countrycode.trim().toUpperCase() : "";
+  if (name.length < 2 || name.length > 200) return "Название станции обязательно (2–200 символов)";
+  if (!/^https?:\/\/\S{4,}$/i.test(url) || url.length > 500) return "Некорректный адрес потока";
+  if (!/^[A-Z]{2}$/.test(countrycode)) return "Код страны обязателен (2 символа, ISO 3166-1 alpha-2)";
+  const form = new URLSearchParams({ name, url, countrycode });
+  for (const key of ["homepage", "favicon", "tags", "state", "language"]) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) form.set(key, value.trim().slice(0, 500));
+  }
+  return form;
+}
+
 /**
  * Same-origin proxy каталога Radio Browser. Единая serverless-функция на все
  * конечные точки (Vercel Hobby: не более 12 функций на деплой) — URLs не изменились:
@@ -235,8 +276,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = actionOf(req);
   const config = action && ACTIONS[action];
   if (!config) return fail(res, 404, "Неизвестная конечная точка каталога");
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
+  // POST разрешён только для add: пользовательский поток уходит в открытый каталог.
+  if (req.method !== "GET" && !(action === "add" && req.method === "POST")) {
+    res.setHeader("Allow", action === "add" ? "GET, POST" : "GET");
     return fail(res, 405, "Метод не поддерживается");
   }
 
@@ -249,6 +291,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (config.cache) res.setHeader("Cache-Control", config.cache);
   const forward = config.rewrite ? config.rewrite(query) : query.toString();
+  // add POST: тело — JSON клиента; на upstream уходит form-urlencoded (формат /json/add).
+  let postBody: string | null = null;
+  if (action === "add" && req.method === "POST") {
+    const raw = await readBody(req, 2048);
+    const parsed = validateAddBody(raw);
+    if (typeof parsed === "string") return fail(res, 400, parsed);
+    postBody = parsed.toString();
+  }
   // Race зеркал: все запросы уходят одновременно, отвечаем первым живым.
   // Последовательный перебор на деградировавшем зеркале стоил 2,2 с на каждую попытку.
   const path = action === "click" ? `json/url/${query.get("uuid") ?? ""}` : config.upstream;
@@ -257,9 +307,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const attempts = UPSTREAMS.map(async (upstream) => {
       const url = new URL(path, `${upstream}/`);
-      url.search = forward;
+      if (postBody !== null) url.search = "";
+      else url.search = forward;
       const response = await fetch(url, {
-        headers: { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)" },
+        method: postBody !== null ? "POST" : "GET",
+        body: postBody ?? undefined,
+        headers: postBody !== null
+          ? { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)", "Content-Type": "application/x-www-form-urlencoded" }
+          : { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)" },
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`${upstream} -> HTTP ${response.status}`);

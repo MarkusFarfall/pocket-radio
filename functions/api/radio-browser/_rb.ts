@@ -40,15 +40,25 @@ export function firstSuccess<T>(tasks: Promise<T>[]): Promise<T> {
  * Последовательный перебор на деградировавшем зеркале стоил 2,2 с на каждую попытку.
  * Успешный ответ помечается зеркалом (X-RB-Mirror) для диагностики.
  */
-export async function fromMirrors(path: string, search: string, timeoutMs: number, cache: string | null): Promise<Response> {
+export async function fromMirrors(
+  path: string,
+  search: string,
+  timeoutMs: number,
+  cache: string | null,
+  post?: { body: string },
+): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs + 500);
   try {
     const attempts = MIRRORS.map(async (upstream) => {
       const url = new URL(path, `${upstream}/`);
-      url.search = search;
+      url.search = post ? "" : search;
       const response = await fetch(url, {
-        headers: { Accept: "application/json", "User-Agent": UA },
+        method: post ? "POST" : "GET",
+        body: post?.body,
+        headers: post
+          ? { Accept: "application/json", "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded" }
+          : { Accept: "application/json", "User-Agent": UA },
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`${upstream} -> HTTP ${response.status}`);

@@ -17,6 +17,8 @@ export interface Station {
   genre: string;
   mood: string;
   city: string;
+  /** ISO 3166-1 alpha-2 — заполняет пользователь, уходит в открытый каталог. */
+  country?: string;
   tags: string[];
   icon: string;
   note: string;
@@ -165,6 +167,8 @@ export interface Draft {
   genre?: string;
   mood?: string;
   city?: string;
+  /** Код страны потока ISO 3166-1 alpha-2 («RU») — уходит в открытый каталог при добавлении. */
+  country?: string;
   tags?: string[];
   icon?: string;
   note?: string;
