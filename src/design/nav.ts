@@ -1,4 +1,4 @@
-import { AudioLines, ChartColumn, Compass, House, LayoutGrid, ListMusic, Settings, type LucideIcon } from "lucide-react";
+import { AudioLines, ChartColumn, House, LayoutGrid, ListMusic, Search, Settings, type LucideIcon } from "lucide-react";
 
 export type Tab = "home" | "catalog" | "tracks" | "playlists" | "discover" | "stats" | "settings";
 
@@ -8,7 +8,7 @@ export const NAV: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "catalog", label: "Каталог", icon: LayoutGrid },
   { id: "tracks", label: "Треки", icon: AudioLines },
   { id: "playlists", label: "Плейлисты", icon: ListMusic },
-  { id: "discover", label: "Слушать", icon: Compass },
+  { id: "discover", label: "Найти", icon: Search },
   { id: "stats", label: "Статистика", icon: ChartColumn },
   { id: "settings", label: "Настройки", icon: Settings },
 ];

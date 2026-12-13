@@ -6,7 +6,7 @@ async function openCollections(page: Page) {
   await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
 }
 

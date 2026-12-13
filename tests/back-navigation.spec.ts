@@ -31,7 +31,7 @@ const tabButton = (page: Page, name: string) => page.getByRole("button", { name:
 test("«назад» возвращает предыдущий раздел и не перезагружает приложение", async ({ page }) => {
   await boot(page);
   await tabButton(page, "Каталог").click();
-  await tabButton(page, "Слушать").click();
+  await tabButton(page, "Найти").click();
   await expect.poll(() => visibleTabs(page)).toEqual(["discover"]);
 
   await back(page);
@@ -80,7 +80,7 @@ test("закрытое крестиком окно не съедает нажа�
 
 test("окно, закрытое переходом в другой раздел, не съедает нажатие «назад»", async ({ page }) => {
   await boot(page);
-  await tabButton(page, "Слушать").click();
+  await tabButton(page, "Найти").click();
   await expect.poll(() => visibleTabs(page)).toEqual(["discover"]);
 
   if (await page.getByRole("tab", { name: "Музыка офлайн" }).isVisible()) await openDiscoverSection(page, "collections");

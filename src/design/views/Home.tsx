@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { ArrowRight, BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Radio, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
@@ -9,7 +9,7 @@ import { daySeries, startOfDay, streakDays, todaySeconds } from "../statsMath";
 import { Cover } from "../ui/Cover";
 import { toast } from "../ui/Modal";
 import { PlaylistCard } from "../ui/Playlist";
-import { Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives";
+import { Chip, Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives";
 import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
 import { PlanetCard } from "./PlanetCard";
@@ -532,14 +532,22 @@ export function Home(props: HomeProps) {
       )}
       <p className="flex items-center gap-2 pt-2 text-xs text-muted">
         <Clock size={13} />
-        <Flame size={13} /> Больше музыки и подкастов — в разделе «Слушать»: паки, поиск по миру, подкасты и музыка для офлайна.
+        <Flame size={13} /> Больше музыки и подкастов — в разделе «Найти»: паки, поиск по миру, подкасты и музыка для офлайна.
       </p>
     </div>
   );
 }
 
 /** Пустая главная: каталог ещё не собран. */
-export function HomeEmpty({ onAdd, onScan, onDemo, onSurprise }: { onAdd: () => void; onScan: () => void; onDemo: () => void; onSurprise?: () => void }) {
+export function HomeEmpty({
+  onAdd, onScan, onDemo, onSurprise, onFind,
+}: {
+  onAdd: () => void;
+  onScan: () => void;
+  onDemo: () => void;
+  onSurprise?: () => void;
+  onFind?: (payload?: { q?: string; tag?: string; country?: string }) => void;
+}) {
   const cards = [
     { icon: Wand2, title: "Быстрый старт", text: "Проверенные станции на любой вкус — одним нажатием.", run: onDemo, primary: true },
     ...(onSurprise ? [{ icon: Shuffle, title: "Случайная станция", text: "Включить случайную станцию из мирового каталога.", run: onSurprise }] : []),
@@ -562,6 +570,38 @@ export function HomeEmpty({ onAdd, onScan, onDemo, onSurprise }: { onAdd: () => 
           <p className="mt-4 text-[0.95rem] opacity-75">Станции, подкасты и музыка работают в одном плеере — и продолжают играть, когда пропадает интернет.</p>
         </div>
       </section>
+      {onFind && (
+        <section className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => onFind()}
+            className="card card-hover rise flex w-full items-center gap-3.5 p-4 text-left"
+            style={{ ["--i" as string]: 1 }}
+          >
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-tint text-tint-ink">
+              <Search size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-base font-bold tracking-tight">Найти станцию</span>
+              <span className="block truncate text-sm text-muted">джаз, Ретро FM, Токио, lofi — мировой каталог в одном поиске</span>
+            </span>
+            <ArrowRight size={18} className="shrink-0 text-muted" />
+          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {([
+              ["Популярное", {}],
+              ["Из России", { country: "RU" }],
+              ["Джаз", { tag: "jazz" }],
+              ["Lo-Fi", { tag: "lofi" }],
+              ["Новости", { tag: "news" }],
+            ] as [string, { q?: string; tag?: string; country?: string }][]).map(([label, payload]) => (
+              <Chip key={label} onClick={() => onFind(payload)}>
+                {label}
+              </Chip>
+            ))}
+          </div>
+        </section>
+      )}
       <div className={cn("grid gap-3", cards.length === 4 ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
         {cards.map((c, i) => (
           <button key={c.title} type="button" onClick={c.run} className={cn("card card-hover rise p-5 text-left", c.primary && "hero-soft !border-accent/25")} style={{ ["--i" as string]: i + 2 }}>

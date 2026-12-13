@@ -9,17 +9,26 @@ interface VercelResponse extends ServerResponse {
   json(body: unknown): VercelResponse;
 }
 
+/**
+ * Зеркала Radio Browser. Официальная рекомендация API: не хардкодить один сервер,
+ * пробовать несколько — один хост может лежать или не отвечать из отдельных сетей
+ * (в октябре 2026 одновременно 503 отдавали all/de1/de2). all.api — пул round-robin,
+ * держим последним: его IPv4 известен блокировкам из отдельных стран.
+ */
 const UPSTREAMS = [
-  "https://all.api.radio-browser.info",
   "https://de1.api.radio-browser.info",
-  "https://nl1.api.radio-browser.info",
   "https://de2.api.radio-browser.info",
+  "https://nl1.api.radio-browser.info",
+  "https://at1.api.radio-browser.info",
+  "https://fi1.api.radio-browser.info",
+  "https://all.api.radio-browser.info",
 ];
 
 const LIST_QUERY = new Set(["order", "reverse", "limit", "hidebroken"]);
 const SEARCH_QUERY = new Set(["name", "tag", "countrycode", "language", "codec", "bitrateMin", "order", "reverse", "limit", "offset", "hidebroken", "is_https"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_UUIDS = 150;
+const ADD_QUERY = new Set(["name", "url", "homepage", "favicon", "tags", "country", "state", "language"]);
 
 interface ValidateError {
   status: number;
@@ -120,6 +129,31 @@ const ACTIONS: Record<string, ActionConfig> = {
       return params.toString();
     },
   },
+  add: {
+    upstream: "json/add",
+    timeout: 6_000,
+    validate: (query) => {
+      if ([...query].length > 8) return "Слишком много параметров запроса";
+      const name = (query.get("name") ?? "").trim();
+      const target = query.get("url") ?? "";
+      if (name.length < 2 || name.length > 200) return "Название станции обязательно (2–200 символов)";
+      let parsed: URL;
+      try {
+        parsed = new URL(target);
+      } catch {
+        return "Некорректный адрес потока";
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "Поддерживаются только http(s)-адреса";
+      if (target.length > 500) return "Слишком длинный адрес потока";
+      for (const [key, value] of query) {
+        if (!ADD_QUERY.has(key)) return "Параметр запроса не поддерживается";
+        if (value.length > 500) return "Слишком длинное значение параметра";
+      }
+      const cc = query.get("country");
+      if (cc && !/^[A-Za-z]{2}$/.test(cc)) return "Некорректный код страны";
+      return null;
+    },
+  },
   click: {
     upstream: "json/url",
     timeout: 2_200,
@@ -177,9 +211,25 @@ function queryOf(req: VercelRequest): URLSearchParams {
 }
 
 /**
+ * Race «первый успешный»: резолвится первым выполненным промисом, отклоняется,
+ * только если не удались все. Аналог Promise.any для lib-таргета ниже ES2021.
+ */
+function firstSuccess<T>(tasks: Promise<T>[]): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let failed = 0;
+    tasks.forEach((task) => {
+      task.then(resolve, () => {
+        failed += 1;
+        if (failed === tasks.length) reject(new Error("все зеркала каталога не ответили"));
+      });
+    });
+  });
+}
+
+/**
  * Same-origin proxy каталога Radio Browser. Единая serverless-функция на все
  * конечные точки (Vercel Hobby: не более 12 функций на деплой) — URLs не изменились:
- * /api/radio-browser/{search,tags,countries,languages,byuuid,byurl,click}.
+ * /api/radio-browser/{search,tags,countries,languages,byuuid,byurl,click,add}.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = actionOf(req);
@@ -199,24 +249,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (config.cache) res.setHeader("Cache-Control", config.cache);
   const forward = config.rewrite ? config.rewrite(query) : query.toString();
-  for (const upstream of UPSTREAMS) {
-    try {
-      const url = new URL(
-        action === "click" ? `json/url/${query.get("uuid") ?? ""}` : config.upstream,
-        `${upstream}/`,
-      );
+  // Race зеркал: все запросы уходят одновременно, отвечаем первым живым.
+  // Последовательный перебор на деградировавшем зеркале стоил 2,2 с на каждую попытку.
+  const path = action === "click" ? `json/url/${query.get("uuid") ?? ""}` : config.upstream;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.timeout + 500);
+  try {
+    const attempts = UPSTREAMS.map(async (upstream) => {
+      const url = new URL(path, `${upstream}/`);
       url.search = forward;
       const response = await fetch(url, {
         headers: { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)" },
-        signal: AbortSignal.timeout(config.timeout),
+        signal: controller.signal,
       });
-      if (!response.ok) continue;
+      if (!response.ok) throw new Error(`${upstream} -> HTTP ${response.status}`);
       const payload: unknown = await response.json();
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      return res.status(200).json(payload);
-    } catch {
-      // Пробуем следующее зеркало.
-    }
+      return { payload, mirror: upstream };
+    });
+    const winner = await firstSuccess(attempts);
+    controller.abort(); // остальные зеркала больше не нужны
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("X-RB-Mirror", new URL(winner.mirror).hostname.split(".")[0]);
+    return res.status(200).json(winner.payload);
+  } catch {
+    return fail(res, 502, "Каталог Radio Browser временно недоступен. Попробуйте ещё раз позже.");
+  } finally {
+    clearTimeout(timer);
   }
-  return fail(res, 502, "Каталог Radio Browser временно недоступен. Попробуйте ещё раз позже.");
 }

@@ -71,8 +71,8 @@ test("mobile catalog and Discover fit narrow viewports", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Жанр", exact: true })).toBeVisible();
     await expectNoHorizontalPageOverflow(page);
 
-    await page.getByRole("button", { name: "Слушать", exact: true }).click();
-    // Аудит №92: разделы «Слушать» — сетка табов 2×3 вместо Select в строке заголовка
+    await page.getByRole("button", { name: "Найти", exact: true }).click();
+    // Аудит №92: разделы обзора («Найти») — сетка табов 2×3 вместо Select в строке заголовка
     const discoverTabs = page.getByRole("tablist", { name: "Разделы обзора" });
     await expect(discoverTabs).toBeVisible({ timeout: 30_000 });
     await expectNoHorizontalPageOverflow(page);
@@ -135,7 +135,7 @@ test("Discover tabs remain reachable on tablet and a narrow desktop", async ({ p
 
   for (const width of [768, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: /Слушать/ }).click();
+    await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: /Найти/ }).click();
 
     const tabs = page.locator("[data-discover-tabs]");
     await expect(tabs).toBeVisible();
@@ -162,7 +162,7 @@ test("mobile navigation, statistics, settings, and full player stay usable", asy
   const mainTabs: [string, RegExp][] = [
     ["Каталог", /Каталог/],
     ["Плейлисты", /Плейлисты/],
-    ["Слушать", /Слушать/],
+    ["Найти", /Найти/],
   ];
   for (const [nav, heading] of mainTabs) {
     await page.getByRole("button", { name: nav, exact: true }).click();

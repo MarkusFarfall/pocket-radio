@@ -432,3 +432,35 @@ export async function enrichStationMeta(
   }
   return out;
 }
+
+/* ——— Вклад пользователя в открытый каталог ——— */
+
+/**
+ * Пользователь добавил свой поток — регистрируем его в Radio Browser (/json/add),
+ * чтобы станцию нашли другие слушатели каталога. Сначала проверяем /byurl: если
+ * такой адрес уже зарегистрирован, ничего не отправляем. Best-effort: любые ошибки
+ * (нет сети, каталог недоступен) молча игнорируются и на UI не влияют.
+ */
+export function shareWithRadioBrowser(d: Draft): void {
+  const url = (d.url ?? "").trim();
+  const name = (d.name ?? "").trim().slice(0, 200);
+  if (!/^https?:\/\/\S{4,}$/i.test(url) || name.length < 2) return;
+  void (async () => {
+    try {
+      const existing = await rb<unknown[]>(`/byurl?url=${encodeURIComponent(url)}`);
+      if (Array.isArray(existing) && existing.length > 0) return;
+      const params = new URLSearchParams({ name, url });
+      const tags = (d.tags ?? [])
+        .map((t) => String(t).trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 8)
+        .join(",");
+      if (tags) params.set("tags", tags.slice(0, 300));
+      const homepage = (d.homepage ?? "").trim();
+      if (/^https?:\/\//i.test(homepage)) params.set("homepage", homepage.slice(0, 500));
+      await rb(`/add?${params.toString()}`);
+    } catch {
+      /* вклад в общий каталог не должен мешать пользователю */
+    }
+  })();
+}

@@ -563,7 +563,7 @@ export function Playlists(p: PlaylistsProps) {
               <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
                 <span className="block text-sm font-bold">Подкасты и коллекции</span>
                 <span className="mt-0.5 block text-xs leading-snug text-muted">
-                  Найти новые шоу и альбомы в разделе «Слушать»
+                  Найти новые шоу и альбомы в разделе «Найти»
                 </span>
               </span>
             </button>
@@ -1463,7 +1463,7 @@ function OfflineHub({
               <Upload size={17} /> Загрузить свои файлы
             </button>
             <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
-              <Compass size={17} /> Найти коллекции в разделе «Слушать»
+              <Compass size={17} /> Найти коллекции в разделе «Найти»
             </button>
           </EmptyState>
         ) : (
@@ -2061,7 +2061,7 @@ function PlaylistDetail({
         <EmptyState
           icon={ListX}
           title="Плейлист пуст"
-          text="Добавляйте станции, серии и песни из плеера, раздела «Слушать», каталога или загрузите свои файлы."
+          text="Добавляйте станции, серии и песни из плеера, раздела «Найти», каталога или загрузите свои файлы."
         >
           <button className="btn btn-tint" onClick={() => localRef.current?.click()}>
             <Upload size={17} /> Выбрать файлы с устройства

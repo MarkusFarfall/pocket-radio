@@ -7,7 +7,7 @@ async function openStationSearch(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
-  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "search");
   await expect(page.getByRole("button", { name: "Radio Browser" })).toBeVisible();
 }

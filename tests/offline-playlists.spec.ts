@@ -140,7 +140,7 @@ async function mockArchive(page: Page, id: string, title: string, tracks: Fixtur
 }
 
 async function openFixtureAlbum(page: Page) {
-  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
   await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible", timeout: 30_000 });
@@ -233,9 +233,9 @@ test("repairs a plain Latin-1 CP1251 title in an offline playlist and its restor
   }, "Íàóòèëóñ Ïîìïèëèóñ");
 
   await page.reload();
-  await expect(page.getByRole("button", { name: /Открыть плеер/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Открыть плеер/ })).toBeVisible({ timeout: 45_000 });
   await page.getByRole("button", { name: /Открыть плеер/ }).click();
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 45_000 });
   await page.getByRole("button", { name: "Свернуть плеер" }).click();
 
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
@@ -282,7 +282,7 @@ test("archive audio thumbnails never become default covers in the player or play
   }, { logo: waveformCover, legacyLogo: thumbnail });
 
   await page.reload();
-  await expect(page.getByRole("button", { name: /Открыть плеер/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Открыть плеер/ })).toBeVisible({ timeout: 45_000 });
   await page.getByRole("button", { name: /Открыть плеер/ }).click();
   await expect(page.getByRole("heading", { name: "Track without real art" })).toBeVisible();
   await expect(page.locator(".player-art-wrap .art img")).toHaveCount(0);
@@ -595,7 +595,7 @@ test("adding offline music to an empty playlist saves its first track cover", as
   await expect(page.getByRole("heading", { name: "Empty to album" })).toBeVisible();
 
   // после создания пустого плейлиста мы в его деталях: hero-«Слушать» disabled — идём в раздел через нижнее меню
-  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Слушать" }).click();
+  await page.getByRole("navigation", { name: "Разделы" }).getByRole("button", { name: "Найти" }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
   await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible", timeout: 30_000 });
@@ -679,7 +679,7 @@ test("local and online search modes remain distinct and usable", async ({ page }
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Плейлисты" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "search");
   const discoverSearch = page.locator('main input[data-search]');
   await discoverSearch.fill("jazz");

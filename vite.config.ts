@@ -24,6 +24,7 @@ function rewriteRadioBrowser(path: string): string {
     tags: "/json/tags",
     countries: "/json/countries",
     languages: "/json/languages",
+    add: "/json/add",
   };
   if (route === "click") {
     const uuid = url.searchParams.get("uuid") ?? "";

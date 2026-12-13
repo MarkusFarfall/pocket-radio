@@ -58,13 +58,11 @@ const TABS: [Sub, string, string, typeof Package][] = [
   ["playlists", "Каталоги M3U", "Списки потоков со всего мира", FileText],
 ];
 
+/** StrictMode дважды вызывает инициализаторы: читаем ключ, но НЕ съедаем его — очистка в effect. */
 function readInitialDiscoverTab(): Sub {
   try {
     const requested = safeStorage.getItem("radio.discoverTab") as Sub | null;
-    if (requested && TABS.some((t) => t[0] === requested)) {
-      safeStorage.removeItem("radio.discoverTab");
-      return requested;
-    }
+    if (requested && TABS.some((t) => t[0] === requested)) return requested;
   } catch {
     /* ignore */
   }
@@ -88,6 +86,10 @@ export function Discover(p: DiscoverProps) {
   const [sub, setSub] = useState<Sub>(readInitialDiscoverTab);
   const [feedPreset, setFeedPreset] = useState<FeedContentFilter>("all");
 
+  useEffect(() => {
+    safeStorage.removeItem("radio.discoverTab");
+  }, []);
+
   const jumpToFeed = (preset: FeedContentFilter) => {
     setFeedPreset(preset);
     setSub("feed");
@@ -97,7 +99,7 @@ export function Discover(p: DiscoverProps) {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Откройте новое"
-        title="Слушать"
+        title="Найти"
         subtitle="Бесконечная лента подкастов и офлайн-музыки, мировые радиостанции, паки и каталоги."
       />
 
@@ -695,12 +697,28 @@ const QUICK_TAGS: [string, string][] = [
   ["classical", "Классика"],
 ];
 
+/** Сценарий «нашёл с главной» (E0–E1): разовый handoff из HomeEmpty — pr.pendingSearch. */
+function readPendingSearch(): { q?: string; tag?: string; country?: string } | null {
+  try {
+    const raw = safeStorage.getItem("pr.pendingSearch");
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { q?: string; tag?: string; country?: string };
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 function WebSearch(p: DiscoverProps) {
   const [src, setSrc] = useState<"rb" | "rg" | "soma">("rb");
-  const [q, setQ] = useState("");
+  const [pending] = useState(readPendingSearch);
+  useEffect(() => {
+    safeStorage.removeItem("pr.pendingSearch");
+  }, []);
+  const [q, setQ] = useState(pending?.q ?? "");
   const [filters, setFilters] = useState(false);
-  const [tag, setTag] = useState<string | null>(null);
-  const [country, setCountry] = useState("all");
+  const [tag, setTag] = useState<string | null>(pending?.tag ?? null);
+  const [country, setCountry] = useState(pending?.country ?? "all");
   const [lang, setLang] = useState("all");
   const [codec, setCodec] = useState("all");
   const [bitrate, setBitrate] = useState("0");
@@ -711,6 +729,25 @@ function WebSearch(p: DiscoverProps) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const [recent, setRecent] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(safeStorage.getItem("radio.recentSearches") ?? "[]") as unknown;
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string").slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  });
+  const rememberRecent = (value: string) => {
+    setRecent((prev) => {
+      const next = [value, ...prev.filter((x) => x !== value)].slice(0, 5);
+      try {
+        safeStorage.setItem("radio.recentSearches", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!p.online) return;
@@ -757,7 +794,11 @@ function WebSearch(p: DiscoverProps) {
             limit: 40,
             signal: ctl.signal,
           });
-          if (!ctl.signal.aborted) setRes(items);
+          if (!ctl.signal.aborted) {
+            setRes(items);
+            const rawQuery = q.trim();
+            if (items.length > 0 && rawQuery) rememberRecent(rawQuery);
+          }
         }
       } catch (e) {
         if (!ctl.signal.aborted && (e as Error).name !== "AbortError") {
@@ -877,6 +918,23 @@ function WebSearch(p: DiscoverProps) {
             {label}
           </Chip>
         ))}
+      </div>
+
+      {recent.length > 0 && !q.trim() && (
+        <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 no-scrollbar lg:mx-0 lg:px-0">
+          <span className="eyebrow shrink-0">Недавние</span>
+          {recent.map((r) => (
+            <Chip key={r} onClick={() => setQ(r)}>
+              {r}
+            </Chip>
+          ))}
+        </div>
+      )}
+
+      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
+        <span className="eyebrow">
+          {q.trim() ? `Результаты: «${q.trim()}»` : tag ? `Подборка: ${tag}` : "Популярные в мировом каталоге"}
+        </span>
       </div>
 
       <div className="card p-1.5">

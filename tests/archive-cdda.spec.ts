@@ -94,7 +94,7 @@ async function mockCdItem(page: Page): Promise<string[]> {
 test("opens a CUE-indexed raw CD image as separate tracks and requests only the selected audio range", async ({ page }) => {
   const ranges = await mockCdItem(page);
   await openAsGuest(page);
-  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
 
@@ -139,7 +139,7 @@ test("unsupported Archive entries show a clear no-audio message instead of a bla
   );
 
   await openAsGuest(page);
-  await page.getByRole("button", { name: "Слушать", exact: true }).click();
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
   await page.getByRole("button", { name: /Unsupported archive entry/ }).click();

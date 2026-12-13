@@ -42,6 +42,7 @@ import {
 } from "./lib/playlists";
 import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience";
 import { enrichStationMeta } from "./lib/radiobrowser";
+import { shareWithRadioBrowser } from "./lib/radiobrowser";
 import { installStarter } from "./lib/starter";
 import { surpriseFromCatalog } from "./lib/surprise";
 import { startSync, syncAvailable } from "./lib/sync";
@@ -443,6 +444,14 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     });
   }, [setTab]);
 
+  /** Сценарий «нашёл с главной»: разовый handoff в «Поиск станций» (E0–E1 концепта first-search). */
+  const openFind = useCallback((payload?: { q?: string; tag?: string; country?: string }) => {
+    if (payload && Object.keys(payload).length) safeStorage.setItem("pr.pendingSearch", JSON.stringify(payload));
+    else safeStorage.removeItem("pr.pendingSearch");
+    safeStorage.setItem("radio.discoverTab", "search");
+    setTab("discover");
+  }, [setTab]);
+
   const onScanned = useCallback(
     (text: string) => {
       const d = parseShare(text);
@@ -523,7 +532,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (p.sourceContext) return p.sourceContext.title;
     if (p.station?.id.startsWith("pli:")) return "Плейлист";
     if (p.station?.id.startsWith("ambient:")) return "Фоновая сцена";
-    if (isPreview) return "Предпросмотр · Слушать";
+    if (isPreview) return "Предпросмотр · Найти";
     return "Каталог";
   }, [p.fallback, matchedPlaylist, p.sourcePlaylistId, p.sourceContext, p.station?.id, isPreview]);
 
@@ -867,7 +876,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
               (stations.length === 0 &&
               (!activeStation || activeStation.id.startsWith("ambient:")) &&
               (!lastPlayed || lastPlayed.station.id.startsWith("ambient:")) ? (
-                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={handleOpenScan} onSurprise={onSurprise} />
+                <HomeEmpty onDemo={onDemo} onAdd={openAdd} onScan={handleOpenScan} onSurprise={onSurprise} onFind={openFind} />
               ) : (
                 <Home
                   {...viewProps}
@@ -1077,6 +1086,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             }}
             onSave={async (d, playAfter) => {
               const saved = await saveStation(d, editing ?? undefined);
+              // Пользователь добавил свой поток — делаем вклад в открытый каталог (best-effort).
+              if (!editing) shareWithRadioBrowser(d);
               setFormOpen(false);
               toast(editing ? "Станция обновлена" : `«${saved.name}» добавлена`, "ok");
               if (playAfter) {
