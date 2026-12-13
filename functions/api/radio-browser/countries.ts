@@ -1,10 +1,8 @@
 // Cloudflare Pages Function: GET /api/radio-browser/countries
-const UPSTREAMS = ["https://all.api.radio-browser.info", "https://de1.api.radio-browser.info", "https://nl1.api.radio-browser.info", "https://de2.api.radio-browser.info"];
-const ALLOWED_QUERY = new Set(["order", "reverse", "limit", "hidebroken"]);
+// Same-origin прокси каталога Radio Browser (порт api/radio-browser/countries.ts).
+import { fail, fromMirrors } from "./_rb";
 
-function fail(status: number, error: string): Response {
-  return new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
-}
+const ALLOWED_QUERY = new Set(["order", "reverse", "limit", "hidebroken"]);
 
 export async function onRequest(context: { request: Request }): Promise<Response> {
   const { request } = context;
@@ -17,26 +15,8 @@ export async function onRequest(context: { request: Request }): Promise<Response
     if (!ALLOWED_QUERY.has(key) || seen.has(key)) return fail(400, "Параметр запроса не поддерживается");
     if (value.length > 200) return fail(400, "Слишком длинное значение параметра");
     if (key === "limit" && (!/^\d+$/.test(value) || Number(value) > 1_000)) return fail(400, "Некорректное значение limit");
-    seen.add(key);
+seen.add(key);
   }
 
-  for (const upstream of UPSTREAMS) {
-    try {
-      const url = new URL("json/countries", `${upstream}/`);
-      url.search = query.toString();
-      const response = await fetch(url, {
-        headers: { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)" },
-        signal: AbortSignal.timeout(2_200),
-      });
-      if (!response.ok) continue;
-      const payload: unknown = await response.json();
-      return new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" },
-      });
-    } catch {
-      // Пробуем следующее зеркало.
-    }
-  }
-  return fail(502, "Каталог Radio Browser временно недоступен. Попробуйте ещё раз позже.");
+  return fromMirrors("json/countries", query.toString(), 2200, "public, s-maxage=300, stale-while-revalidate=3600");
 }

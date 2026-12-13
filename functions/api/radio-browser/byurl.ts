@@ -1,11 +1,7 @@
 // Cloudflare Pages Function: GET /api/radio-browser/byurl
 // Same-origin прокси поиска станции по адресу потока (порт api/radio-browser/byurl.ts, аудит №56).
 
-const UPSTREAMS = ["https://all.api.radio-browser.info", "https://de1.api.radio-browser.info", "https://nl1.api.radio-browser.info", "https://de2.api.radio-browser.info"];
-
-function fail(status: number, error: string): Response {
-  return new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
-}
+import { fail, fromMirrors } from "./_rb";
 
 export async function onRequest(context: { request: Request }): Promise<Response> {
   const { request } = context;
@@ -29,23 +25,5 @@ export async function onRequest(context: { request: Request }): Promise<Response
     return fail(422, "Внутренние адреса не ищутся в каталоге");
   }
 
-  for (const upstream of UPSTREAMS) {
-    try {
-      const url = new URL("json/stations/byurl", `${upstream}/`);
-      url.searchParams.set("url", target);
-      const response = await fetch(url, {
-        headers: { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (radio discovery)" },
-        signal: AbortSignal.timeout(3_000),
-      });
-      if (!response.ok) continue;
-      const payload: unknown = await response.json();
-      return new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, s-maxage=300, stale-while-revalidate=1800" },
-      });
-    } catch {
-      // Пробуем следующее зеркало.
-    }
-  }
-  return fail(502, "Каталог Radio Browser временно недоступен. Попробуйте ещё раз позже.");
+  return fromMirrors("json/stations/byurl", new URLSearchParams({ url: target }).toString(), 3000, "public, s-maxage=300, stale-while-revalidate=1800");
 }
