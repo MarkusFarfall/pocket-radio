@@ -1958,10 +1958,20 @@ class Engine {
   destroy() {
     this.loadAbort?.abort();
     this.seekAbort?.abort();
-    this.timers.forEach((id) => window.clearInterval(id));
+    this.timers.forEach((id) => { try { window.clearInterval(id); window.clearTimeout(id); } catch { /* ignore */ } });
     this.timers = [];
     if (this.metaTimer) { window.clearInterval(this.metaTimer); this.metaTimer = null; }
+    if (this.connectTimer) { window.clearTimeout(this.connectTimer); this.connectTimer = null; }
+    if (this.involuntaryPauseTimer) { window.clearTimeout(this.involuntaryPauseTimer); this.involuntaryPauseTimer = null; }
+    if (this.playlistRetryTimer) { window.clearTimeout(this.playlistRetryTimer); this.playlistRetryTimer = null; }
+    if (this.liveRetryTimer) { window.clearTimeout(this.liveRetryTimer); this.liveRetryTimer = null; }
+    if (this.autoSkipTimer) { window.clearTimeout(this.autoSkipTimer); this.autoSkipTimer = null; }
+    if (this.metaRevertTimer) { window.clearTimeout(this.metaRevertTimer); this.metaRevertTimer = null; }
+    if (this.sleepTimer) { window.clearInterval(this.sleepTimer); this.sleepTimer = null; }
+    if (this.hlsDvrTimer) { window.clearInterval(this.hlsDvrTimer); this.hlsDvrTimer = null; }
     this.stopDelayEngine();
+    this.stopHlsDvrMonitor();
+    if (this.clearInvoluntaryPauseTimer) this.clearInvoluntaryPauseTimer();
     if (this.hls) { try { this.hls.destroy(); } catch { /* ignore */ } this.hls = null; }
     if (this.audio) { try { this.audio.removeAttribute("src"); this.audio.load(); } catch { /* ignore */ } }
     if (this.blobUrl) { try { URL.revokeObjectURL(this.blobUrl); } catch { /* ignore */ } this.blobUrl = null; }
