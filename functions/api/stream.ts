@@ -3,16 +3,7 @@
 // Проксирует аудиопоток с нашего домена (нужно Web Audio/MSE без CORS),
 // плюс фолбэк для классических Shoutcast v1 («ICY 200 OK») через cloudflare:sockets.
 
-const PASSTHROUGH_HEADERS = [
-  "content-type",
-  "content-length",
-  "accept-ranges",
-  "content-range",
-  "icy-name",
-  "icy-genre",
-  "icy-br",
-  "icy-url",
-] as const;
+import { PASSTHROUGH_HEADERS } from "../../src/lib/streamCommon";
 
 import { isProxyableUrl, isBlockedProxyType, fetchWithGuardedRedirects } from "../../src/lib/netGuard";
 

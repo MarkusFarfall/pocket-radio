@@ -13,9 +13,13 @@ import { safeStorage } from "../safeStorage";
  * - пользователи, ранее зарегистрированные по почте (`name@domain.com`), входят по этой же строке как по логину.
  */
 
-const DEFAULT_URL = "https://zcohgsqefkygwvyzrico.supabase.co";
-const DEFAULT_ANON =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpjb2hnc3FlZmt5Z3d2eXpyaWNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMjYwMzMsImV4cCI6MjEwNjcwMjAzM30.WlbQlR8Ud1XxwfThW-M6VxTnh_ROetUbU-n8iV36WCw";
+/**
+ * Примечание: Продакшен-ключи НЕ хранятся в репозитории.
+ * Для облачной авторизации задайте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY
+ * в .env.local (или в окружении сборки). Без них supabaseConfigured = false.
+ */
+const DEFAULT_URL = "";
+const DEFAULT_ANON = "";
 
 const SYNTHETIC_DOMAIN = "login.pocketradio.app";
 
