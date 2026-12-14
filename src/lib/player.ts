@@ -208,6 +208,7 @@ class Engine {
   private loadAbort: AbortController | null = null;
   private seekAbort: AbortController | null = null;
   private metaTimer: number | null = null;
+  private timers: number[] = [];
   /** Отложенный возврат названия станции после переопределения метаданных распознаванием. */
   private metaRevertTimer: number | null = null;
   private sleepTimer: number | null = null;
@@ -287,8 +288,8 @@ class Engine {
         equalizerComparison: ambient.equalizerComparison,
       });
     };
-    window.setInterval(() => this.flush(false), 10000);
-    window.setInterval(this.checkLiveHealth, 5000);
+    this.timers.push(window.setInterval(() => this.flush(false), 10000));
+    this.timers.push(window.setInterval(this.checkLiveHealth, 5000));
     window.addEventListener("pagehide", this.onPageHide);
     // Диагностика (только при pr.debug): снапшот состояния для поддержки и e2e.
     if (safeStorage.getItem("pr.debug") === "1") {
@@ -1951,6 +1952,21 @@ class Engine {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+
+  destroy() {
+    this.loadAbort?.abort();
+    this.seekAbort?.abort();
+    this.timers.forEach((id) => window.clearInterval(id));
+    this.timers = [];
+    if (this.metaTimer) { window.clearInterval(this.metaTimer); this.metaTimer = null; }
+    this.stopDelayEngine();
+    if (this.hls) { try { this.hls.destroy(); } catch { /* ignore */ } this.hls = null; }
+    if (this.audio) { try { this.audio.removeAttribute("src"); this.audio.load(); } catch { /* ignore */ } }
+    if (this.blobUrl) { try { URL.revokeObjectURL(this.blobUrl); } catch { /* ignore */ } this.blobUrl = null; }
+    window.removeEventListener("pagehide", this.onPageHide);
+    this.disposeOutgoingDeck();
   }
 
   private teardownSource() {

@@ -17,16 +17,7 @@ import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard";
 // ответы не-аудио content-type — 415; CORS-заголовка нет (клиент same-origin);
 // u=probe отдаёт 204 без обращения к сети (диагностика клиента, не лог-шум).
 
-const PASSTHROUGH_HEADERS = [
-  "content-type",
-  "content-length",
-  "accept-ranges",
-  "content-range",
-  "icy-name",
-  "icy-genre",
-  "icy-br",
-  "icy-url",
-] as const;
+import { PASSTHROUGH_HEADERS } from "../src/lib/streamCommon";
 
 export function isProxyable(target: URL): boolean {
   return isProxyableUrl(target);

@@ -87,6 +87,7 @@ function useLatchedOpen(open: boolean): boolean {
 
 export default function App() {
   const auth = useAuth();
+  useEffect(() => () => { player.destroy(); }, []);
   const [authOpen, setAuthOpen] = useState(false);
 
   return (
