@@ -17,7 +17,7 @@ import { AddStationChooser, OfflineOfferModal, PlaylistPicker, RecoveryOfferModa
 import { Toasts, toast } from "./design/ui/Modal";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
-import { initBackNav, useBackNav, useTabNav } from "./lib/appHistory";
+import { dropStep, initBackNav, pushStep, useBackNav, useTabNav, type NavStep } from "./lib/appHistory";
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
@@ -152,6 +152,28 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [stageOpen, setStageOpen] = useState(false);
   const [globeOpen, setGlobeOpen] = useState(false);
   const [globeQuery, setGlobeQuery] = useState<string | undefined>(undefined);
+  /** Глобус — overlay-шаг истории: системный «назад» закрывает его, а не отматывает вкладку под ним. */
+  const globeStep = useRef<NavStep | null>(null);
+  const globeOpenRef = useRef(false);
+  globeOpenRef.current = globeOpen;
+  const openGlobe = useCallback((query?: string) => {
+    setGlobeQuery(query);
+    if (globeOpenRef.current) return;
+    setGlobeOpen(true);
+    globeStep.current = pushStep(
+      () => {
+        globeStep.current = null;
+        setGlobeOpen(false);
+      },
+      () => setGlobeOpen(true),
+      true,
+    );
+  }, []);
+  const closeGlobe = useCallback(() => {
+    if (globeStep.current) dropStep(globeStep.current);
+    globeStep.current = null;
+    setGlobeOpen(false);
+  }, []);
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -916,7 +938,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   onRemoveTrack={(id) =>
                     void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))
                   }
-                  onOpenGlobe={() => setGlobeOpen(true)}
+                  onOpenGlobe={() => openGlobe()}
                 />
               ))}
             {tab !== "home" && (
@@ -925,10 +947,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   <Catalog
                     {...viewProps}
                     onAddDrafts={handleAddDrafts}
-                    onSearchGlobe={(query) => {
-                      setGlobeQuery(query);
-                      setGlobeOpen(true);
-                    }}
+                    onSearchGlobe={(query) => openGlobe(query)}
                     onDelete={(ids) => {
                       if (activeStation && ids.includes(activeStation.id)) player.stop();
                       void animateDelete(
@@ -973,10 +992,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   <Discover
                     {...viewProps}
                     isAdded={isAddedDraft}
-                    onGlobeSearch={(query) => {
-                      setGlobeQuery(query);
-                      setGlobeOpen(true);
-                    }}
+                    onGlobeSearch={(query) => openGlobe(query)}
                     onAddDrafts={handleAddDrafts}
                     onToggleDraft={handleToggleDraft}
                     onPreview={handlePreviewDraft}
@@ -1053,7 +1069,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       )}
 
       {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
-      <GlobeOverlay open={globeOpen} onClose={() => setGlobeOpen(false)} p={baseSnap} stations={stations} initialQuery={globeQuery} />
+      <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={baseSnap} stations={stations} initialQuery={globeQuery} />
 
       <StationMenu
         station={menuStation}

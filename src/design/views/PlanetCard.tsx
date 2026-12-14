@@ -70,7 +70,7 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
       <div className="mb-2.5 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="eyebrow">Вся планета · прямой эфир</p>
-          <h2 className="text-[1.35rem] font-extrabold leading-tight tracking-tight">Радио планета</h2>
+          <h2 className="text-[1.35rem] font-extrabold leading-tight tracking-tight max-[420px]:text-[1.15rem]">Радио планета</h2>
         </div>
         <button type="button" className="pill-link shrink-0" onClick={onOpen}>
           Открыть глобус →
@@ -116,7 +116,7 @@ export function PlanetCard({ onOpen }: { onOpen: () => void }) {
         {/* контент снизу */}
         <span className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-5">
           <span className="block min-w-0">
-            <span className="block text-[1.15rem] font-extrabold leading-tight text-white sm:text-[1.3rem]">
+            <span className="block text-[1.05rem] font-extrabold leading-tight text-white sm:text-[1.3rem]">
               Крутите планету — слушайте мир
             </span>
             <span className="mt-1 block text-xs text-white/60 sm:text-[13px]">

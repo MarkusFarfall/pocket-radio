@@ -270,7 +270,7 @@ export function AppShell(p: ShellProps) {
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:hidden">
               <Logo size={34} />
-              <div key={current.id} className="truncate font-display text-[1.05rem] font-bold tracking-[-0.03em]" style={{ animation: "rise .45s var(--ease) both" }}>
+              <div key={current.id} className="ash-h1 truncate font-display text-[1.05rem] font-bold tracking-[-0.03em]" style={{ animation: "rise .45s var(--ease) both" }}>
                 {current.label}
               </div>
             </div>
