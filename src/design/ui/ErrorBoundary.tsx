@@ -6,6 +6,25 @@ import { isStorageBlocked } from "../../lib/safeStorage";
  * Особый случай: браузер запретил локальное хранилище — объясняем это словами,
  * приложение всё равно можно открыть (данные живут в памяти до перезагрузки).
  */
+/** Старая вкладка после нового деплоя: хэши lazy-чанков сменились, импорт падает.
+ *  Вместо экрана краша — один тихий reload (guard против цикла перезагрузок). */
+function isStaleChunkError(error: Error): boolean {
+  return /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script|preload failed|chunkloaderror/i.test(error.message ?? "");
+}
+
+function reloadOnceForStaleChunk(): boolean {
+  try {
+    const key = "pr.chunkReloadAt";
+    const last = Number(sessionStorage.getItem(key) ?? 0);
+    if (Date.now() - last < 20_000) return false;
+    sessionStorage.setItem(key, String(Date.now()));
+    location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
 
@@ -15,6 +34,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     if (import.meta.env.DEV) console.error("ErrorBoundary:", error, info.componentStack);
+    // Старая вкладка после деплоя: молча перезагружаемся вместо «Что-то сломалось».
+    if (isStaleChunkError(error)) reloadOnceForStaleChunk();
   }
 
   render() {

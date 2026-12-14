@@ -1016,7 +1016,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     playlists={playlists}
                     online={online}
                     user={auth.user}
-                    onAccount={() => setAccountOpen(true)}
+                    onAccount={openAccountOrAuth}
                     onAuth={onOpenAuth}
                     onEqualizer={handleOpenEqualizer}
                     onShortcuts={handleOpenHelp}
