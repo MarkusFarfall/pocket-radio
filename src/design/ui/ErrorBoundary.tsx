@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { isStorageBlocked } from "../../lib/safeStorage";
+import { onceAllowed } from "../../lib/net/onceGuard";
 
 /**
  * Верхняя страховка (аудит №39/40): вместо белого экрана — понятная карточка.
@@ -13,16 +14,9 @@ function isStaleChunkError(error: Error): boolean {
 }
 
 function reloadOnceForStaleChunk(): boolean {
-  try {
-    const key = "pr.chunkReloadAt";
-    const last = Number(sessionStorage.getItem(key) ?? 0);
-    if (Date.now() - last < 20_000) return false;
-    sessionStorage.setItem(key, String(Date.now()));
-    location.reload();
-    return true;
-  } catch {
-    return false;
-  }
+  if (!onceAllowed("chunkReload", 20_000)) return false;
+  location.reload();
+  return true;
 }
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {

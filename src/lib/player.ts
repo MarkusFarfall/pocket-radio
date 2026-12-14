@@ -5,6 +5,7 @@ import { itemStationId, itemToStation, loadProgress } from "./playlistModel";
 import type { FallbackInfo, Playlist, Session, Station } from "./types";
 import { ambient } from "./ambient";
 import { toast } from "./toast";
+import { RETRY_BACKOFF_MS } from "./net/backoff";
 import { fixText } from "./text";
 import { cachedBlobUrl } from "./offline";
 import { markSyncKey } from "./syncBus";
@@ -180,7 +181,7 @@ class Engine {
   private token = 0;
   private retries = 0;
   /** Терпеливая лестница переподключений live-потока (мс): суммарно ~27 с ожидания вместо 3 быстрых ретраев за 9 с. */
-  private liveBackoff = [1500, 3000, 5000, 8000, 10000];
+  private liveBackoff: readonly number[] = RETRY_BACKOFF_MS;
   /** Отложенное переподключение уже запланировано — чтобы error-ивент и reject play() не удваивали попытки. */
   private liveRetryTimer: number | null = null;
   /** Таймер ожидания первичного коннекта живого потока (чтобы «мёртвые» станции не висели вечно). */

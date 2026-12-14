@@ -1,6 +1,7 @@
 import type { Draft } from "./types";
 import { guessGenre } from "./genres";
 import { safeStorage } from "./safeStorage";
+import { readStale, writeStale } from "./net/staleCache";
 
 /** Клиент открытого каталога https://www.radio-browser.info.
  *  Каскад доступности (docs/concept-first-search.md): L1 same-origin прокси →
@@ -146,19 +147,6 @@ async function raceMirrors<T>(path: string, signal?: AbortSignal): Promise<T> {
   }
 }
 
-/** L4: сохранённый ответ каталога (safeStorage, ts внутри). */
-function readStale<T>(key: string): { data: T; ts: number } | null {
-  try {
-    const raw = safeStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { ts?: number; data?: unknown };
-    if (typeof parsed?.ts !== "number" || parsed.data === undefined) return null;
-    return { data: parsed.data as T, ts: parsed.ts };
-  } catch {
-    return null;
-  }
-}
-
 /** GET-каскад: прокси → резервный origin → прямые зеркала → сохранённый каталог. */
 async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const cacheKey = `rb.get:${path}`;
@@ -182,7 +170,7 @@ async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   for (const layer of layers) {
     try {
       const data = await layer();
-      remember(cacheKey, data);
+      writeStale(cacheKey, data);
       return data;
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -425,20 +413,12 @@ function cached<T>(key: string, ttlMs: number): T | null {
     return null;
   }
 }
-function remember(key: string, data: unknown) {
-  try {
-    safeStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
-  } catch {
-    /* переполнено */
-  }
-}
-
 export async function loadTags(): Promise<TagInfo[]> {
   const c = cached<TagInfo[]>("rb.tags", 7 * 864e5);
   if (c) return c;
   const list = await rb<TagInfo[]>("/tags?order=stationcount&reverse=true&limit=80&hidebroken=true");
   const data = list.filter((t) => t.name && t.name.length < 24 && !/^[\d\W]/.test(t.name)).map((t) => ({ name: t.name, stationcount: t.stationcount }));
-  remember("rb.tags", data);
+  writeStale("rb.tags", data);
   return data;
 }
 
@@ -481,7 +461,7 @@ export async function loadCountries(): Promise<CountryInfo[]> {
     .slice(0, 140)
     .map((x) => ({ code: x.iso_3166_1, name: countryName(x.iso_3166_1, x.name), count: x.stationcount }))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  remember("rb.countries", data);
+  writeStale("rb.countries", data);
   return data;
 }
 
@@ -502,7 +482,7 @@ export async function loadLanguages(): Promise<LangInfo[]> {
       return { value: x.name, label, count: x.stationcount };
     })
     .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  remember("rb.langs", data);
+  writeStale("rb.langs", data);
   return data;
 }
 
