@@ -27,7 +27,7 @@ import { DynamicBackground, useDynamicBgStatus } from "../ui/DynamicBackground";
 import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
-import { dropStep, pushStep } from "../../lib/appHistory";
+import { useOverlayStep } from "../../lib/appHistory";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
 function StageQualityRow({ quality }: { quality: DynamicBgQuality }) {
@@ -122,6 +122,7 @@ export function Stage(props: StageProps) {
   if (p.station) lastStation.current = p.station;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useOverlayStep(open, () => closeRef.current(), { overlay: false });
 
   if (open && !present) setPresent(true);
 
@@ -184,7 +185,6 @@ export function Stage(props: StageProps) {
       }
       return;
     }
-    const stepId = pushStep(() => closeRef.current());
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
@@ -221,7 +221,6 @@ export function Stage(props: StageProps) {
     document.addEventListener("fullscreenchange", onFsChange);
     window.addEventListener("keydown", onKey);
     return () => {
-      dropStep(stepId);
       document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKey);
     };

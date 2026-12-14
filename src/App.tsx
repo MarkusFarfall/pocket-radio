@@ -17,7 +17,7 @@ import { AddStationChooser, OfflineOfferModal, PlaylistPicker, RecoveryOfferModa
 import { Toasts, toast } from "./design/ui/Modal";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
-import { dropStep, initBackNav, pushStep, useBackNav, useTabNav, type NavStep } from "./lib/appHistory";
+import { initBackNav, useBackNav, useOverlayStep, useTabNav } from "./lib/appHistory";
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
@@ -152,28 +152,13 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [stageOpen, setStageOpen] = useState(false);
   const [globeOpen, setGlobeOpen] = useState(false);
   const [globeQuery, setGlobeQuery] = useState<string | undefined>(undefined);
-  /** Глобус — overlay-шаг истории: системный «назад» закрывает его, а не отматывает вкладку под ним. */
-  const globeStep = useRef<NavStep | null>(null);
-  const globeOpenRef = useRef(false);
-  globeOpenRef.current = globeOpen;
   const openGlobe = useCallback((query?: string) => {
     setGlobeQuery(query);
-    if (globeOpenRef.current) return;
     setGlobeOpen(true);
-    globeStep.current = pushStep(
-      () => {
-        globeStep.current = null;
-        setGlobeOpen(false);
-      },
-      () => setGlobeOpen(true),
-      true,
-    );
   }, []);
-  const closeGlobe = useCallback(() => {
-    if (globeStep.current) dropStep(globeStep.current);
-    globeStep.current = null;
-    setGlobeOpen(false);
-  }, []);
+  const closeGlobe = useCallback(() => setGlobeOpen(false), []);
+  /** Глобус — overlay-шаг истории: системный «назад» закрывает его, а не отматывает вкладку под ним. */
+  useOverlayStep(globeOpen, closeGlobe, { redo: () => setGlobeOpen(true) });
   const [origin, setOrigin] = useState<DOMRect | null>(null);
   const [eqOpen, setEqOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);

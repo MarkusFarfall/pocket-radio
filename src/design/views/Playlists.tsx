@@ -42,7 +42,7 @@ import {
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { OfflineItem, Playlist, PlaylistItem } from "../types";
-import { dropStep, pushStep } from "../../lib/appHistory";
+import { dropStep, pushStep, useOverlayStep } from "../../lib/appHistory";
 import {
   animateDelete,
   offlineTrackDeleteKey,
@@ -193,14 +193,7 @@ export function Playlists(p: PlaylistsProps) {
   };
 
   const open = playlists.find((x) => x.id === openId) ?? null;
-  const setOpenRef = useRef(setOpenId);
-  setOpenRef.current = setOpenId;
-
-  useEffect(() => {
-    if (!open) return;
-    const stepId = pushStep(() => setOpenRef.current(null));
-    return () => dropStep(stepId);
-  }, [open?.id]);
+  useOverlayStep(!!open, () => setOpenId(null));
 
   const setSectionRef = useRef(setSection);
   setSectionRef.current = setSection;

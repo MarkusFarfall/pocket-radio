@@ -8,7 +8,7 @@ import type { ViewProps } from "../contracts";
 import type { Draft, PlayStatus, PlaylistItem, Station } from "../types";
 import type { FeedContentFilter } from "../../lib/infiniteFeed";
 import { InfiniteFeed } from "./InfiniteFeedView";
-import { dropStep, pushStep } from "../../lib/appHistory";
+import { useOverlayStep } from "../../lib/appHistory";
 import {
   ARCHIVE_GENRES,
   COLLECTIONS,
@@ -1063,14 +1063,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [eq, setEq] = useState("");
   // Аудит №20: подписка не создаёт дубликат плейлиста, у подписки есть «Отписаться»
   const [subscribedId, setSubscribedId] = useState<string | null>(null);
-  const showRef = useRef(setShow);
-  showRef.current = setShow;
-
-  useEffect(() => {
-    if (!show) return;
-    const stepId = pushStep(() => showRef.current(null));
-    return () => dropStep(stepId);
-  }, [show?.id]);
+  useOverlayStep(!!show, () => setShow(null));
 
   useEffect(() => {
     if (!p.online) return;

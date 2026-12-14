@@ -166,40 +166,60 @@ export function useBackNav() {
   return { back: goBack, forward: goForward, canBack: pos.back, canForward: pos.forward };
 }
 
-/** Состояние, каждое изменение которого становится шагом истории приложения. */
-export function useForwardState<T>(initial: T): [T, (next: T) => void, (next: T) => void] {
-  const [value, setValue] = useState(initial);
-  const valueRef = useRef(value);
-  valueRef.current = value;
+/**
+ * Единая регистрация оверлея (модалка, шторка, глобус) в истории приложения —
+ * вместо шести разных ручных паттернов pushStep/dropStep по кодовой базе.
+ *
+ * Открытие добавляет шаг (системный «назад» закрывает слой), программное закрытие
+ * и размонтирование помечают шаг пройденным, опциональный redo возвращает слой
+ * по «вперёд». closeOnTab закрывает слой при смене раздела (для оверлеев уровня App).
+ */
+export function useOverlayStep(
+  open: boolean,
+  close: () => void,
+  opts?: { redo?: () => void; overlay?: boolean; closeOnTab?: boolean },
+): void {
   const stepRef = useRef<NavStep | null>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const redoRef = useRef(opts?.redo);
+  redoRef.current = opts?.redo;
+  const cfgRef = useRef({ overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false });
+  cfgRef.current = { overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false };
 
-  const set = useCallback((next: T) => {
-    const previous = valueRef.current;
-    if (Object.is(previous, next)) return;
-    if (stepRef.current) dropStep(stepRef.current);
-    stepRef.current = pushStep(
-      () => {
-        stepRef.current = null;
-        valueRef.current = previous;
-        setValue(previous);
-      },
-      () => {
-        valueRef.current = next;
-        setValue(next);
+  useEffect(() => {
+    if (open) {
+      if (!stepRef.current) {
+        const redo = redoRef.current;
+        stepRef.current = pushStep(
+          () => {
+            stepRef.current = null;
+            closeRef.current();
+          },
+          redo ? () => redoRef.current?.() : undefined,
+          cfgRef.current.overlay,
+        );
       }
-    );
-    valueRef.current = next;
-    setValue(next);
-  }, []);
+      if (!cfgRef.current.closeOnTab) return;
+      const onTab = () => closeRef.current();
+      window.addEventListener("pr:tabchange", onTab);
+      return () => window.removeEventListener("pr:tabchange", onTab);
+    }
+    if (stepRef.current) {
+      dropStep(stepRef.current);
+      stepRef.current = null;
+    }
+  }, [open]);
 
-  /** Возврат без записи в историю: шаг помечается пройденным. */
-  const close = useCallback((next: T) => {
-    if (stepRef.current) dropStep(stepRef.current);
-    valueRef.current = next;
-    setValue(next);
-  }, []);
-
-  return [value, set, close];
+  useEffect(
+    () => () => {
+      if (stepRef.current) {
+        dropStep(stepRef.current);
+        stepRef.current = null;
+      }
+    },
+    [],
+  );
 }
 
 /** Разделы приложения живут в истории браузера: «назад» возвращает предыдущий раздел. */

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "../../utils/cn";
-import { dropStep, pushStep } from "../../lib/appHistory";
+import { useOverlayStep } from "../../lib/appHistory";
 import { dismissToast, toast, useToasts, type ToastAction, type ToastItem } from "../../lib/toast";
 
 export { dismissToast, toast, useToasts, type ToastAction, type ToastItem };
@@ -63,16 +63,7 @@ export function Modal({
     return () => clearTimeout(t);
   }, [open, present]);
 
-  useEffect(() => {
-    if (!open) return;
-    const stepId = pushStep(() => closeRef.current());
-    const onTabChange = () => closeRef.current();
-    window.addEventListener("pr:tabchange", onTabChange);
-    return () => {
-      dropStep(stepId);
-      window.removeEventListener("pr:tabchange", onTabChange);
-    };
-  }, [open]);
+  useOverlayStep(open, () => closeRef.current(), { closeOnTab: true });
 
   useEffect(() => {
     if (!present) return;
