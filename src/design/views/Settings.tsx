@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Copy, Database, Download, FileUp, HardDrive, Headphones, Keyboard, Link2, Loader2, Monitor, MonitorDown, Moon, Palette, Pause, Play, RefreshCw, RotateCcw, Search, ShieldCheck, Smartphone, Sparkles, Stethoscope, Sun, Trash2, UserRound, X, type LucideIcon,
 } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { AuthUser, Playlist, Station } from "../types";
 import type { Tab } from "../nav";
@@ -394,6 +395,25 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
 }
 
 /* ----------------------------- Оформление ----------------------------- */
+/** Нишевые регуляторы, спрятанные за «Тонкая настройка»: основные — сразу на виду. */
+function Advanced({ children, label = "Тонкая настройка" }: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="mt-0.5 flex items-center gap-1.5 rounded-lg px-1 py-1.5 text-[13px] font-semibold text-muted transition hover:text-ink"
+      >
+        <ChevronDown size={15} className={cn("transition-transform duration-200", open && "rotate-180")} />
+        {label}
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
 function Appearance() {
   const ap = useAppearance();
   const activeDynPal = useDynamicPalette();
@@ -497,6 +517,7 @@ function Appearance() {
           </SettingRow>
         )}
 
+        <Advanced>
         <SettingRow
           title="Палитра динамического фона"
           desc="Плавный кроссфейд оттенков шейдера и элементов интерфейса. «По станции» автоматически перекрашивает фон при переключении радиостанций и смене светлой/тёмной темы."
@@ -632,6 +653,7 @@ function Appearance() {
             </SettingRow>
           </>
         )}
+        </Advanced>
       </SettingGroup>
 
       <SettingGroup title="Режим">
@@ -671,6 +693,7 @@ function Appearance() {
           <Toggle checked={ap.tintByStation} onChange={(v) => setAppearance({ tintByStation: v })} label="Окрашивать по станции" />
         </SettingRow>
       </SettingGroup>
+      <Advanced>
       <SettingGroup title="Форма и размер">
         <SettingRow title="Скругления" desc="Карточки, кнопки и обложки" stack>
           <Segmented
@@ -700,6 +723,7 @@ function Appearance() {
           <Toggle checked={ap.reduceMotion} onChange={(v) => setAppearance({ reduceMotion: v, reduceMotionTouched: true })} label="Меньше анимаций" />
         </SettingRow>
       </SettingGroup>
+      </Advanced>
       <SettingGroup title="Плеер">
         <SettingRow title="Движение обложки" desc="Что происходит вокруг обложки, пока играет музыка" stack>
           <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
@@ -804,6 +828,7 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
         <SettingRow title="Экономия трафика" desc="HLS — самое низкое качество, меньший буфер, без опроса метаданных и буфера перемотки">
           <Toggle checked={pl.dataSaver} onChange={(v) => player.setDataSaver(v)} label="Экономия трафика" />
         </SettingRow>
+        <Advanced>
         <SettingRow
           title="Предварительный запас эфира"
           desc={
@@ -825,6 +850,7 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
         <SettingRow title="Не гасить экран" desc={wakeSupported ? "Пока играет эфир, экран не засыпает: удобно для настольного режима" : "Браузер не поддерживает Screen Wake Lock"}>
           <Toggle checked={prefs.wake} disabled={!wakeSupported} onChange={(wake) => setAppPrefs({ wake })} label="Не гасить экран" />
         </SettingRow>
+        </Advanced>
         <SettingRow title="Автозапуск последней станции" desc="Браузеры часто запрещают автозапуск звука — тогда станция будет ждать нажатия">
           <Toggle checked={prefs.autoplay} onChange={(autoplay) => setAppPrefs({ autoplay })} label="Автозапуск последней станции" />
         </SettingRow>
