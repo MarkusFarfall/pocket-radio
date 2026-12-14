@@ -9,6 +9,9 @@ export { dismissToast, toast, useToasts, type ToastAction, type ToastItem };
 
 const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'], [role='slider']";
 
+// Живой счётчик открытых модалок для root.inert / body.overflow (см. эффект ниже).
+let inertCount = 0;
+
 /* --------------------------------- Modal ---------------------------------
    Десктоп — окно по центру. Телефон — шторка снизу (mobile="sheet") с жестом «потяни вниз»
    или отдельная полноэкранная страница (mobile="page").
@@ -99,14 +102,20 @@ export function Modal({
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    // фон инертен, пока открыт диалог (аудит №30): стрелки/Tab не уходят под модалку
+    // Фон инертен, пока открыт ХОТЯ БЫ ОДИН диалог (аудит №30): модалки пересекаются
+    // (280мс анимация закрытия + новая поверх), поэтому не «восстанавливаем» захваченное
+    // значение — оно может быть устаревшим (фикс фриза «никакая кнопка не жмётся»),
+    // а считаем открытые: inert снимается только при закрытии последней.
     const shell = document.getElementById("root");
-    const wasInert = shell?.inert ?? false;
+    inertCount += 1;
     if (shell) shell.inert = true;
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-      if (shell) shell.inert = wasInert;
+      inertCount = Math.max(0, inertCount - 1);
+      if (shell && inertCount === 0) {
+        shell.inert = false;
+        document.body.style.overflow = "";
+      }
     };
   }, [present]);
 
