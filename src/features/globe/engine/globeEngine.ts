@@ -190,15 +190,18 @@ export class GlobeEngine {
     this.size = new Float32Array(n);
     this.pick = new Uint8Array(n);
 
-    const gl = o.canvas.getContext("webgl2", {
+    const opts = {
       alpha: true,
       premultipliedAlpha: true,
       antialias: false,
       depth: false,
       stencil: false,
-      powerPreference: "high-performance",
-    });
-    if (!gl) throw new Error("WebGL2 недоступен");
+    } as const;
+    // «high-performance» возвращает null в режиме энергосбережения и при исчерпании
+    // лимита контекстов на мобиле — вторым заходом просим без предпочтения.
+    const got = (o.canvas.getContext("webgl2", { ...opts, powerPreference: "high-performance" }) ?? o.canvas.getContext("webgl2", opts)) as WebGL2RenderingContext | null;
+    const gl = got;
+    if (!gl) throw new Error("Браузер не дал WebGL2-контекст — скорее всего, память устройства занята другими 3D-сценами. Закройте лишние вкладки и попробуйте снова.");
     this.gl = gl;
     this.initGL();
 
@@ -586,7 +589,10 @@ export class GlobeEngine {
     c.removeEventListener("pointercancel", this.onPointerUp);
     c.removeEventListener("pointerleave", this.onPointerLeave);
     c.removeEventListener("wheel", this.onWheel);
-    // Контекст намеренно НЕ теряем (loseContext): React StrictMode повторно монтирует тот же <canvas>.
+    // Контекст теряем, только когда canvas уже удалён из DOM (глобус закрыт): иначе на
+    // мобильных браузерах лимит WebGL-контекстов исчерпывается за несколько открытий и
+    // getContext("webgl2") начинает возвращать null. В StrictMode React переиспользует
+    // тот же <canvas> (isConnected=true) — там контекст оставляем.
     const gl = this.gl;
     gl.deleteProgram(this.progGlobe);
     gl.deleteProgram(this.progDots);
@@ -597,6 +603,13 @@ export class GlobeEngine {
     gl.deleteVertexArray(this.vaoGlobe);
     gl.deleteVertexArray(this.vaoDots);
     this.mapCanvas = null;
+    if (!c.isConnected) {
+      try {
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* не критично */
+      }
+    }
     this.detailCanvas = null;
     this.octx.clearRect(0, 0, this.overlay.width, this.overlay.height);
   }

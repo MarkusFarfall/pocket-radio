@@ -57,7 +57,7 @@ export function Chip({
           : undefined
       }
       className={cx(
-        "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold backdrop-blur-xl transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97]",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11px] font-semibold backdrop-blur-xl transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.97] sm:gap-2 sm:px-3.5 sm:py-2 sm:text-xs",
         active
           ? "border-[color:var(--tint)] bg-[color-mix(in_srgb,var(--tint)_18%,rgba(8,12,20,0.55))] text-white shadow-[0_0_18px_-6px_var(--tint)]"
           : "border-white/10 bg-[rgba(8,12,20,0.42)] text-white/65 hover:border-white/25 hover:bg-[rgba(8,12,20,0.6)] hover:text-white",

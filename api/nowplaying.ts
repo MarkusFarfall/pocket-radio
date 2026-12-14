@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { guardedFetch, guardedFetchText, clientKey } from "./_net.node";
+import { guardedFetch, guardedFetchText, clientKey } from "./_net";
 import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard";
 
 /** Лимит запросов на IP: шлюз «что в эфире» публичный, но не безлимитный (аудит №2). */

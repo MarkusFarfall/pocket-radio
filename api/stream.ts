@@ -3,7 +3,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
-import { GuardError, guardedFetch, resolvePublicAddress } from "./_net.node";
+import { GuardError, guardedFetch, resolvePublicAddress } from "./_net";
 import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard";
 
 // Same-origin поток-прокси для эквалайзера, «Машины времени» и распознавания треков:

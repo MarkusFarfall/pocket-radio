@@ -60,6 +60,8 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
   const [index, setIndex] = useState<HubIndex | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [glError, setGlError] = useState<string | null>(null);
+  /** Пересоздание движка после сбоя (кнопка «Попробовать снова»). */
+  const [glNonce, setGlNonce] = useState(0);
   const [engineReady, setEngineReady] = useState(false);
 
   const [selectedIdx, setSelectedIdx] = useState(-1);
@@ -328,7 +330,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
       engineRef.current = null;
       eng.destroy();
     };
-  }, [index, reducedMotion, selectHub]);
+  }, [index, reducedMotion, selectHub, glNonce]);
 
   useThemeTokens(rootRef, (t) => engineRef.current?.setTheme(t.tint, t.tint2, t.bg), engineReady);
 
@@ -547,8 +549,19 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
         <div className="absolute inset-0 z-0 grid place-items-center p-6 text-center">
           <div className={cx("max-w-sm rounded-3xl p-6", GLASS)}>
             <div className="mb-2 text-3xl">🛰</div>
-            <p className="text-sm font-medium text-white">Для 3D-глобуса нужен WebGL2</p>
+            <p className="text-sm font-medium text-white">3D-глобус не запустился</p>
+            <p className="mt-1 text-xs text-white/60">{glError}</p>
             <p className="mt-1 text-xs text-white/55">Поиск города и карточки станций работают и без него — введите название сверху.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setGlError(null);
+                setGlNonce((n) => n + 1);
+              }}
+              className="mt-4 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-95"
+            >
+              Попробовать снова
+            </button>
           </div>
         </div>
       )}
