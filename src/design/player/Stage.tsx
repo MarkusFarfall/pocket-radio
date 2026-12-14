@@ -28,6 +28,7 @@ import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
 import { useOverlayStep } from "../../lib/appHistory";
+import { useOverlayLock } from "../ui/overlayKernel";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
 function StageQualityRow({ quality }: { quality: DynamicBgQuality }) {
@@ -123,6 +124,7 @@ export function Stage(props: StageProps) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useOverlayStep(open, () => closeRef.current(), { overlay: false });
+  useOverlayLock(present);
 
   if (open && !present) setPresent(true);
 

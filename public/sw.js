@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v8";
+const VERSION = "v9";
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
@@ -124,7 +124,11 @@ self.addEventListener("fetch", (event) => {
       cache.match(req, { ignoreVary: true }).then((hit) => {
         const net = fetch(req)
           .then(async (res) => {
-            if (res && res.ok) {
+            // Volatile-ответы (vite-dev отдаёт /src/* без хэшей с no-cache) не кэшируем:
+            // cache-first по стабильным dev-URL иначе выдаёт модули прошлых сборок.
+            const cc = (res?.headers.get("cache-control") ?? "").toLowerCase();
+            const volatile = /no-cache|no-store|max-age\s*=\s*0/.test(cc);
+            if (res && res.ok && !volatile) {
               await cache.put(req, res.clone());
               await trimShellCache(cache);
             }

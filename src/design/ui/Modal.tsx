@@ -3,14 +3,12 @@ import { createPortal } from "react-dom";
 import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useOverlayStep } from "../../lib/appHistory";
+import { INTERACTIVE_SELECTOR, useOverlayFocus, useOverlayLock } from "./overlayKernel";
 import { dismissToast, toast, useToasts, type ToastAction, type ToastItem } from "../../lib/toast";
 
 export { dismissToast, toast, useToasts, type ToastAction, type ToastItem };
 
-const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'], [role='slider']";
 
-// Живой счётчик открытых модалок для root.inert / body.overflow (см. эффект ниже).
-let inertCount = 0;
 
 /* --------------------------------- Modal ---------------------------------
    Десктоп — окно по центру. Телефон — шторка снизу (mobile="sheet") с жестом «потяни вниз»
@@ -41,11 +39,13 @@ export function Modal({
   const [closing, setClosing] = useState(false);
   const [dy, setDy] = useState(0);
   const drag = useRef<{ startY: number; pointerId: number; captured: boolean } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  // Доступность диалога (аудит №30/10): доступное имя + ловушка фокуса + изоляция фона
+  // Доступность диалога (аудит №30/10): доступное имя + ловушка фокуса + изоляция фона — ядро
   const titleId = useId();
-  const prevFocusRef = useRef<HTMLElement | null>(null);
+  useOverlayLock(present);
+  useOverlayFocus(panelRef, present);
 
   if (open && !present) setPresent(true);
   if (open && closing) setClosing(false);
@@ -68,66 +68,14 @@ export function Modal({
   useEffect(() => {
     if (!present) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        const dialogs = document.querySelectorAll('[role="dialog"]:not([data-closing="true"])');
-        const topDialog = dialogs[dialogs.length - 1];
-        if (!topDialog || topDialog === panelRef.current) closeRef.current();
-        return;
-      }
-      // Tab циклится внутри окна (аудит №10): за пределы диалога фокус не выходит
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const nodes = [...panelRef.current.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
-      if (!nodes.length) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey) {
-        if (active === first || !panelRef.current.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !panelRef.current.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (e.key !== "Escape") return;
+      const dialogs = document.querySelectorAll('[role="dialog"]:not([data-closing="true"])');
+      const topDialog = dialogs[dialogs.length - 1];
+      if (!topDialog || topDialog === panelRef.current) closeRef.current();
     };
     window.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    // Фон инертен, пока открыт ХОТЯ БЫ ОДИН диалог (аудит №30): модалки пересекаются
-    // (280мс анимация закрытия + новая поверх), поэтому не «восстанавливаем» захваченное
-    // значение — оно может быть устаревшим (фикс фриза «никакая кнопка не жмётся»),
-    // а считаем открытые: inert снимается только при закрытии последней.
-    const shell = document.getElementById("root");
-    inertCount += 1;
-    if (shell) shell.inert = true;
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      inertCount = Math.max(0, inertCount - 1);
-      if (shell && inertCount === 0) {
-        shell.inert = false;
-        document.body.style.overflow = "";
-      }
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [present]);
-
-  // Фокус при открытии — в окно; при закрытии — обратно к инициатору (аудит №10/46)
-  useEffect(() => {
-    if (!present) return;
-    prevFocusRef.current = document.activeElement as HTMLElement | null;
-    const t = setTimeout(() => {
-      const panel = panelRef.current;
-      if (!panel) return;
-      const target = [...panel.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].find((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
-      (target ?? panel).focus();
-    }, 60);
-    return () => {
-      clearTimeout(t);
-      const prev = prevFocusRef.current;
-      if (prev && prev.isConnected) prev.focus();
-    };
-  }, [present]);
-
-  const panelRef = useRef<HTMLDivElement>(null);
 
   if (!present) return null;
 
