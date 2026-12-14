@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCollapseOnScroll } from "../../lib/hooks";
 import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -57,6 +58,7 @@ export function Catalog(p: CatalogProps) {
     try { safeStorage.setItem(CATALOG_VIEW_KEY, next); } catch { /* ignore */ }
   };
   const [open, setOpen] = useState(false);
+  useCollapseOnScroll(open, () => setOpen(false));
   const [facet, setFacet] = useState<Facet>("genre");
   const [val, setVal] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);

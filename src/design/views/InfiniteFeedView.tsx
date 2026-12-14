@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCollapseOnScroll } from "../../lib/hooks";
 import {
   Check,
   Disc3,
@@ -10,7 +11,6 @@ import {
   ListPlus,
   Loader2,
   Mic2,
-  Music2,
   Globe2,
   Pause,
   Play,
@@ -169,6 +169,7 @@ export function InfiniteFeed({
 
   // Клиентские мгновенные фильтры и вид
   const [filtersOpen, setFiltersOpen] = useState(false);
+  useCollapseOnScroll(filtersOpen, () => setFiltersOpen(false));
   const [format, setFormat] = useState<FeedFormatFilter>("all");
   const [duration, setDuration] = useState<FeedDurationFilter>("any");
   const [offlineFilter, setOfflineFilter] = useState<FeedOfflineFilter>("all");
@@ -471,6 +472,7 @@ export function InfiniteFeed({
   };
 
   const activeFilterCount =
+    (content !== "all" ? 1 : 0) +
     (format !== "all" ? 1 : 0) +
     (duration !== "any" ? 1 : 0) +
     (offlineFilter !== "all" ? 1 : 0) +
@@ -507,29 +509,18 @@ export function InfiniteFeed({
       <div className="sticky-bar space-y-2.5 !z-10 md:!top-[3.7rem]">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
-            className="min-w-full flex-1 sm:min-w-[14rem]"
+            className="min-w-[7.5rem] flex-1 sm:min-w-[12rem]"
             value={q}
             onChange={setQ}
             placeholder="Поиск в ленте…"
             label="Поиск по бесконечной ленте"
           />
 
-          <Segmented
-            value={content}
-            onChange={setContent}
-            ariaLabel="Тип контента ленты"
-            className="w-full sm:w-auto"
-            options={[
-              { id: "all", label: "Микс" },
-              { id: "podcasts", label: "Подкасты", icon: Mic2 },
-              { id: "music", label: "Музыка", icon: Music2 },
-            ]}
-          />
-
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
             aria-expanded={filtersOpen}
+            aria-label="Фильтры ленты"
             className={cn(
               "btn btn-ghost shrink-0 !px-3",
               (filtersOpen || activeFilterCount > 0) && "!border-accent bg-tint-soft/70"
@@ -604,8 +595,25 @@ export function InfiniteFeed({
         >
           <div className="overflow-hidden">
             {/* Аудит №17: на телефоне панель фильтров прокручивается внутри, а не обрезается экраном */}
-            <div className="card mt-1 max-h-[62dvh] space-y-3.5 overflow-y-auto p-3.5 sm:max-h-none sm:p-4 sm:overflow-visible">
+            <div className="card mt-1 max-h-[45dvh] space-y-3.5 overflow-y-auto p-3.5 sm:max-h-none sm:p-4 sm:overflow-visible">
               <div className="grid gap-3.5 md:grid-cols-3">
+                <div>
+                  <div className="eyebrow mb-2">Что показываем</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["all", "Микс"],
+                        ["podcasts", "Подкасты"],
+                        ["music", "Музыка"],
+                      ] as [FeedContentFilter, string][]
+                    ).map(([id, label]) => (
+                      <Chip key={id} active={content === id} onClick={() => setContent(id)}>
+                        {label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+
                 <div>
                   <div className="eyebrow mb-2">Формат карточек</div>
                   <div className="flex flex-wrap gap-1.5">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 import { connectivity } from "./connectivity";
@@ -211,4 +211,24 @@ export function useNow(active: boolean): number {
     return () => clearInterval(t);
   }, [active]);
   return now;
+}
+
+/** Открытая панель фильтров сворачивается при заметном скролле: контент не остаётся
+ *  под прилипшей панелью на полэкрана (жалоба «пол экрана закрыто фильтрами»).
+ *  Слушает скролл главного контейнера <main>; внутренний скролл самой панели
+ *  события scroll не поднимает, поэтому подстройка фильтров не закрывает её. */
+export function useCollapseOnScroll(open: boolean, close: () => void, threshold = 140): void {
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const main = document.querySelector("main");
+    if (!main) return;
+    const start = main.scrollTop;
+    const onScroll = () => {
+      if (Math.abs(main.scrollTop - start) > threshold) closeRef.current();
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, [open, threshold]);
 }

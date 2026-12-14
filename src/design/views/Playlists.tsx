@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCollapseOnScroll } from "../../lib/hooks";
 import {
   ArrowDown,
   ArrowLeft,
@@ -161,6 +162,7 @@ export function Playlists(p: PlaylistsProps) {
   const [lengthFilter, setLengthFilter] = useState<LengthFilter>("any");
   const [sort, setSort] = useState<PlaylistSort>("updated");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  useCollapseOnScroll(filtersOpen, () => setFiltersOpen(false));
 
   const [view, setViewState] = useState<PlaylistsViewMode>(() =>
     readSaved(PLAYLISTS_VIEW_KEY, ["grid", "compact", "list"] as const, "grid")
