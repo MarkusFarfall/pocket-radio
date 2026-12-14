@@ -22,6 +22,8 @@ export interface WorldGlobeViewProps {
   host: GlobeHostAdapter;
   fullscreen?: boolean;
   onToggleFullscreen?(): void;
+  /** Закрыть глобус: кнопка в ряду управления (Esc обрабатывает хост-оверлей). */
+  onClose?: () => void;
   onSceneHint?(hint: SceneHint): void;
   className?: string;
   /** Начальный запрос поиска города (например, переданный из поиска станций хоста). */
@@ -45,7 +47,7 @@ interface SelectOpts {
 const originOf = (h: Hub): PlayOrigin => ({ hubId: h.id, city: h.name, country: countryName(h.cc), countryCode: h.cc });
 const FIVE_MIN = 60_000;
 
-export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, onSceneHint, className, initialQuery }: WorldGlobeViewProps) {
+export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, onSceneHint, className, initialQuery, onClose }: WorldGlobeViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -563,7 +565,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
       {/* ───────── интерфейс поверх карты ───────── */}
       <div className="pointer-events-none absolute inset-0 z-10 p-3 sm:p-4">
         <div className="flex items-start gap-2">
-          <div className="pointer-events-auto flex w-full max-w-[560px] flex-col gap-2 max-sm:w-[calc(100%-2.75rem)] md:max-w-[min(540px,calc(100%-26rem))]">
+          <div className="pointer-events-auto flex w-full min-w-0 flex-1 max-w-[560px] flex-col gap-2 sm:max-w-[min(560px,calc(100%-13rem))] md:max-w-[min(540px,calc(100%-26rem))]">
             <SearchBox index={index} inputRef={searchRef} initialQuery={initialQuery} onSelect={(h) => selectHub(h.idx, { play: true, ppd: 20 })} />
             <GenreChips genre={genre} onChange={setGenre} />
             <ExpeditionBar
@@ -594,6 +596,11 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
             {onToggleFullscreen && (
               <IconBtn label={fullscreen ? "Свернуть (F)" : "На весь экран (F)"} onClick={onToggleFullscreen}>
                 {fullscreen ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+              </IconBtn>
+            )}
+            {onClose && (
+              <IconBtn label="Закрыть глобус (Esc)" onClick={onClose}>
+                <path d="M18 6 6 18M6 6l12 12" />
               </IconBtn>
             )}
           </div>
@@ -690,7 +697,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
       )}
 
       {toast && (
-        <div role="status" className={cx("pointer-events-none absolute left-1/2 top-[8.5rem] z-30 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full px-4 py-2 text-xs text-white md:top-4", GLASS)}>
+        <div role="status" className={cx("pointer-events-none absolute left-1/2 top-[9.75rem] z-30 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full px-4 py-2 text-xs text-white md:top-4", GLASS)}>
           {toast}
         </div>
       )}

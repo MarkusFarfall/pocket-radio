@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
 import type { PlayStatus } from "../contracts";
 import type { Station } from "../../lib/types";
 import { deleteStation, saveStation } from "../../lib/db";
@@ -171,19 +170,9 @@ export function GlobeOverlay({
     >
       <div ref={boxRef} className={fs ? "fixed inset-0 z-50" : "relative min-h-0 flex-1"}>
         <Suspense fallback={<GlobeSkeleton />}>
-          <WorldGlobeView key={initialQuery ?? ""} host={host} fullscreen={fs} onToggleFullscreen={toggleFs} initialQuery={initialQuery} />
+          {/* Закрытие — в ряду управления вида: плавающий X ложился ровно на «развернуть» */}
+          <WorldGlobeView key={initialQuery ?? ""} host={host} fullscreen={fs} onToggleFullscreen={toggleFs} onClose={onClose} initialQuery={initialQuery} />
         </Suspense>
-
-        {/* Кнопка выхода поверх интерфейса глобуса */}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Закрыть глобус"
-          title="Закрыть глобус (Esc)"
-          className="absolute right-3 top-3 z-[60] grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white/90 backdrop-blur-md transition hover:bg-black/65 active:scale-90 md:right-5 md:top-5"
-        >
-          <X size={18} />
-        </button>
       </div>
     </div>
   );
