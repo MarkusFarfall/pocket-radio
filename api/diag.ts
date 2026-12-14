@@ -9,9 +9,9 @@ export default async function handler(_req: IncomingMessage, res: ServerResponse
   const probes: Array<[string, () => Promise<unknown>]> = [
     ["node:dns", () => import("node:dns")],
     ["node:stream/web", () => import("node:stream/web")],
-    ["netGuard", () => import("../src/lib/netGuard")],
-    ["_net", () => import("./_net")],
-    ["nowplaying", () => import("./nowplaying")],
+    ["netGuard.js", () => import("../src/lib/netGuard.js")],
+    ["_net.js", () => import("./_net.js")],
+    ["_net.ts", () => import("./_net.ts")],
   ];
   for (const [key, load] of probes) {
     try {
