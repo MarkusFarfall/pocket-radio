@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v26"; // P1-оптимизация плеера: delay-стор отдельно от App
+const VERSION = "v27"; // P2-P4: rAF-пауза Ribbon, HLS DVR 1/с, resumePos реже + на паузе/уходе
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";

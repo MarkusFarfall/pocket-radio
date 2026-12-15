@@ -791,6 +791,7 @@ class Engine {
 
   private onPageHide = () => {
     this.markHidden();
+    this.persistResume();
     void this.flush(false);
   };
 
@@ -808,9 +809,12 @@ class Engine {
   private onVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
       this.markHidden();
+      this.persistResume();
       void this.flush(false);
       return;
     }
+    // P3: DVR-монитор на скрытой вкладке молчал — обновляем окно сразу при возврате.
+    if (this.hls && this.state.isLive) this.syncLiveWindow();
     this.recoverAfterBackground();
   };
 
@@ -1102,6 +1106,8 @@ class Engine {
     this.clearPlaylistRetry();
     this.clearInvoluntaryPauseTimer();
     const prevSt = this.state.station;
+    // P4: уходя с выпуска на другую станцию, сохраняем его позицию, не дожидаясь 15-секундного тика.
+    this.persistResume();
     const prevWasAudible =
       this.wasPlaying &&
       !this.audio.paused &&
@@ -1384,6 +1390,8 @@ class Engine {
     this.hiddenWhilePlaying = false;
     this.interruptedWhilePlaying = false;
     if (!this.state.station) return;
+    // P4: пауза — надёжная точка сохранения позиции выпуска (тик onTime стал реже — 15 с).
+    this.persistResume();
     const fb = this.state.fallback;
     if (fb) {
       this.fallbackStop?.(false);
@@ -1715,10 +1723,12 @@ class Engine {
       const rewindable = Math.max(0, cur - start);
       const windowSec = Math.max(0, end - start);
       const atLiveEdge = !this.hlsDetachedFromLive && ahead <= 4.5 && !this.audio.paused;
+      // P3: 0.1 с — как в delayBuffer.emitSnapshot; стор не уведомляет, пока значения не изменились.
+      const r1 = (v: number) => Math.round(v * 10) / 10;
       this.setDelayState({
-        ahead,
-        rewindable,
-        windowSec,
+        ahead: r1(ahead),
+        rewindable: r1(rewindable),
+        windowSec: r1(windowSec),
         target: 0,
         priming: false,
         atLiveEdge,
@@ -1733,8 +1743,10 @@ class Engine {
         this.stopHlsDvrMonitor();
         return;
       }
+      // P3: на скрытой вкладке окно DVR никому не видно — не тикаем; догоним при возврате (onVisibilityChange).
+      if (document.hidden) return;
       this.syncLiveWindow();
-    }, 500);
+    }, 1000);
   }
 
   private stopHlsDvrMonitor() {
@@ -2718,7 +2730,7 @@ class Engine {
     const dur = isFinite(a.duration) ? a.duration : 0;
     this.setTime({ position: a.currentTime, duration: dur });
     const st = this.state.station;
-    if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 5000 && a.currentTime > 1) {
+    if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 15000 && a.currentTime > 1) {
       this.lastResumeSave = Date.now();
       void db.stations.update(st.id, { resumePos: Math.floor(a.currentTime), resumeUpdatedAt: Date.now() }).then((updated) => {
         if (updated && !st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
@@ -2734,6 +2746,21 @@ class Engine {
       }
     }
   };
+
+  /** P4: записать позицию выпуска/подкаста в IndexedDB — на паузе, уходе со страницы и скрытии вкладки.
+   *  В onTime теперь реже (15 с вместо 5 с), так что данные не теряются, а запись IDB втрое реже. */
+  private persistResume() {
+    const st = this.state.station;
+    if (!st || this.state.isLive) return;
+    const pos = this.audio.currentTime;
+    if (!Number.isFinite(pos) || pos <= 1) return;
+    if (Date.now() - this.lastResumeSave < 1000) return;
+    this.lastResumeSave = Date.now();
+    void db.stations.update(st.id, { resumePos: Math.floor(pos), resumeUpdatedAt: Date.now() }).then((updated) => {
+      if (updated && !st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
+    });
+    this.progressSink?.(st, pos);
+  }
 
   private fail(msg: string, my: number, log = true) {
     if (my !== this.token) return;

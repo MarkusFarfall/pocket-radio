@@ -56,19 +56,45 @@ export function Ribbon({ active, loading, height = 56, className, thin }: { acti
       }
       return d;
     };
-    const frame = (now: number) => {
+    const paint = () => {
+      const s = st.current;
+      a.current?.setAttribute("d", draw(s.t, 1, s.amp));
+      b.current?.setAttribute("d", draw(s.t + 1.7, 0.8, s.amp * 0.7));
+    };
+    // P2: на паузе волна затухает до плоской линии — дальше rAF-цикл не крутим (экономия батареи).
+    const still = () => !active && !loading && st.current.amp < 0.01;
+    function schedule() {
+      if (raf || document.hidden || reduced()) return;
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function frame(now: number) {
+      raf = 0;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const s = st.current;
       const target = loading ? 0.25 + 0.2 * Math.sin(now / 260) : active ? 1 : 0.0;
       s.amp += (target - s.amp) * Math.min(1, dt * 4);
       s.t += dt * (active ? 1.5 : loading ? 2.2 : 0.2);
-      a.current?.setAttribute("d", draw(s.t, 1, s.amp));
-      b.current?.setAttribute("d", draw(s.t + 1.7, 0.8, s.amp * 0.7));
-      if (!reduced()) raf = requestAnimationFrame(frame);
+      paint();
+      if (!still()) schedule();
+    }
+    // Скрытая вкладка: кадры не нужны, возобновляем цикл при возврате.
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else schedule();
     };
-    if (reduced()) { st.current.amp = active ? 0.8 : 0; frame(performance.now()); } else raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (reduced()) {
+      st.current.amp = active ? 0.8 : 0;
+      paint();
+    } else schedule();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      cancelAnimationFrame(raf);
+    };
   }, [active, loading, height]);
   return (
     <svg viewBox={`0 0 600 ${height}`} preserveAspectRatio="none" className={cn("block w-full overflow-visible", className)} style={{ height }} aria-hidden>
