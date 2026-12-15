@@ -1,0 +1,40 @@
+# Changelog
+
+Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
+
+## v21 — 15.12.2026
+
+### Added
+- CI: job `test` — «ядро» Playwright-спек (text, sync-utils, stats-utils, equalizer-engine, player-timers, archive-cdda) на каждый push/PR с кэшем браузеров; `npm run lint` в job `check`.
+- Живой ESLint: `eslint` + `typescript-eslint` + `eslint-plugin-react-hooks` в devDependencies, скрипт `lint`.
+
+### Fixed
+- 9 pre-existing ошибок линта (no-unused-expressions, prefer-const, неиспользуемые переменные).
+- `tests/player-timers.spec.ts` переписан: старый падал (`expect(...).first is not a function`) — теперь проверяет идемпотентность `ensureTimers()`.
+
+### Changed
+- README: 26 спецификаций / ~116 тестов, описание CI-ядра.
+
+## v20 — 15.12.2026
+
+### Added
+- **Папки каталога** (нативные, не плейлисты): тип `StationFolder`, settings-ключ `stationFolders` (`getStationFolders/createStationFolder/deleteStationFolder/foldStations`), членство `Station.groupIds?: string[]`; чипы папок в ленте быстрых фильтров со счётчиками; модал «Папки каталога» (создать/удалить/отфильтровать); «В папку» и «Из папки» в панели выбора; фильтр списка по папке.
+- **Undo массового удаления**: удаление из Каталога без ConfirmDialog, но с тостом «Вернуть» (`deleteStationsReturn` + `restoreStations`).
+- **Похожие станции** в Stage: вкладка «Похожие» (жанр ×3, теги, город ×2, страна; топ-8, без VOD).
+- Подсказка «Зажмите карточку, чтобы выбрать несколько станций» — один раз на устройстве (`pr.hint.longpress`).
+
+## v19 — 15.12.2026
+
+### Added
+- Тост «Продолжить: „{станция}“?» с кнопкой «Слушать» после перезагрузки (если «Автозапуск последней станции» выключен) — аудит H-4.
+
+### Changed
+- Один акцентный CTA: «＋ Добавить» в Каталоге стал тихой кнопкой (главный — «＋ Станция» в топбаре) — аудит H-3.
+- Модалка входа: «Продолжить без аккаунта» — главная кнопка, форма входа — вторичная — аудит H-2.
+
+## v18 — 15.12.2026
+
+### Fixed
+- Dev: `Engine.ensureTimers()` — интервалы статистики (10 c) и health-чек (5 c) переживают StrictMode/HMR-фейковый unmount (аудит H-1, M-2).
+- SW: `icon-512.jpg` добавлен в PRECACHE — логотип в сайдбаре больше не бьётся офлайн (аудит M-1).
+- Stage: шапка «Сейчас играет» показывает имя станции/трек, а не «Каталог» (аудит M-4); убран дубль «В ЭФИРЕ» рядом с LiveBadge (аудит M-3).
