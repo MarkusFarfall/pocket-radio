@@ -189,11 +189,14 @@ function fail(res: VercelResponse, status: number, error: string) {
 }
 
 function actionOf(req: VercelRequest): string {
-  const fromQuery = req.query?.action;
-  if (typeof fromQuery === "string" && fromQuery) return fromQuery;
-  if (Array.isArray(fromQuery) && fromQuery[0]) return fromQuery[0];
-  const url = new URL(req.url ?? "/", "http://localhost");
-  return url.pathname.match(/radio-browser\/([^/?]+)/)?.[1] ?? "";
+  // rewrite /api/radio-browser/:path* -> /api/radio-browser-gw?path=:path*
+  // клиент зовёт /api/radio-browser/json/<action>?… → action = второй сегмент
+  const raw = req.query?.path;
+  const segs = (Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [])
+    .flatMap((x) => x.split("/"))
+    .filter(Boolean);
+  if (segs[0] !== "json") return "";
+  return segs[1] ?? "";
 }
 
 function queryOf(req: VercelRequest): URLSearchParams {
