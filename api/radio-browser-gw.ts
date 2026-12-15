@@ -190,18 +190,21 @@ function fail(res: VercelResponse, status: number, error: string) {
 
 function actionOf(req: VercelRequest): string {
   // rewrite /api/radio-browser/:path* -> /api/radio-browser-gw?path=:path*
-  // клиент зовёт /api/radio-browser/json/<action>?… → action = второй сегмент
-  const raw = req.query?.path;
-  const segs = (Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [])
-    .flatMap((x) => x.split("/"))
-    .filter(Boolean);
+  // клиент зовёт /api/radio-browser/json/<action>?… → action = второй сегмент.
+  // req.query в этом рантайме не надёжно — читаем req.url.
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const segs = (url.searchParams.get("path") ?? "").split("/").filter(Boolean);
   if (segs[0] !== "json") return "";
   return segs[1] ?? "";
 }
 
 function queryOf(req: VercelRequest): URLSearchParams {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.search) return url.searchParams;
+  if (url.search) {
+    const params = url.searchParams;
+    params.delete("path");
+    return params;
+  }
   const q = req.query;
   if (!q) return new URLSearchParams();
   const params = new URLSearchParams();
