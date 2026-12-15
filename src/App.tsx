@@ -45,6 +45,7 @@ import { enrichStationMeta } from "./lib/radiobrowser";
 import { shareWithRadioBrowser } from "./lib/radiobrowser";
 import { installStarter } from "./lib/starter";
 import { surpriseFromCatalog } from "./lib/surprise";
+import { buildPersonalSeeds } from "./lib/infiniteFeed";
 import { startSync, syncAvailable } from "./lib/sync";
 import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
@@ -157,6 +158,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const inlinePlayerOpen = useInlinePlayer();
   const offlineOffer = useOfflineOffer();
   const recoveryOffer = useRecoveryOffer();
+
+  /** Персональные семена «Микса»: жанры избранных/недавних станций → жанры Audius. */
+  const feedPersonal = useMemo(() => buildPersonalSeeds(stations)?.music, [stations]);
 
   const [stageOpen, setStageOpen] = useState(false);
   const [globeOpen, setGlobeOpen] = useState(false);
@@ -1039,6 +1043,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     isAdded={isAddedDraft}
                     onGlobeSearch={(query) => openGlobe(query)}
                     feedSearch={feedSearch}
+                    feedPersonal={feedPersonal}
                     onAddDrafts={handleAddDrafts}
                     onToggleDraft={handleToggleDraft}
                     onPreview={handlePreviewDraft}

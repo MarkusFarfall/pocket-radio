@@ -38,6 +38,7 @@ import {
   type FeedContentFilter,
   type FeedDurationFilter,
   type FeedFormatFilter,
+  type FeedPersonalSeeds,
   type FeedItem,
   type FeedOfflineFilter,
   type FeedSortMode,
@@ -69,6 +70,8 @@ export interface InfiniteFeedProps {
   feedQueryNonce?: number;
   /** Открыть глобус с поиском города по запросу. */
   onGlobeSearch?: (query: string) => void;
+  /** Персональные семена «Микса» из избранных/недавних станций (англ. жанры Audius). */
+  personalSeeds?: string[];
 }
 
 const SOURCE_LABELS: [FeedSourceId, string][] = [
@@ -165,6 +168,7 @@ export function InfiniteFeed({
   initialFeedQuery,
   feedQueryNonce,
   onGlobeSearch,
+  personalSeeds,
 }: InfiniteFeedProps) {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -197,9 +201,15 @@ export function InfiniteFeed({
     return () => clearTimeout(t);
   }, [q]);
 
+  const personal = useMemo<FeedPersonalSeeds | undefined>(
+    () => (personalSeeds && personalSeeds.length ? { music: personalSeeds } : undefined),
+    [personalSeeds]
+  );
+  const personalKey = personal ? personal.music.join(",") : "";
+
   const sessionKey = useMemo(
-    () => [debouncedQ.toLowerCase(), category, content, country, [...sources].sort().join(",")].join("|"),
-    [debouncedQ, category, content, country, sources]
+    () => [debouncedQ.toLowerCase(), category, content, country, [...sources].sort().join(","), personalKey].join("|"),
+    [debouncedQ, category, content, country, sources, personalKey]
   );
 
   const cachedSession = getSavedFeedSession(sessionKey);
@@ -243,6 +253,7 @@ export function InfiniteFeed({
             content,
             country,
             sources,
+            personal,
           },
           cursorRef.current,
           ctl.signal
@@ -251,7 +262,7 @@ export function InfiniteFeed({
 
         // Прогреваем следующую порцию заранее: доскролл откроется мгновенно
         if (res.hasMore && offlineFilter !== "cached") {
-          prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources }, cursorRef.current);
+          prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources, personal }, cursorRef.current);
         }
 
         setItems((prev) => {
@@ -278,7 +289,7 @@ export function InfiniteFeed({
         }
       }
     },
-    [online, debouncedQ, category, content, country, sources, sessionKey, offlineFilter]
+    [online, debouncedQ, category, content, country, sources, personal, sessionKey, offlineFilter]
   );
 
   // Перезапуск потока при смене поискового запроса, темы, типа контента или источников

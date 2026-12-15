@@ -86,6 +86,8 @@ export interface DiscoverProps extends ViewProps {
   onGlobeSearch?: (query: string) => void;
   /** Поиск исполнителя из плеера/треков: вкладка ленты открывается с этим запросом. */
   feedSearch?: { q: string; nonce: number } | null;
+  /** Персональные семена «Микса»: жанры избранных/недавних станций (англ. жанры Audius). */
+  feedPersonal?: string[];
 }
 
 export function Discover(p: DiscoverProps) {
@@ -192,6 +194,7 @@ export function Discover(p: DiscoverProps) {
             onGlobeSearch={p.onGlobeSearch}
             initialFeedQuery={p.feedSearch?.q}
             feedQueryNonce={p.feedSearch?.nonce}
+            personalSeeds={p.feedPersonal}
           />
         )}
         {sub === "packs" && <Packs {...p} />}

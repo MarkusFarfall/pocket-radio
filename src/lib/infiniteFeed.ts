@@ -16,6 +16,58 @@ export type FeedOfflineFilter = "all" | "downloadable" | "cached";
 export type FeedSortMode = "smart" | "fresh" | "short_first" | "long_first";
 export type FeedSourceId = "podcasts" | "audius" | "openverse" | "ia" | "commons";
 
+/**
+ * Музыкальные предпочтения пользователя для персонального «Микса» (жанры избранных/недавних станций).
+ * Передаются в конфиг ленты как есть — строки seed-запросов, а не id.
+ */
+export interface FeedPersonalSeeds {
+  /** Англоязычные жанры Audius из избранных/недавних станций (Electronic, Jazz, Ambient…). */
+  music: string[];
+}
+
+/** Русские жанры станций → английские жанры Audius (для genre-фильтра и seed-запросов). */
+const AUDIUS_GENRE_BY_STATION_GENRE: Record<string, string> = {
+  "электроника": "Electronic",
+  "джаз": "Jazz",
+  "эмбиент / чилаут": "Ambient",
+  "хип-хоп": "Hip-Hop/Rap",
+  "рок": "Rock",
+  "метал": "Metal",
+  "поп": "Pop",
+  "ретро": "Disco",
+  "инди": "Alternative",
+  "классика": "Classical",
+  "блюз": "Blues",
+  "кантри": "Country",
+  "регги": "Reggae",
+  "фолк": "Folk",
+  "фанк": "Funk",
+  "саундтрек": "Soundtrack",
+  "латиноамериканская музыка": "Latin",
+};
+
+/** Жанр станции (рус.) → жанр Audius (англ.), если известен. */
+export function audiusGenreForStationGenre(genre: string): string | undefined {
+  return AUDIUS_GENRE_BY_STATION_GENRE[genre.trim().toLowerCase()];
+}
+
+/**
+ * Персональные семена «Микса»: жанры избранных (и, если их мало, недавних) станций → жанры Audius.
+ * Пустой список — «Микс» остаётся тематическим по категории.
+ */
+export function buildPersonalSeeds(stations: ReadonlyArray<{ genre?: string; favorite?: boolean; lastPlayedAt?: number; kind?: string }>): FeedPersonalSeeds | undefined {
+  const ranked = [...stations]
+    .filter((s) => s.genre && s.kind !== "vod")
+    .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0));
+  const out: string[] = [];
+  for (const st of ranked) {
+    const g = audiusGenreForStationGenre(st.genre ?? "");
+    if (g && !out.includes(g)) out.push(g);
+    if (out.length >= 3) break;
+  }
+  return out.length ? { music: out } : undefined;
+}
+
 export const ALL_FEED_SOURCES: FeedSourceId[] = ["podcasts", "audius", "openverse", "ia", "commons"];
 
 export interface FeedCategoryDef {
@@ -256,6 +308,8 @@ export interface FeedQueryConfig {
   content: FeedContentFilter;
   country: string;
   sources: FeedSourceId[];
+  /** Персональные семена из избранного: жанры любимых станций (музыка) и темы (подкасты). */
+  personal?: FeedPersonalSeeds;
 }
 
 export interface FeedCursor {
@@ -339,16 +393,27 @@ function mapShowToFeed(s: Show, country: string): FeedItem {
   };
 }
 
+/** Подпись лицензии/прав: без шумных «All rights reserved» — в ленте нужна строка, которая что-то значит. */
+function licenseLine(t: DiscoveredMusicTrack): string {
+  const raw = (t.licenseName ?? "").trim();
+  if (!raw) return "";
+  if (/all rights reserved/i.test(raw)) return t.provider === "audius" ? "Audius" : "";
+  return raw.replace(/^All rights reserved$/i, "").trim();
+}
+
 function mapTrackToFeed(t: DiscoveredMusicTrack): FeedItem {
   const canDl = t.provider !== "audius" || audiusCanDownload(t);
+  const provider = t.provider === "audius" ? "Audius" : t.provider === "openverse" ? t.providerName.replace(/\s*·\s*Openverse$/i, "") || "Openverse" : "Wikimedia";
+  const parts = [t.provider === "audius" ? provider : t.providerName, licenseLine(t)].filter(Boolean);
+  const uniq = [...new Set(parts)];
   return {
     uid: `tr:${t.id}`,
     kind: "track",
     sourceId: t.provider,
-    sourceLabel: t.provider === "audius" ? "Audius" : t.provider === "openverse" ? t.providerName.replace(/\s*·\s*Openverse$/i, "") || "Openverse" : "Wikimedia",
+    sourceLabel: provider,
     title: t.title,
     subtitle: t.creator || t.providerName,
-    description: [t.providerName, t.licenseName].filter(Boolean).join(" · "),
+    description: uniq.join(" · "),
     art: t.logo,
     durationSec: t.duration ?? 0,
     publishedAt: "",
@@ -447,7 +512,8 @@ const batchInFlight = new Map<string, Promise<FeedBatchResult>>();
 const BATCH_CACHE_LIMIT = 24;
 
 function batchCacheKey(cfg: FeedQueryConfig, step: number): string {
-  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), step].join("|");
+  const personal = cfg.personal ? cfg.personal.music.join(",") : "";
+  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), personal, step].join("|");
 }
 
 function rememberBatch(key: string, value: FeedBatchResult) {
@@ -556,14 +622,21 @@ export async function fetchNextFeedBatch(
   }
 
   if (wantMusic) {
-    const musicTerm = q || musDeck[step % musDeck.length];
+    // Персональный «Микс»: каждый третий шаг берёт жанр из избранных/недавних станций пользователя
+    const personalMusic = !q && cfg.personal?.music.length ? cfg.personal.music : [];
+    const personalStep = personalMusic.length > 0 && step % 3 === 2;
+    const personalTerm = personalStep ? personalMusic[Math.floor(step / 3) % personalMusic.length] : "";
+    const musicTerm = q || personalTerm || musDeck[step % musDeck.length];
     const musicPage = q ? step + 1 : Math.floor(step / musDeck.length) + 1;
     const altMusicTerm = !q ? musDeck[(step + 3) % musDeck.length] : "";
+    // Жанр Audius для genre-фильтра: только у известных жанров (электроника/джаз/эмбиент/…)
+    const audiusGenre = !q ? audiusGenreForStationGenre(personalTerm) ?? audiusGenreForStationGenre(musicTerm) : undefined;
 
     if (activeSources.has("audius")) {
       trJobs.push(
-        searchAudiusTracks({ text: musicTerm, page: musicPage, limit: 22, signal })
-          .then((r) => r.tracks.map(mapTrackToFeed))
+        searchAudiusTracks({ text: musicTerm, page: musicPage, limit: 22, signal, sort: "popular", genre: audiusGenre })
+          // «Лента» ≠ «всё подряд»: живые сеты длиннее 20 минут оставляем для точечного поиска
+          .then((r) => r.tracks.filter((t) => !(t.duration && t.duration > 20 * 60)).map(mapTrackToFeed))
           .catch(() => [])
       );
     }
@@ -617,8 +690,23 @@ export async function fetchNextFeedBatch(
     return { items: [], hasMore: true };
   }
 
-  const uniqueEps = registerUnique(cursor, epGroups.flat());
-  const uniqueTracks = registerUnique(cursor, trGroups.flat());
+  // Ранжирование порции: свежие выпуски выше старых, популярные треки выше случайных.
+  const flatEps = epGroups.flat().sort((a, b) => {
+    const da = a.kind === "episode" ? a.publishedAt : "";
+    const db = b.kind === "episode" ? b.publishedAt : "";
+    if (da && db) return db.localeCompare(da);
+    if (da) return -1;
+    if (db) return 1;
+    return 0;
+  });
+  const flatTracks = trGroups.flat().sort((a, b) => {
+    const pa = a.kind === "track" ? a.track.popularity ?? 0 : 0;
+    const pb = b.kind === "track" ? b.track.popularity ?? 0 : 0;
+    return pb - pa;
+  });
+
+  const uniqueEps = registerUnique(cursor, flatEps);
+  const uniqueTracks = registerUnique(cursor, flatTracks);
   const uniqueSpots = registerUnique(cursor, spotGroups.flat());
 
   const merged = interleaveBuckets(uniqueEps, uniqueTracks, uniqueSpots);

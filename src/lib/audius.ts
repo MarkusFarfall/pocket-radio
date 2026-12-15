@@ -29,6 +29,9 @@ interface AudiusTrack {
   is_delete?: boolean;
   is_available?: boolean;
   play_count?: number;
+  favorite_count?: number;
+  repost_count?: number;
+  release_date?: string;
   license?: string;
   user?: AudiusUser;
   artists?: AudiusUser[];
@@ -56,11 +59,22 @@ export function markAudiusTrackDead(id: string) {
   deadAudiusTracks.add(id.replace(/^audius:/, ""));
 }
 
+/**
+ * «Мусорные» названия из открытых загрузок Audius: type beat, бесплатные биты, ремикс-паки.
+ * Это служебные демо продюсеров — в ленте они выглядят как спам и вытесняют реальные треки.
+ */
+const JUNK_TITLE = /(type\s*beat|free\s*(beat|download)|beat\s*tag|remix\s*pack|drum\s*kit|loop\s*kit|midi\s*kit|for\s*sale)/i;
+
+export function isJunkAudiusTitle(title: string): boolean {
+  return JUNK_TITLE.test(title);
+}
+
 function mapTrack(track: AudiusTrack): DiscoveredMusicTrack | null {
   if (!track?.id || !track.title) return null;
   if (track.is_streamable === false || track.is_unlisted === true || track.is_delete === true || track.is_available === false) return null;
   const creator = creatorOf(track);
   const title = fixText(track.title);
+  if (isJunkAudiusTitle(title)) return null;
   const landingUrl = track.permalink ? `https://audius.co${track.permalink.startsWith("/") ? "" : "/"}${track.permalink}` : "https://audius.co";
   return {
     id: `audius:${track.id}`,
@@ -83,6 +97,7 @@ function mapTrack(track: AudiusTrack): DiscoveredMusicTrack | null {
     filetype: "audio/mpeg",
     // Офлайн-копия — только если автор явно разрешил скачивание.
     canDownload: track.is_downloadable === true,
+    popularity: track.play_count ?? 0,
   };
 }
 
@@ -92,6 +107,10 @@ export interface AudiusSearchOptions {
   limit?: number;
   /** Для поиска релиза: названия треков должны пересечься с названием альбома. */
   strict?: { artist: string; title: string };
+  /** Ранжирование у Audius: popular (по прослушиваниям) — по умолчанию, relevant — для strict-поиска релиза. */
+  sort?: "popular" | "relevant" | "latest";
+  /** Жанр Audius (Electronic, Jazz, Ambient…): сужает выдачу и убирает случайные жанры. */
+  genre?: string;
   signal?: AbortSignal;
 }
 
@@ -122,8 +141,10 @@ export async function searchAudiusTracks(options: AudiusSearchOptions): Promise<
     app_name: APP,
     limit: String(limit),
     offset: String((page - 1) * limit),
-    sort_method: "relevant",
+    // Лента: популярные треки вместо «relevant» — иначе в топе случайные type beat'ы.
+    sort_method: options.sort ?? (options.strict ? "relevant" : "popular"),
   });
+  if (options.genre) params.set("genre", options.genre);
   const response = await fetch(`${API}/tracks/search?${params}`, {
     signal: options.signal,
     headers: { Accept: "application/json" },

@@ -15,6 +15,8 @@ export interface DiscoveredMusicTrack extends PlaylistItem {
   filetype: string;
   /** false — автор источника запретил скачивание; слушать можно, офлайн-копию делать нельзя. */
   canDownload?: boolean;
+  /** Популярность у источника (Audius play_count) — для ранжирования ленты. */
+  popularity?: number;
 }
 
 export interface DiscoveredMusicPage {
