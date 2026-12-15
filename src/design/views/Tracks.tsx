@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2 } from "lucide-react";
 import { saveTrack } from "../../lib/db";
 import { player, usePlayer, usePlayerTime } from "../../lib/player";
+import { artistOfMeta } from "../../lib/text";
 import { setInlinePlayer } from "../../lib/inlinePlayer";
 import { itemStationId, itemToStation } from "../../lib/playlistModel";
 import {
@@ -81,6 +82,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   const [modalAlbum, setModalAlbum] = useState<Album | null>(null);
 
   const pState = usePlayer();
+  const npArtist = artistOfMeta(pState.meta);
   const p: "idle" | "loading" | "playing" | "paused" | "error" =
     pState.status === "buffering" ? "loading" : pState.status;
 
@@ -325,6 +327,19 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
             Найти
           </button>
         </div>
+        {npArtist && (
+          <button
+            type="button"
+            className="mt-2 flex w-full items-center gap-2 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-left text-sm font-semibold text-muted transition hover:border-tint hover:text-ink active:scale-[0.99]"
+            onClick={() => {
+              setQuery(npArtist);
+              void runSearch(npArtist);
+            }}
+          >
+            <Search size={15} className="shrink-0 text-tint" />
+            Играет «{npArtist}» — найти в архиве
+          </button>
+        )}
 
         {searchNote && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">

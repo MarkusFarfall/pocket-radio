@@ -125,3 +125,10 @@ export function fixText(raw: string | undefined | null): string {
 export function bestText(...variants: string[]): string {
   return variants.map(fixText).filter(Boolean).sort((a, b) => badness(a) - badness(b) || b.length - a.length)[0] ?? "";
 }
+/** Исполнитель для поиска: отдельное поле метаданных или «Исполнитель — Трек» из названия эфира. */
+export function artistOfMeta(meta?: { title?: string; artist?: string } | null): string | null {
+  const a = (meta?.artist ?? "").trim();
+  if (a) return a;
+  const parts = (meta?.title ?? "").trim().split(/\s+[-\u2013\u2014]\s+/);
+  return parts.length >= 2 && parts[0].trim() ? parts[0].trim() : null;
+}

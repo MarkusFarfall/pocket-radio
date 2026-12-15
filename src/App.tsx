@@ -153,6 +153,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [stageOpen, setStageOpen] = useState(false);
   const [globeOpen, setGlobeOpen] = useState(false);
   const [globeQuery, setGlobeQuery] = useState<string | undefined>(undefined);
+  const [feedSearch, setFeedSearch] = useState<{ q: string; nonce: number } | null>(null);
+  /** Поиск исполнителя играющего/сохранённого трека в ленте: открывает «Найти» с запросом. */
+  const openFeedSearch = useCallback((q: string) => {
+    setFeedSearch({ q, nonce: Date.now() });
+    setTab("discover");
+  }, []);
   const openGlobe = useCallback((query?: string) => {
     setGlobeQuery(query);
     setGlobeOpen(true);
@@ -979,6 +985,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     {...viewProps}
                     isAdded={isAddedDraft}
                     onGlobeSearch={(query) => openGlobe(query)}
+                    feedSearch={feedSearch}
                     onAddDrafts={handleAddDrafts}
                     onToggleDraft={handleToggleDraft}
                     onPreview={handlePreviewDraft}
@@ -1023,6 +1030,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         origin={origin}
         onClose={() => setStageOpen(false)}
         onGoSource={handleGoSource}
+        onSearchArtist={openFeedSearch}
         baseSnap={baseSnap}
         a={actions}
         onEqualizer={handleOpenEqualizer}

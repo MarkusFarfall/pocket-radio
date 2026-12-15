@@ -3,8 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, RotateCcw, RotateCw,
-  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X,
-} from "lucide-react";
+  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X, Search } from "lucide-react";
 import { player } from "../../lib/player";
 import { resilience } from "../../lib/resilience";
 import type { RecognizedTrackPayload } from "../../../api/recognize";
@@ -28,6 +27,7 @@ import { toast } from "../ui/Modal";
 import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
 import { useOverlayStep } from "../../lib/appHistory";
+import { artistOfMeta } from "../../lib/text";
 import { useOverlayLock } from "../ui/overlayKernel";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
@@ -84,6 +84,8 @@ export interface StageProps {
   onAddToCatalog: (s: Station) => void;
   onPlayStation: (s: Station) => void;
   onGoSource?: () => void;
+  /** Найти исполнителя играющего трека в ленте («Найти»). */
+  onSearchArtist?: (q: string) => void;
 }
 
 const clipOf = (r: DOMRect | null) =>
@@ -316,6 +318,8 @@ export function Stage(props: StageProps) {
   const error = p.status === "error";
   const title = p.meta?.title || s.name;
   const artist = p.meta?.title ? p.meta.artist || s.name : p.isLive ? "Прямой эфир" : s.genre;
+  // настоящий исполнитель для поиска: отдельное поле или «Исполнитель — Трек»
+  const artistQuery = artistOfMeta(p.meta);
   const stageDynActive = ap.dynamicBg;
 
   const stageStyle: React.CSSProperties = {
@@ -674,6 +678,15 @@ export function Stage(props: StageProps) {
               </div>
               <h1 key={title} className="line-clamp-3 font-display text-[1.65rem] font-bold leading-[1.1] tracking-[-0.035em] lg:text-[2.7rem]" style={{ animation: "rise .5s var(--ease) both" }}>{title}</h1>
               <p className="mt-2 truncate text-[1.05rem] font-medium opacity-70 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
+              {artistQuery && props.onSearchArtist && (
+                <button
+                  type="button"
+                  onClick={() => props.onSearchArtist?.(artistQuery)}
+                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-current/25 bg-current/10 px-4 py-2 text-[0.85rem] font-bold opacity-90 transition hover:opacity-100 active:scale-[0.97]"
+                >
+                  <Search size={15} /> Найти «{artistQuery}» в ленте
+                </button>
+              )}
               {/* Аудит №24: при ошибке — явные действия вместо автоперебора станций */}
               {error && (
                 <div className="mt-3 flex flex-wrap items-start gap-2">

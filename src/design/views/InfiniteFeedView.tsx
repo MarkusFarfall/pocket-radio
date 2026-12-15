@@ -63,6 +63,10 @@ export interface InfiniteFeedProps {
   activeStation?: Station | null;
   playStatus?: PlayStatus;
   initialContent?: FeedContentFilter;
+  /** Запрос из плеера/треков («найти исполнителя») — подставляется в поиск ленты. */
+  initialFeedQuery?: string;
+  /** Меняет значение → запрос подставляется заново. */
+  feedQueryNonce?: number;
   /** Открыть глобус с поиском города по запросу. */
   onGlobeSearch?: (query: string) => void;
 }
@@ -158,6 +162,8 @@ export function InfiniteFeed({
   activeStation,
   playStatus,
   initialContent = "all",
+  initialFeedQuery,
+  feedQueryNonce,
   onGlobeSearch,
 }: InfiniteFeedProps) {
   const [q, setQ] = useState("");
@@ -179,6 +185,12 @@ export function InfiniteFeed({
   useEffect(() => {
     setContent(initialContent);
   }, [initialContent]);
+
+  // «Найти исполнителя» из плеера: подставляем запрос в поиск ленты
+  useEffect(() => {
+    if (feedQueryNonce) setQ(initialFeedQuery ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedQueryNonce]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQ(q.trim()), q.trim() ? 320 : 20);

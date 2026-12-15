@@ -84,6 +84,8 @@ export interface DiscoverProps extends ViewProps {
   nowMetaTitle?: string | null;
   /** Открыть глобус с поиском города по запросу из ленты. */
   onGlobeSearch?: (query: string) => void;
+  /** Поиск исполнителя из плеера/треков: вкладка ленты открывается с этим запросом. */
+  feedSearch?: { q: string; nonce: number } | null;
 }
 
 export function Discover(p: DiscoverProps) {
@@ -93,6 +95,10 @@ export function Discover(p: DiscoverProps) {
   useEffect(() => {
     safeStorage.removeItem("radio.discoverTab");
   }, []);
+
+  useEffect(() => {
+    if (p.feedSearch?.nonce) setSub("feed");
+  }, [p.feedSearch?.nonce]);
 
   const jumpToFeed = (preset: FeedContentFilter) => {
     setFeedPreset(preset);
@@ -184,6 +190,8 @@ export function Discover(p: DiscoverProps) {
             playStatus={p.playStatus}
             initialContent={feedPreset}
             onGlobeSearch={p.onGlobeSearch}
+            initialFeedQuery={p.feedSearch?.q}
+            feedQueryNonce={p.feedSearch?.nonce}
           />
         )}
         {sub === "packs" && <Packs {...p} />}
