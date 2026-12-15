@@ -132,6 +132,9 @@ function mapError(status: number, data: unknown): AuthError {
   if (status >= 500) {
     return new AuthError("unknown", "Сервер аккаунтов недоступен, попробуйте позже");
   }
+  if (/invalid api key|invalid_api_key/i.test(raw) || code === "invalid_api_key") {
+    return new AuthError("unsupported", "Сборка сайта содержит устаревший ключ сервера аккаунтов — нужен новый деплой после обновления переменных");
+  }
   if (status === 401 || status === 403) return new AuthError("credentials", "Сессия недействительна. Войдите снова");
   if (raw) return new AuthError("unknown", "Сервер аккаунтов ответил ошибкой, попробуйте позже");
   return new AuthError("unknown", `Ошибка сервера (${status})`);
