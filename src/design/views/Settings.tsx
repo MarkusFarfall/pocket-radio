@@ -16,7 +16,7 @@ import { importFile, importText, importUrl } from "../../lib/importer";
 import { download, exportM3U } from "../../lib/m3u";
 import { cacheSupported, removeVod, storageEstimate } from "../../lib/offline";
 import { offlineLibrary } from "../../lib/offlineLibrary";
-import { player, usePlayer } from "../../lib/player";
+import { player, usePlayer, usePlayerDelay } from "../../lib/player";
 import { getAuddToken, setAuddToken } from "../../lib/trackRecognizer";
 import { resilience, setResilience, useResilience, type RecoveryMode } from "../../lib/resilience";
 import { pullFromCloud, pushToCloud, setAutoSync, syncAvailable, syncNow, useSyncState } from "../../lib/sync";
@@ -765,6 +765,7 @@ function Appearance() {
 /* -------------------------------- Плеер -------------------------------- */
 function Playback({ onEqualizer }: { onEqualizer: () => void }) {
   const pl = usePlayer();
+  const dl = usePlayerDelay();
   const prefs = useAppPrefs();
   const [auddKey, setAuddKey] = useState(() => getAuddToken());
 
@@ -833,10 +834,10 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
           title="Предварительный запас эфира"
           desc={
             pl.delaySec
-              ? pl.delay
-                ? pl.delay.priming
-                  ? `Набираем буфер: ${Math.round(pl.delay.ahead)} из ${pl.delay.target} с`
-                  : `Эфир идёт с запасом ${Math.round(pl.delay.ahead)} с — сбои сети почти не слышны`
+              ? dl
+                ? dl.priming
+                  ? `Набираем буфер: ${Math.round(dl.ahead)} из ${dl.target} с`
+                  : `Эфир идёт с запасом ${Math.round(dl.ahead)} с — сбои сети почти не слышны`
                 : `Эфир стартует с запасом ${pl.delaySec} с — сбои сети почти не слышны`
               : "0 с — мгновенный старт станции, а буфер «Машины времени» копится позади вас по мере прослушивания"
           }

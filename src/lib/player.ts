@@ -86,17 +86,6 @@ export interface PlayerState {
   noAutoSkip: boolean;
   /** Длительность плавного кроссфейда при переключении станций и треков (0 — выкл). */
   crossfadeSec: number;
-  /** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
-  delay: {
-    ahead: number;
-    rewindable: number;
-    windowSec: number;
-    target: number;
-    priming: boolean;
-    atLiveEdge: boolean;
-    /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
-    detached?: boolean;
-  } | null;
   /** Сохранённый плейлист, из которого запущен трек; используется для прямого перехода по id. */
   sourcePlaylistId: string | null;
   /** Контекст открытого списка/альбома до его сохранения; живёт только в текущей сессии. */
@@ -106,6 +95,32 @@ export interface PlayerState {
 export interface TimeState {
   position: number;
   duration: number;
+}
+
+/** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
+export interface PlayerDelay {
+  ahead: number;
+  rewindable: number;
+  windowSec: number;
+  target: number;
+  priming: boolean;
+  atLiveEdge: boolean;
+  /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
+  detached?: boolean;
+}
+
+function sameDelay(a: PlayerDelay | null, b: PlayerDelay | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    Object.is(a.ahead, b.ahead) &&
+    Object.is(a.rewindable, b.rewindable) &&
+    Object.is(a.windowSec, b.windowSec) &&
+    Object.is(a.target, b.target) &&
+    Object.is(a.priming, b.priming) &&
+    Object.is(a.atLiveEdge, b.atLiveEdge) &&
+    Object.is(a.detached, b.detached)
+  );
 }
 
 interface Track {
@@ -173,8 +188,12 @@ class Engine {
   private hls: Hls | null = null;
   private state: PlayerState;
   private time: TimeState = { position: 0, duration: 0 };
+  /** Отдельный стор для буфера «Машины времени»: он тикает ~1 раз/с, и держать его в основном
+   *  состоянии — значит ре-рендерить всё дерево App каждую секунду (см. P1, v26). */
+  private delayState: PlayerDelay | null = null;
   private listeners = new Set<() => void>();
   private timeListeners = new Set<() => void>();
+  private delayListeners = new Set<() => void>();
   private catalog = new Map<string, Station>();
   /** Станции из «Обзора»: можно слушать, не добавляя в каталог. */
   private ephemeral = new Map<string, Station>();
@@ -252,7 +271,6 @@ class Engine {
       timeMachine: safeStorage.getItem("radio.timeMachine") !== "0",
       noAutoSkip: safeStorage.getItem("radio.noautoskip") === "1",
       crossfadeSec: initialCf,
-      delay: null,
       fromCache: false,
       rate: this.podcastRate,
       equalizer: loadEqualizerSettings(),
@@ -300,7 +318,7 @@ class Engine {
           station: s.station?.id ?? null,
           kind: s.station?.kind ?? null,
           fb: s.fallback?.kind ?? null,
-          delay: s.delay,
+          delay: this.delayState,
           delaySec: s.delaySec,
           muted: s.muted,
           blob: (this.audio.src || "").startsWith("blob:"),
@@ -827,8 +845,29 @@ class Engine {
     return () => this.timeListeners.delete(fn);
   };
   getTime = () => this.time;
+  subscribeDelay = (fn: () => void) => {
+    this.delayListeners.add(fn);
+    return () => this.delayListeners.delete(fn);
+  };
+  getDelay = () => this.delayState;
+
+  /** Обновляет стор delay и будит подписчиков только при реальном изменении полей. */
+  private setDelayState(next: PlayerDelay | null) {
+    if (sameDelay(this.delayState, next)) return;
+    this.delayState = next;
+    this.delayListeners.forEach((f) => f());
+  }
 
   private set(p: Partial<PlayerState>) {
+    // no-op, если все значения патча совпадают с текущими (P1: гасим лишние ре-рендеры)
+    let changed = false;
+    for (const k of Object.keys(p) as (keyof PlayerState)[]) {
+      if (!Object.is(this.state[k], p[k])) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
     this.state = { ...this.state, ...p };
     this.listeners.forEach((f) => f());
   }
@@ -1035,7 +1074,7 @@ class Engine {
         if (my !== this.token || this.state.station?.id !== station.id || this.wasPlaying || this.state.fallback) return;
         if (this.state.status !== "loading" && this.state.status !== "buffering") return;
         // Если пользователь включил задержку эфира и буфер реально наполняется данными — ждём набора буфера.
-        const ahead = this.state.delay?.ahead ?? 0;
+        const ahead = this.delayState?.ahead ?? 0;
         if (this.delayPriming && ahead > lastBuffered + 0.25) {
           schedule(10_000, ahead);
           return;
@@ -1127,7 +1166,6 @@ class Engine {
       error: null,
       meta: null,
       isLive: station.kind !== "vod",
-      delay: null,
       rate: nextRate,
       queue: q.includes(station.id) ? q : [station.id, ...q],
       fromCache: false,
@@ -1139,6 +1177,7 @@ class Engine {
       equalizerComparison: emptyEqualizerComparison(),
     });
     this.setTime({ position: station.resumePos ?? 0, duration: 0 });
+    this.setDelayState(null);
     this.applyAudioSettings(this.audio);
     const persistedSettings: Array<readonly [string, unknown]> = [
       ["lastStationId", station.id],
@@ -1665,7 +1704,7 @@ class Engine {
 
   private syncLiveWindow() {
     if (this.delayHandle) {
-      this.set({ delay: this.delayHandle.getSnapshot() });
+      this.setDelayState(this.delayHandle.getSnapshot());
       return;
     }
     if (this.hls && this.state.isLive && this.audio.buffered.length) {
@@ -1676,15 +1715,13 @@ class Engine {
       const rewindable = Math.max(0, cur - start);
       const windowSec = Math.max(0, end - start);
       const atLiveEdge = !this.hlsDetachedFromLive && ahead <= 4.5 && !this.audio.paused;
-      this.set({
-        delay: {
-          ahead,
-          rewindable,
-          windowSec,
-          target: 0,
-          priming: false,
-          atLiveEdge,
-        },
+      this.setDelayState({
+        ahead,
+        rewindable,
+        windowSec,
+        target: 0,
+        priming: false,
+        atLiveEdge,
       });
     }
   }
@@ -1746,7 +1783,7 @@ class Engine {
     this.delayHandle = null;
     this.delayPriming = false;
     this.stopHlsDvrMonitor();
-    if (this.state.delay) this.set({ delay: null });
+    this.setDelayState(null);
   }
 
   /**
@@ -1802,7 +1839,7 @@ class Engine {
       onProgress: (p) => {
         if (my !== this.token) return;
         this.delayPriming = p.priming;
-        this.set({ delay: p });
+        this.setDelayState(p);
       },
     });
     if (my !== this.token) {
@@ -3041,5 +3078,9 @@ export function usePlayer(): PlayerState {
 }
 export function usePlayerTime(): TimeState {
   return useSyncExternalStore(player.subscribeTime, player.getTime);
+}
+/** Буфер «Машины времени» — отдельная подписка, чтобы тик ~1 раз/с не ре-рендерил весь App. */
+export function usePlayerDelay(): PlayerDelay | null {
+  return useSyncExternalStore(player.subscribeDelay, player.getDelay);
 }
 

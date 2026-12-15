@@ -80,6 +80,10 @@ function usePlayerTimeActive(active: boolean) {
   return useSyncExternalStore(active ? player.subscribeTime : noopSubscribe, player.getTime);
 }
 
+function usePlayerDelayActive(active: boolean) {
+  return useSyncExternalStore(active ? player.subscribeDelay : noopSubscribe, player.getDelay);
+}
+
 function useLatchedOpen(open: boolean): boolean {
   const [latched, setLatched] = useState(open);
   if (open && !latched) setLatched(true);
@@ -663,9 +667,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       timeMachineOn: p.timeMachine,
       noAutoSkip: p.noAutoSkip,
       error: p.error ?? null,
-      delay: p.delay,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.error, p.delay]
+    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.error]
   );
 
   const actions: PlayerActions = useMemo(
@@ -1337,9 +1340,10 @@ function MiniPlayerConnected({
   onEqualizer?: () => void;
 }) {
   const pt = usePlayerTimeActive(!baseSnap.isLive);
+  const delay = usePlayerDelayActive(true);
   const snap: PlayerSnapshot = useMemo(
-    () => (baseSnap.isLive ? { ...baseSnap, position: 0, duration: 0 } : { ...baseSnap, position: pt.position, duration: pt.duration }),
-    [baseSnap, pt.position, pt.duration]
+    () => (baseSnap.isLive ? { ...baseSnap, delay, position: 0, duration: 0 } : { ...baseSnap, delay, position: pt.position, duration: pt.duration }),
+    [baseSnap, delay, pt.position, pt.duration]
   );
   return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} />;
 }
@@ -1351,9 +1355,10 @@ function StageConnected({
   baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
 }) {
   const pt = usePlayerTimeActive(rest.open);
+  const delay = usePlayerDelayActive(rest.open);
   const snap: PlayerSnapshot = useMemo(
-    () => ({ ...baseSnap, position: pt.position, duration: pt.duration }),
-    [baseSnap, pt.position, pt.duration]
+    () => ({ ...baseSnap, delay, position: pt.position, duration: pt.duration }),
+    [baseSnap, delay, pt.position, pt.duration]
   );
   return rest.open ? (
     <Suspense fallback={null}>
