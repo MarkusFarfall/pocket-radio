@@ -194,8 +194,9 @@ function actionOf(req: VercelRequest): string {
   // req.query в этом рантайме не надёжно — читаем req.url.
   const url = new URL(req.url ?? "/", "http://localhost");
   const segs = (url.searchParams.get("path") ?? "").split("/").filter(Boolean);
-  if (segs[0] !== "json") return "";
-  return segs[1] ?? "";
+  // клиент зовёт /api/radio-browser/<action> (без /json); допускаем и /json/<action>
+  if (segs[0] === "json") return segs[1] ?? "";
+  return segs[0] ?? "";
 }
 
 function queryOf(req: VercelRequest): URLSearchParams {
