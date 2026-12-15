@@ -474,6 +474,13 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
                   ? "Облачный профиль синхронизирует станции, плейлисты и историю между устройствами. Логин и пароль, без писем."
                   : "Профиль хранится на этом устройстве. Логин и пароль, никаких писем."}
               </p>
+              {auth.provider.id !== "supabase" && import.meta.env.PROD && (
+                <p className="relative mt-2 rounded-xl border border-line bg-surface-2/70 px-3 py-2 text-xs leading-snug text-muted">
+                  Облачный вход на этом домене недоступен: сборка собрана без ключей Supabase
+                  (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Локальный аккаунт с тем же логином
+                  здесь не совпадёт с облачным.
+                </p>
+              )}
             </div>
             <Segmented className="w-full" ariaLabel="Режим входа" value={mode} onChange={(m) => { setMode(m); setErr(null); }} options={modeOptions} />
 
