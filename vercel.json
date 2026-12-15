@@ -1,25 +1,23 @@
 {
-  "rewrites": [{ "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }],
+  "rewrites": [
+    { "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
-      "rewrites": [{ "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }],
-  "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     },
     {
       "source": "/fonts/(.*)",
-      "rewrites": [{ "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }],
-  "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
     },
     {
       "source": "/data/(.*)",
-      "rewrites": [{ "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }],
-  "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
     },
     {
       "source": "/sw.js",
-      "rewrites": [{ "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" }],
-  "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     }
   ]
 }
