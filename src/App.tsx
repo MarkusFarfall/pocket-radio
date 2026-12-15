@@ -87,7 +87,14 @@ function useLatchedOpen(open: boolean): boolean {
 
 export default function App() {
   const auth = useAuth();
-  useEffect(() => () => { player.destroy(); }, []);
+  // Движок — синглтон на всё время жизни вкладки: в dev StrictMode/HMR делают фейковый
+  // unmount, и безусловный destroy() убивал фоновые интервалы статистики и watchdog
+  // до перезагрузки страницы (аудит H-1). В dev после cleanup таймеры поднимаем обратно,
+  // в prod destroy() остаётся — при настоящем уходе со страницы.
+  useEffect(() => () => {
+    if (import.meta.env.DEV) player.ensureTimers();
+    else player.destroy();
+  }, []);
   const [authOpen, setAuthOpen] = useState(false);
 
   return (

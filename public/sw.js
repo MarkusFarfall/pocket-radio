@@ -33,7 +33,7 @@ async function imageStrategy(req) {
     .catch(() => usableHit || Response.error());
   return usableHit || net;
 }
-const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
+const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon-512.jpg"];
 
 // Список хешированных ассетов сборки инжектится билд-скриптом в dist/manifest-assets.json (аудит №3):
 // без него офлайн-перезагрузка после УСТАНОВКИ показывала белый экран — /assets/* попадали в кэш

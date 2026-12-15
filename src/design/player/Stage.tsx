@@ -398,12 +398,12 @@ export function Stage(props: StageProps) {
                 title="Перейти к источнику"
               >
                 <span className="eyebrow !text-current opacity-75">Сейчас играет</span>
-                <span className="max-w-full truncate text-[0.85rem] font-semibold">{p.sourceLabel ?? "Каталог"}</span>
+                <span className="max-w-full truncate text-[0.85rem] font-semibold">{p.meta?.title || s.name}</span>
               </button>
             ) : (
               <>
                 <div className="eyebrow !text-current opacity-75">Сейчас играет</div>
-                <div className="truncate text-[0.85rem] font-semibold">{p.sourceLabel ?? "Каталог"}</div>
+                <div className="truncate text-[0.85rem] font-semibold">{p.meta?.title || s.name}</div>
               </>
             )}
           </div>
@@ -720,7 +720,7 @@ export function Stage(props: StageProps) {
                     />
                   )}
                   <span className="shrink-0 text-xs font-bold uppercase tracking-widest opacity-75">
-                    {error ? "Нет соединения" : loading ? "Связь…" : playing ? "В эфире" : "Пауза"}
+                    {error ? "Нет соединения" : loading ? "Связь…" : playing ? null : "Пауза"}
                   </span>
                 </div>
               ) : (

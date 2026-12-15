@@ -288,8 +288,7 @@ class Engine {
         equalizerComparison: ambient.equalizerComparison,
       });
     };
-    this.timers.push(window.setInterval(() => this.flush(false), 10000));
-    this.timers.push(window.setInterval(this.checkLiveHealth, 5000));
+    this.ensureTimers();
     window.addEventListener("pagehide", this.onPageHide);
     // Диагностика (только при pr.debug): снапшот состояния для поддержки и e2e.
     if (safeStorage.getItem("pr.debug") === "1") {
@@ -923,6 +922,7 @@ class Engine {
 
   /** Восстановить последнюю станцию/позицию без автозапуска. */
   async restore() {
+    this.ensureTimers();
     const [id, savedQueue, savedPlaylistId, savedSnapshot, savedSourceContext] = await Promise.all([
       getSetting<string | null>("lastStationId", null),
       getSetting<string[]>("lastQueue", []),
@@ -1954,6 +1954,17 @@ class Engine {
     }
   }
 
+
+  /**
+   * Идемпотентно поднимает фоновые интервалы движка: сброс статистики раз в 10 c
+   * и watchdog живого эфира раз в 5 c. Нужен после destroy() (HMR/StrictMode в dev),
+   * иначе статистика и health-чек молча умирают до перезагрузки страницы (аудит H-1).
+   */
+  ensureTimers() {
+    if (this.timers.length) return;
+    this.timers.push(window.setInterval(() => this.flush(false), 10000));
+    this.timers.push(window.setInterval(this.checkLiveHealth, 5000));
+  }
 
   destroy() {
     this.loadAbort?.abort();
