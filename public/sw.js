@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v22"; // CHANGELOG + финальный деплой 15.12
+const VERSION = "v23"; // лента: популярные треки Audius, персональный микс, честные подписи
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
