@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v17"; // явное выделение выбранных карточек (кольцо как у «играющей сейчас») в плитке/компакте/строке
+const VERSION = "v18"; // +icon-512.jpg в precache (офлайн-логотип); dev-таймеры, Stage
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
