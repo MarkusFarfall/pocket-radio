@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v12"; // деплой с CF-Pages env: VITE_SUPABASE_* + purge done // повторная сборка: предыдущий деплой выложил неполный набор чанков
+const VERSION = "v13"; // деплой с пропиской VITE_SUPABASE_* через дашборд // повторная сборка: предыдущий деплой выложил неполный набор чанков
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
