@@ -106,7 +106,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           className={cn(
             "relative rounded-[calc(24%*var(--rs))] transition-all duration-500",
             current && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg",
-            select?.picked && "scale-[0.94]"
+            select?.picked && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg scale-[0.94]"
           )}
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
@@ -203,7 +203,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           className={cn(
             "relative rounded-[calc(24%*var(--rs))] transition-all duration-300",
             current && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg",
-            select?.picked && "scale-[0.94]"
+            select?.picked && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg scale-[0.94]"
           )}
         >
           <Cover s={s} size="fill" playing={playing} className="transition-transform duration-300 group-hover:scale-[1.03]" />
@@ -266,7 +266,13 @@ export const StationRow = memo(function StationRow({ s, current, playing, cached
   return (
     <div
       data-deleting={del.deleting || undefined}
-      className={cn("del-row row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise", i >= 24 && !del.deleting && "cv-row", current && "bg-tint-soft", className)}
+      className={cn(
+        "del-row row-hover group relative flex items-center gap-3 rounded-2xl px-2.5 py-2 rise",
+        i >= 24 && !del.deleting && "cv-row",
+        current && "bg-tint-soft",
+        select?.picked && "bg-tint-soft/60 ring-1 ring-tint/50",
+        className
+      )}
       style={{
         ["--i" as string]: Math.min(i, 14),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
