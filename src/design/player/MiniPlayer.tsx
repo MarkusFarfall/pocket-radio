@@ -7,7 +7,8 @@ import { useHardwareVolumeOnly } from "../../lib/deviceVolume";
 import { Cover } from "../ui/Cover";
 import { Eq, Marquee, Slider } from "../ui/primitives";
 import { describeMediaError } from "../../lib/mediaErrorText";
-import { PlayPause, Ribbon } from "./bits";
+import { PlayPause, Ribbon, useNow } from "./bits";
+import { fmtClock } from "../util";
 import { safeStorage } from "../../lib/safeStorage";
 
 const COMPACT_KEY = "pr.playerCompact";
@@ -182,6 +183,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const [scrub, setScrub] = useState<{ active: boolean; value: number } | null>(null);
 
   // Ранний return — ПОСЛЕ всех хуков (аудит №100): иначе React меняет порядок хуков между кадрами
+  const nowTick = useNow(!!p.sleepAt, 1000);
+  const sleepLeft = p.sleepAt ? Math.max(0, Math.ceil((p.sleepAt - nowTick) / 1000)) : 0;
   if (!s) return null;
 
   const playing = p.status === "playing";
@@ -302,7 +305,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <div key={title} className="fade-in truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
             <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
               <Eq active={playing} className="!h-2.5 text-accent" />
-              <span className="truncate">{error ? p.error || "Сбой" : delayPriming ? `Буфер ${Math.round(p.delay!.ahead)}с` : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}</span>
+              <span className="truncate">{error ? p.error || "Сбой" : delayPriming ? `Буфер ${Math.round(p.delay!.ahead)}с` : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}{sleepLeft > 0 ? ` · 🌙 ${fmtClock(sleepLeft)}` : ""}</span>
             </div>
           </div>
         </button>
@@ -366,7 +369,14 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         </div>
         <div className="min-w-0 flex-1">
           <Marquee key={s.id + title} className="text-[0.95rem] font-semibold leading-tight">{title}</Marquee>
-          <div key={sub} className={cn("fade-in mt-0.5 truncate text-[0.78rem]", error ? "text-bad" : "opacity-65")}>{sub}</div>
+          <div key={sub} className={cn("fade-in mt-0.5 flex items-center gap-1.5 truncate text-[0.78rem]", error ? "text-bad" : "opacity-65")}>
+            <span className="truncate">{sub}</span>
+            {sleepLeft > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-current/10 px-1.5 py-px text-[0.66rem] font-bold tnum" title="Таймер сна">
+                🌙 {fmtClock(sleepLeft)}
+              </span>
+            )}
+          </div>
         </div>
       </button>
 

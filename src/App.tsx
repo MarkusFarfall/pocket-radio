@@ -383,8 +383,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     } else if (h === "#new") {
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
       openAdd();
+    } else if (h === "#feed") {
+      // PWA-шорткат «Лента»: сразу в «Найти → Лента»
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+      setTab("discover");
+    } else if (h === "#globe") {
+      // PWA-шорткат «Планета»: глобус эфира
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+      openGlobe();
+    } else if (h === "#continue" && player.getState().station) {
+      // PWA-шорткат «Продолжить эфир»: восстановленная станция — сразу играть
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+      if (player.getState().status !== "playing") void player.resume();
     }
-  }, [openAdd, openDraft, stations]);
+  }, [openAdd, openDraft, stations, setTab, openGlobe]);
 
   useEffect(() => {
     readHash();
