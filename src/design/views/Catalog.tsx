@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
-import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, QrCode, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
+import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
-import type { Station } from "../types";
+import type { Playlist, Station } from "../types";
 import { checkStations } from "../../lib/health";
 import { download, exportM3U } from "../../lib/m3u";
 import { player } from "../../lib/player";
@@ -25,8 +25,8 @@ const readCatalogView = (): CatalogViewMode => {
   return "grid";
 };
 
-type Facet = "genre" | "mood" | "kind" | "city" | "tag";
-type Sort = "added" | "name" | "listened" | "recent";
+type Facet = "genre" | "mood" | "kind" | "city" | "tag" | "group";
+type Sort = "smart" | "added" | "name" | "listened" | "recent";
 const FACETS: { id: Facet; label: string }[] = [
   { id: "genre", label: "Жанр" },
   { id: "mood", label: "Настроение" },
@@ -34,6 +34,7 @@ const FACETS: { id: Facet; label: string }[] = [
   { id: "city", label: "Локация" },
   { id: "tag", label: "Теги" },
 ];
+/** Группа-папка = плейлист; фасет появляется, только когда плейлисты есть. */
 const valuesOf = (s: Station, f: Facet): string[] =>
   (f === "genre" ? [s.genre] : f === "mood" ? [s.mood] : f === "kind" ? [KIND_LABEL[s.kind]] : f === "city" ? [s.city] : s.tags).filter(Boolean);
 
@@ -44,14 +45,17 @@ export interface CatalogProps extends ViewProps {
   onSearchGlobe?: (query: string) => void;
   /** Аудит №16: добавить станции, найденные в мировом каталоге Radio Browser. */
   onAddDrafts?: (d: Draft[]) => void;
+  /** Группы-папки = плейлисты: фильтр «Группа» и счётчики по ним. */
+  playlists?: Playlist[];
 }
 
 type WebPhase = "idle" | "busy" | "done" | "error";
 
 export function Catalog(p: CatalogProps) {
-  const { stations, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, nowId, nowPlaying, onFav } = p;
+  const playlists = p.playlists;
+  const { stations, online, cachedIds, onPlay, onMore, onAdd, onDemo, nowId, nowPlaying, onFav } = p;
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<Sort>("added");
+  const [sort, setSort] = useState<Sort>("smart");
   const [view, setViewState] = useState<CatalogViewMode>(readCatalogView);
   const setView = (next: CatalogViewMode) => {
     setViewState(next);
@@ -64,6 +68,10 @@ export function Catalog(p: CatalogProps) {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
+  /** Быстрый фильтр «избранное» рядом с чипами жанров. */
+  const [favOnly, setFavOnly] = useState(false);
+  /** Скрыть станции, которые при последней проверке не ответили. */
+  const [hideDead, setHideDead] = useState(false);
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   // Аудит №16: когда локальный поиск пуст — автоматически ищем в мировом каталоге Radio Browser
   const [web, setWeb] = useState<{ phase: WebPhase; items: Found[]; error?: string }>({ phase: "idle", items: [] });
@@ -71,30 +79,73 @@ export function Catalog(p: CatalogProps) {
   const webCtl = useRef<AbortController | null>(null);
   const webQuery = useRef("");
 
+  const facetList = useMemo(
+    () => (playlists?.length ? [...FACETS, { id: "group" as Facet, label: "Группа" }] : FACETS),
+    [playlists]
+  );
+
+  const memberOf = (pl: Playlist) => {
+    const urls = new Set<string>();
+    const ids = new Set<string>();
+    pl.items.forEach((it) => {
+      if (it.url) urls.add(it.url);
+      ids.add(it.id);
+    });
+    return stations.filter((s) => urls.has(s.url) || ids.has(s.id)).length;
+  };
+  const stationsOf = (name: string) => {
+    const pl = playlists?.find((x) => x.name === name);
+    if (!pl) return new Set<string>();
+    const urls = new Set(pl.items.map((it) => it.url).filter(Boolean));
+    const ids = new Set(pl.items.map((it) => it.id));
+    return new Set(stations.filter((s) => urls.has(s.url) || ids.has(s.id)).map((s) => s.id));
+  };
+
   const options = useMemo(() => {
+    if (facet === "group") {
+      return (playlists ?? [])
+        .map((pl) => [pl.name, memberOf(pl)] as [string, number])
+        .sort((a, b) => b[1] - a[1]);
+    }
     const m = new Map<string, number>();
     stations.forEach((s) => valuesOf(s, facet).forEach((v) => m.set(v, (m.get(v) ?? 0) + 1)));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [stations, facet]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stations, facet, playlists]);
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
+    const groupIds = facet === "group" && val ? stationsOf(val) : null;
     let r = stations.filter(
       (s) =>
         (!needle || `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase().includes(needle)) &&
-        (!val || valuesOf(s, facet).includes(val))
+        (!favOnly || s.favorite) &&
+        (!hideDead || !s.health || s.health.ok) &&
+        (!groupIds ? !val || valuesOf(s, facet).includes(val) : groupIds.has(s.id))
     );
     r = [...r].sort(
-      sort === "name"
-        ? (a, b) => a.name.localeCompare(b.name, "ru")
-        : sort === "listened"
-          ? (a, b) => b.totalSeconds - a.totalSeconds
-          : sort === "recent"
-            ? (a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)
-            : (a, b) => b.createdAt - a.createdAt
+      sort === "smart"
+        ? (a, b) =>
+            Number(b.favorite) - Number(a.favorite) ||
+            (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) ||
+            b.createdAt - a.createdAt
+        : sort === "name"
+          ? (a, b) => a.name.localeCompare(b.name, "ru")
+          : sort === "listened"
+            ? (a, b) => b.totalSeconds - a.totalSeconds
+            : sort === "recent"
+              ? (a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)
+              : (a, b) => b.createdAt - a.createdAt
     );
     return r;
-  }, [stations, q, val, facet, sort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stations, q, val, facet, sort, favOnly, hideDead, playlists]);
+
+  const topGenres = useMemo(() => {
+    const m = new Map<string, number>();
+    stations.forEach((s) => s.genre && m.set(s.genre, (m.get(s.genre) ?? 0) + 1));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  }, [stations]);
 
   // Аудит №16: локальный поиск пуст и есть запрос → настоящий поиск Radio Browser с состояниями
   useEffect(() => {
@@ -163,6 +214,13 @@ export function Catalog(p: CatalogProps) {
       onMore: h.more,
       onFav: onFav ? h.fav : undefined,
       select: selecting ? { on: true, picked: picked.has(s.id), toggle: h.togglePick } : undefined,
+      onLongPress: () => {
+        if (selecting) h.togglePick();
+        else {
+          setSelecting(true);
+          setPicked(new Set([s.id]));
+        }
+      },
     };
   };
   const ids = [...picked];
@@ -224,9 +282,6 @@ export function Catalog(p: CatalogProps) {
                 <CheckSquare size={16} /> <span className="hidden sm:inline">{selecting ? "Готово" : "Выбрать"}</span>
               </button>
             )}
-            <button className="btn btn-ghost btn-sm" onClick={onScan} aria-label="Сканировать QR">
-              <QrCode size={16} /> <span className="hidden sm:inline">QR</span>
-            </button>
             <button className="btn btn-tint btn-sm" onClick={onAdd}>
               <Plus size={17} strokeWidth={2.4} /> Добавить
             </button>
@@ -253,6 +308,7 @@ export function Catalog(p: CatalogProps) {
                 {val && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">1</span>}
               </button>
               <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="min-w-0 flex-1 sm:w-[9.5rem] sm:flex-none">
+                <option value="smart">Умная</option>
                 <option value="added">Новые</option>
                 <option value="name">А–Я</option>
                 <option value="listened">По времени</option>
@@ -270,6 +326,33 @@ export function Catalog(p: CatalogProps) {
                 ]}
               />
             </div>
+            {/* быстрые фильтры: избранные и частые жанры — один тап, без раскрытия панели */}
+            <div className="no-scrollbar -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&>*]:shrink-0">
+              <Chip
+                active={!favOnly && !val}
+                onClick={() => {
+                  setFavOnly(false);
+                  setVal(null);
+                }}
+              >
+                Все станции
+              </Chip>
+              <Chip active={favOnly} onClick={() => setFavOnly((v) => !v)} tint>
+                <Heart size={12} fill={favOnly ? "currentColor" : "none"} /> Избранное
+              </Chip>
+              {topGenres.map(([g]) => (
+                <Chip
+                  key={g}
+                  active={facet === "genre" && val === g}
+                  onClick={() => {
+                    setFacet("genre");
+                    setVal(val === g ? null : g);
+                  }}
+                >
+                  {g}
+                </Chip>
+              ))}
+            </div>
             <div
               className="grid transition-[grid-template-rows,opacity] duration-500"
               style={{ gridTemplateRows: open ? "1fr" : "0fr", opacity: open ? 1 : 0, transitionTimingFunction: "var(--ease)" }}
@@ -277,7 +360,13 @@ export function Catalog(p: CatalogProps) {
               <div className="overflow-hidden">
                 <div className="card space-y-3 p-3.5">
                   <div className="-mx-1 overflow-x-auto no-scrollbar">
-                    <Segmented value={facet} onChange={(f) => { setFacet(f); setVal(null); }} options={FACETS.map((f) => ({ id: f.id, label: f.label }))} className="min-w-max" />
+                    <Segmented value={facet} onChange={(f) => { setFacet(f); setVal(null); }} options={facetList.map((f) => ({ id: f.id, label: f.label }))} className="min-w-max" />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chip active={hideDead} onClick={() => setHideDead((v) => !v)}>
+                      Скрыть молчащие
+                    </Chip>
+                    {facet === "group" && !playlists?.length && <span className="text-xs text-muted">Группы — это плейлисты: создайте их во вкладке «Плейлисты».</span>}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Chip active={!val} onClick={() => setVal(null)}>Все</Chip>

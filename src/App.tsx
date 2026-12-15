@@ -938,6 +938,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 {tab === "catalog" && (
                   <Catalog
                     {...viewProps}
+                    playlists={playlists}
                     onAddDrafts={handleAddDrafts}
                     onSearchGlobe={(query) => openGlobe(query)}
                     onDelete={(ids) => {

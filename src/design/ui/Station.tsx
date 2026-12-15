@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, Download, Ellipsis, Heart, Play } from "lucide-react";
 import { stationDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
 import { cn } from "../../utils/cn";
@@ -20,7 +20,64 @@ export interface StationCardProps {
   select?: { on: boolean; picked: boolean; toggle: () => void };
   /** индекс для каскадного появления */
   i?: number;
+  /** долгий тап / правый клик — например, войти в режим выбора */
+  onLongPress?: () => void;
   className?: string;
+}
+
+/**
+ * Долгий тап (или правый клик на десктопе) — альтернативный путь к действию:
+ * в каталоге так входят в режим выбора, не тратя кнопку в шапке. Клик после
+ * сработавшего удержания подавляется, чтобы не started playback.
+ */
+function useLongPress(onLongPress?: () => void) {
+  const timer = useRef(0);
+  const fired = useRef(false);
+  const start = useRef<[number, number] | null>(null);
+  const clear = () => {
+    if (timer.current) {
+      window.clearTimeout(timer.current);
+      timer.current = 0;
+    }
+  };
+  if (!onLongPress) return {};
+  return {
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.pointerType !== "touch" || (e.target as HTMLElement | null)?.closest("[data-long-ignore]")) return;
+      fired.current = false;
+      start.current = [e.clientX, e.clientY];
+      clear();
+      timer.current = window.setTimeout(() => {
+        timer.current = 0;
+        fired.current = true;
+        onLongPress();
+        try {
+          navigator.vibrate?.(15);
+        } catch {
+          /* нет вибрации */
+        }
+      }, 480);
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (!timer.current || !start.current) return;
+      if (Math.abs(e.clientX - start.current[0]) > 10 || Math.abs(e.clientY - start.current[1]) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onPointerLeave: clear,
+    onContextMenu: (e: ReactMouseEvent) => {
+      e.preventDefault();
+      clear();
+      if (!fired.current) onLongPress();
+    },
+    onClickCapture: (e: ReactMouseEvent) => {
+      if (fired.current) {
+        fired.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+  };
 }
 
 const Health = ({ s }: { s: Station }) => (
@@ -31,10 +88,12 @@ const Health = ({ s }: { s: Station }) => (
 );
 
 /** Плитка станции (сетка, ряды на главной). */
-export const StationTile = memo(function StationTile({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, className }: StationCardProps) {
+export const StationTile = memo(function StationTile({ s, current, playing, cached, onPlay, onMore, onFav, select, i = 0, onLongPress, className }: StationCardProps) {
   const del = useDeleteMotion(stationDeleteKey(s.id));
+  const long = useLongPress(onLongPress);
   return (
     <div
+      {...long}
       data-deleting={del.deleting || undefined}
       className={cn("del-tile group relative min-w-0 rise", className)}
       style={{
@@ -98,6 +157,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           onClick={onFav}
           aria-label={s.favorite ? "Убрать из избранного" : "В избранное"}
           aria-pressed={s.favorite}
+          data-long-ignore
           className={cn(
             "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full transition-all duration-300 active:scale-75",
             s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/50 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100"
@@ -107,7 +167,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
         </button>
       )}
       {!select?.on && onMore && (
-        <button type="button" onClick={onMore} aria-label="Действия" className="absolute left-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition hover:bg-black/65 max-lg:opacity-100 group-hover:opacity-100">
+        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition hover:bg-black/65 max-lg:opacity-100 group-hover:opacity-100">
           <Ellipsis size={17} />
         </button>
       )}
