@@ -2,19 +2,19 @@ import { useSyncExternalStore } from "react";
 import type Hls from "hls.js";
 import { db, getSetting, setSetting, setSettingsBulk } from "./db";
 import { itemStationId, itemToStation, loadProgress } from "./playlistModel";
-import type { FallbackInfo, Playlist, Session, Station } from "./types";
+import type { FallbackInfo, Playlist, Station } from "./types";
 import { ambient } from "./ambient";
 import { toast } from "./toast";
 import { RETRY_BACKOFF_MS } from "./net/backoff";
 import { fixText } from "./text";
 import { cachedBlobUrl } from "./offline";
 import { markSyncKey } from "./syncBus";
-import { eventDocKey, eventFingerprint, sessionDocKey, stationDocKey, prefDocKey } from "./syncKeys";
+import { stationDocKey, prefDocKey } from "./syncKeys";
 import { fetchCddaWav, parseCddaTrackUrl } from "./cdda";
 import { connectivity } from "./connectivity";
 import { isHardwareVolumeDevice, onHardwareVolumeModeChange } from "./deviceVolume";
-import { isLanUrl, mixedContentRisk, uid } from "./templates";
-import { artworkUrl, isPlaceholderArtwork } from "./artwork";
+import { isLanUrl, mixedContentRisk } from "./templates";
+import { artworkUrl } from "./artwork";
 import {
   applyEqualizerGraph,
   createEqualizerGraph,
@@ -28,119 +28,28 @@ import {
   deleteEqualizerPreset,
   resetEqualizerComparison,
   emptyEqualizerComparison,
-  type EqualizerComparison,
   type EqualizerGraph,
   type EqualizerSettings,
 } from "./equalizer";
 
 import { safeStorage } from "./safeStorage";
+import { setupMediaSession, updateMediaSession } from "./player/mediaSession";
+import { PlayStats } from "./player/stats";
+import { fetchMeta, fetchMetaViaApi } from "./player/meta";
 import { describeHlsDetails, describeMediaError } from "./mediaErrorText";
-export type Status = "idle" | "loading" | "playing" | "paused" | "buffering" | "error";
-export type EqualizerAvailability = "idle" | "checking" | "available" | "unavailable" | "unsupported";
+import {
+  type Status,
+  type EqualizerAvailability,
+  type Meta,
+  type PlayerSourceContext,
+  type TrackEntry,
+  type PlayerState,
+  type TimeState,
+  type PlayerDelay,
+  sameDelay,
+} from "./player/types";
+export type { Status, EqualizerAvailability, Meta, PlayerSourceContext, TrackEntry, PlayerState, TimeState, PlayerDelay };
 
-export interface Meta {
-  title?: string;
-  artist?: string;
-}
-
-/** Volatile source-list context; unlike saved playlist ids, it is not persisted. */
-export interface PlayerSourceContext {
-  kind: "playlist" | "album" | "collection" | "surprise";
-  title: string;
-}
-
-export interface TrackEntry {
-  title: string;
-  artist?: string;
-  ts: number;
-  stationId: string;
-  stationName: string;
-  logo?: string;
-}
-
-export interface PlayerState {
-  station: Station | null;
-  status: Status;
-  error: string | null;
-  volume: number;
-  muted: boolean;
-  isLive: boolean;
-  meta: Meta | null;
-  sleepAt: number | null;
-  queue: string[];
-  dataSaver: boolean;
-  fromCache: boolean;
-  rate: number;
-  equalizer: EqualizerSettings;
-  equalizerAvailability: EqualizerAvailability;
-  equalizerBypass: boolean;
-  equalizerComparison: EqualizerComparison;
-  history: TrackEntry[];
-  /** режим «нет интернета»: играет эмбиент или офлайн-станция вместо эфира */
-  fallback: FallbackInfo | null;
-  /** Целевая задержка эфира в секундах (0 — выключена). */
-  delaySec: number;
-  /** Включена ли «Машина времени» прямого эфира (кольцевой буфер перемотки до 90 с). */
-  timeMachine: boolean;
-  /** Аудит №76: «не переключать автоматически» — при сбое показывать ошибку, а не листать плейлист/подборку. */
-  noAutoSkip: boolean;
-  /** Длительность плавного кроссфейда при переключении станций и треков (0 — выкл). */
-  crossfadeSec: number;
-  /** Сохранённый плейлист, из которого запущен трек; используется для прямого перехода по id. */
-  sourcePlaylistId: string | null;
-  /** Контекст открытого списка/альбома до его сохранения; живёт только в текущей сессии. */
-  sourceContext: PlayerSourceContext | null;
-}
-
-export interface TimeState {
-  position: number;
-  duration: number;
-}
-
-/** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
-export interface PlayerDelay {
-  ahead: number;
-  rewindable: number;
-  windowSec: number;
-  target: number;
-  priming: boolean;
-  atLiveEdge: boolean;
-  /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
-  detached?: boolean;
-}
-
-function sameDelay(a: PlayerDelay | null, b: PlayerDelay | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    Object.is(a.ahead, b.ahead) &&
-    Object.is(a.rewindable, b.rewindable) &&
-    Object.is(a.windowSec, b.windowSec) &&
-    Object.is(a.target, b.target) &&
-    Object.is(a.priming, b.priming) &&
-    Object.is(a.atLiveEdge, b.atLiveEdge) &&
-    Object.is(a.detached, b.detached)
-  );
-}
-
-interface Track {
-  syncId: string;
-  stationId: string;
-  stationSyncId: string;
-  stationName: string;
-  stationLogo?: string;
-  genre: string;
-  mood: string;
-  city: string;
-  bitrate: number;
-  offline: boolean;
-  kind: Station["kind"];
-  startedAt: number;
-  accMs: number;
-  since: number | null;
-  savedMs: number;
-  id?: number;
-}
 
 const FADE_MS = 20000;
 
@@ -221,8 +130,7 @@ class Engine {
   private playlistRetryInProgressToken: number | null = null;
   private bufferSince: number | null = null;
   private wasPlaying = false;
-  private track: Track | null = null;
-  private chain: Promise<unknown> = Promise.resolve();
+  private playStats = new PlayStats();
   private blobUrl: string | null = null;
   private loadAbort: AbortController | null = null;
   private seekAbort: AbortController | null = null;
@@ -1234,19 +1142,9 @@ class Engine {
   }
 
   private recordPlay(station: Station) {
-    const now = Date.now();
-    if (!station.id.startsWith("ambient:")) {
-      const snap = { ...station, lastPlayedAt: now };
-      void setSettingsBulk([
-        ["lastStationSnapshot", snap],
-        ["lastPlayedStation", { station: snap, ts: now }],
-      ]);
-    }
-    void db.stations.where("id").equals(station.id).modify((s) => {
-      s.plays = (s.plays || 0) + 1;
-      s.lastPlayedAt = now;
-    });
+    this.playStats.recordPlay(station);
   }
+
 
   /** A CORS failure on the isolated EQ element must never silence the original native path. */
   private async fallbackEqToNative(station: Station, my: number, resumePosition?: number): Promise<boolean> {
@@ -1942,8 +1840,7 @@ class Engine {
   }
 
   setSleep(minutes: number | null) {
-    if (this.sleepTimer) clearInterval(this.sleepTimer);
-    this.sleepTimer = null;
+    this.clearSleepTimers();
     this.sleepGain = 1;
     this.applyOutputVolume(this.audio);
     if (!minutes) {
@@ -1952,21 +1849,36 @@ class Engine {
     }
     const at = Date.now() + minutes * 60000;
     this.set({ sleepAt: at });
-    this.sleepTimer = window.setInterval(() => {
+    const finish = () => {
+      this.clearSleepTimers();
+      this.pause();
+      this.sleepGain = 1;
+      this.applyOutputVolume(this.audio);
+      this.set({ sleepAt: null });
+      toast("Таймер сна сработал — воспроизведение остановлено", "info");
+    };
+    // До окна затухания (20 с) не тикаем вовсе — один setTimeout; 500-мс interval нужен только для плавного fade.
+    this.sleepTimer = window.setTimeout(() => {
+      this.sleepTimer = null;
       const left = at - Date.now();
-      if (left <= 0) {
-        clearInterval(this.sleepTimer!);
-        this.sleepTimer = null;
-        this.pause();
-        this.sleepGain = 1;
-        this.applyOutputVolume(this.audio);
-        this.set({ sleepAt: null });
-        toast("Таймер сна сработал — воспроизведение остановлено", "info");
-      } else if (left < FADE_MS) {
-        this.sleepGain = left / FADE_MS;
-        this.applyOutputVolume(this.audio);
-      }
-    }, 500);
+      if (left <= 0) { finish(); return; }
+      this.sleepTimer = window.setInterval(() => {
+        const rest = at - Date.now();
+        if (rest <= 0) finish();
+        else if (rest < FADE_MS) {
+          this.sleepGain = rest / FADE_MS;
+          this.applyOutputVolume(this.audio);
+        }
+      }, 500);
+    }, Math.max(0, at - Date.now() - FADE_MS));
+  }
+
+  private clearSleepTimers() {
+    if (this.sleepTimer) {
+      window.clearInterval(this.sleepTimer);
+      window.clearTimeout(this.sleepTimer);
+      this.sleepTimer = null;
+    }
   }
 
   /* ------------------------------- источник ------------------------------- */
@@ -2027,7 +1939,7 @@ class Engine {
     if (this.liveRetryTimer) { window.clearTimeout(this.liveRetryTimer); this.liveRetryTimer = null; }
     if (this.autoSkipTimer) { window.clearTimeout(this.autoSkipTimer); this.autoSkipTimer = null; }
     if (this.metaRevertTimer) { window.clearTimeout(this.metaRevertTimer); this.metaRevertTimer = null; }
-    if (this.sleepTimer) { window.clearInterval(this.sleepTimer); this.sleepTimer = null; }
+    this.clearSleepTimers();
     if (this.hlsDvrTimer) { window.clearInterval(this.hlsDvrTimer); this.hlsDvrTimer = null; }
     this.stopDelayEngine();
     this.stopHlsDvrMonitor();
@@ -2284,26 +2196,7 @@ class Engine {
       error: null,
       ...(this.audio === this.eqAudio && this.state.equalizer.enabled ? { equalizerAvailability: "available" as const } : {}),
     });
-    if (!this.track || this.track.stationId !== st.id) {
-      this.track = {
-        syncId: uid(),
-        stationId: st.id,
-        stationSyncId: st.syncId ?? st.id,
-        stationName: st.name,
-        stationLogo: st.logo,
-        genre: st.genre,
-        mood: st.mood,
-        city: st.city,
-        bitrate: st.bitrate,
-        offline: this.state.fromCache || st.kind === "lan" || isLanUrl(st.url),
-        kind: st.kind,
-        startedAt: Date.now(),
-        accMs: 0,
-        since: null,
-        savedMs: 0,
-      };
-    }
-    if (this.track.since === null) this.track.since = Date.now();
+    this.playStats.start(st, this.state.fromCache || st.kind === "lan" || isLanUrl(st.url));
     this.startMetaPolling();
     this.updateMediaSession();
   };
@@ -2859,68 +2752,20 @@ class Engine {
 
   /* ------------------------------- статистика ------------------------------- */
   private pauseTrack() {
-    const t = this.track;
-    if (t && t.since !== null) {
-      t.accMs += Date.now() - t.since;
-      t.since = null;
-    }
+    this.playStats.pause();
   }
 
   private logEvent(type: "error" | "buffer", message?: string, ms?: number) {
-    const st = this.state.station;
-    if (!st) return;
-    const ts = Date.now();
-    void db.events.add({ stationId: st.id, stationName: st.name, type, ts, message, ms });
-    markSyncKey(eventDocKey(eventFingerprint({ stationId: st.id, type, ts, ms, message })));
+    this.playStats.logEvent(this.state.station, type, message, ms);
   }
 
+
   flush(final: boolean): Promise<unknown> {
-    const t = this.track;
-    if (!t) return this.chain;
-    const now = Date.now();
-    const total = t.accMs + (t.since !== null ? now - t.since : 0);
-    if (final) this.track = null;
-    this.chain = this.chain.then(async () => {
-      if (total < 3000) return;
-      const delta = total - t.savedMs;
-      t.savedMs = total;
-      const rec: Session = {
-        syncId: t.syncId,
-        stationId: t.stationId,
-        stationName: t.stationName,
-        stationLogo: t.stationLogo,
-        genre: t.genre,
-        mood: t.mood,
-        city: t.city,
-        bitrate: t.bitrate,
-        offline: t.offline,
-        kind: t.kind,
-        startedAt: t.startedAt,
-        endedAt: now,
-        seconds: Math.round(total / 1000),
-      };
-      try {
-        if (t.id === undefined) t.id = await db.sessions.add(rec);
-        else await db.sessions.update(t.id, { endedAt: rec.endedAt, seconds: rec.seconds });
-        markSyncKey(sessionDocKey(t.syncId));
-        const updated =
-          delta > 0
-            ? await db.stations.where("id").equals(t.stationId).modify((s) => {
-                s.totalSeconds = (s.totalSeconds || 0) + delta / 1000;
-              })
-            : 0;
-        // Треки плейлистов и временные превью из «Обзора» не станции каталога.
-        if (updated > 0 && !t.stationId.startsWith("pli:")) markSyncKey(stationDocKey(t.stationSyncId || t.stationId));
-      } catch {
-        /* БД недоступна */
-      }
-    });
-    return this.chain;
+    return this.playStats.flush(final);
   }
 
   private async closeTrack() {
-    this.pauseTrack();
-    await this.flush(true);
+    await this.playStats.close();
   }
 
   /* ------------------------------- метаданные ------------------------------- */
@@ -2978,124 +2823,19 @@ class Engine {
 
   /* ------------------------------- Media Session ------------------------------- */
   private setupMediaSession() {
-    if (!("mediaSession" in navigator)) return;
-    const ms = navigator.mediaSession;
-    const h = (action: MediaSessionAction, fn: MediaSessionActionHandler) => {
-      try {
-        ms.setActionHandler(action, fn);
-      } catch {
-        /* не поддерживается */
-      }
-    };
-    h("play", () => void this.resume());
-    h("pause", () => this.pause());
-    h("stop", () => this.pause());
-    h("previoustrack", () => this.step(-1));
-    h("nexttrack", () => this.step(1));
-    h("seekbackward", (d) => this.skip(-(d.seekOffset ?? 15)));
-    h("seekforward", (d) => this.skip(d.seekOffset ?? 30));
-    h("seekto", (d) => d.seekTime !== undefined && this.seek(d.seekTime));
+    setupMediaSession({
+      resume: () => this.resume(),
+      pause: () => this.pause(),
+      step: (dir) => this.step(dir),
+      skip: (delta) => this.skip(delta),
+      seek: (sec) => this.seek(sec),
+    });
   }
 
   private updateMediaSession() {
-    if (!("mediaSession" in navigator)) return;
-    const { station: st, meta, status } = this.state;
-    if (!st) return;
-    try {
-      const legacyInlineTrackArt = st.id.startsWith("pli:") && /^data:image\//i.test(st.logo ?? "");
-      const art = st.logo && /^(https:\/\/|data:image\/)/i.test(st.logo) && !isPlaceholderArtwork(st.logo) && !legacyInlineTrackArt ? st.logo : undefined;
-      const type = art && (/^data:image\/jpe?g/i.test(art) || /\.jpe?g(?:[?#]|$)/i.test(art)) ? "image/jpeg" : undefined;
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: fixText(meta?.title || st.name),
-        artist: fixText(meta?.title ? meta.artist || st.name : st.city || st.genre || "Pocket Radio"),
-        album: fixText(meta?.title ? st.name : "Pocket Radio"),
-        ...(art ? { artwork: [{ src: art, sizes: "512x512", ...(type ? { type } : {}) }] } : {}),
-      });
-      navigator.mediaSession.playbackState = status === "playing" || status === "buffering" ? "playing" : "paused";
-    } catch {
-      /* ignore */
-    }
+    updateMediaSession(this.state);
   }
-}
 
-/** Метаданные эфира через наш серверный шлюз: CORS и mixed content больше не помеха. */
-async function fetchMetaViaApi(st: Station): Promise<Meta | null> {
-  if (st.kind === "lan" || isLanUrl(st.url)) return null;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 8000);
-  try {
-    const r = await fetch("/api/nowplaying", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: st.url }),
-      signal: ctl.signal,
-      cache: "no-store",
-    });
-    if (!r.ok) return null;
-    const j = (await r.json()) as { title?: string; artist?: string };
-    const title = fixText(j.title ?? "");
-    if (!title) return null;
-    return { title, artist: j.artist ? fixText(j.artist) : undefined };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function fetchMeta(st: Station): Promise<Meta | null> {
-  let u: URL;
-  try {
-    u = new URL(st.url);
-  } catch {
-    return null;
-  }
-  const get = async (path: string) => {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 4000);
-    try {
-      const r = await fetch(u.origin + path, { signal: ctl.signal, cache: "no-store" });
-      if (!r.ok) return null;
-      return r;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(t);
-    }
-  };
-  const split = (s: string): Meta => {
-    s = fixText(s);
-    const i = s.indexOf(" - ");
-    return i > 0 ? { artist: s.slice(0, i).trim(), title: s.slice(i + 3).trim() } : { title: s.trim() };
-  };
-  if (st.kind === "shoutcast") {
-    const r = await get("/currentsong?sid=1");
-    if (r) {
-      const txt = (await r.text()).trim();
-      if (txt && !txt.includes("<")) return split(txt);
-    }
-    const r2 = await get("/7.html");
-    if (r2) {
-      const body = (await r2.text()).replace(/<[^>]*>/g, "").trim();
-      const parts = body.split(",");
-      if (parts.length >= 7) return split(parts.slice(6).join(","));
-    }
-    return null;
-  }
-  const r = await get("/status-json.xsl");
-  if (!r) return null;
-  try {
-    const j = await r.json();
-    const src = j?.icestats?.source;
-    const arr = Array.isArray(src) ? src : src ? [src] : [];
-    const mount = arr.find((s: { listenurl?: string }) => s.listenurl && s.listenurl.endsWith(u.pathname)) ?? arr[0];
-    const title: string | undefined = mount?.title || mount?.yp_currently_playing;
-    if (!title) return null;
-    if (mount.artist) return { artist: mount.artist, title };
-    return split(title);
-  } catch {
-    return null;
-  }
 }
 
 export const player = new Engine();

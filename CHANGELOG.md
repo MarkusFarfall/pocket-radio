@@ -2,6 +2,13 @@
 
 Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
 
+## v28 — 15.12.2026
+
+### Changed
+- P5 (распил `player.ts`, 3113 → 2853 строки): выделены модули `src/lib/player/` — `types.ts` (типы состояния + `sameDelay`), `meta.ts` (`fetchMeta`/`fetchMetaViaApi`), `mediaSession.ts` (`setupMediaSession`/`updateMediaSession`), `stats.ts` (`PlayStats`: сессии, `totalSeconds`, события, `recordPlay`). Публичный фасад `lib/player.ts` не изменился (`player`, хуки, реэкспорт типов).
+- Таймер сна: вместо постоянного 500-мс interval — один `setTimeout` до окна затухания (20 с), 500-мс тик только в эти последние 20 с.
+- `updateMediaSession` не дёргает API при неизменном состоянии (дедуп по ключу).
+
 ## v27 — 15.12.2026
 
 ### Changed
