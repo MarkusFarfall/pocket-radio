@@ -113,6 +113,13 @@ export function Catalog(p: CatalogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stations, facet, playlists]);
 
+  /** Порядок «умной» сортировки заморожен по составу списка: тоггл избранного
+   * не двигает карточки на глазах; новый порядок применится при смене состава/фильтров. */
+  const smartSig = useRef("");
+  const smartOrder = useRef<Map<string, number>>(new Map());
+  /** Каскадный индекс появления фиксируем на карточку: смена позиций не перезапускает .rise */
+  const cascadeIdx = useRef(new Map<string, number>());
+
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const groupIds = facet === "group" && val ? stationsOf(val) : null;
@@ -123,13 +130,27 @@ export function Catalog(p: CatalogProps) {
         (!hideDead || !s.health || s.health.ok) &&
         (!groupIds ? !val || valuesOf(s, facet).includes(val) : groupIds.has(s.id))
     );
+    if (sort === "smart") {
+      const sig = r.map((s) => s.id).join("\n");
+      if (smartSig.current !== sig) {
+        smartSig.current = sig;
+        smartOrder.current = new Map(
+          [...r]
+            .sort(
+              (a, b) =>
+                Number(b.favorite) - Number(a.favorite) ||
+                (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) ||
+                b.createdAt - a.createdAt
+            )
+            .map((x, i) => [x.id, i])
+        );
+      }
+      const order = smartOrder.current;
+      r.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+      return r;
+    }
     r = [...r].sort(
-      sort === "smart"
-        ? (a, b) =>
-            Number(b.favorite) - Number(a.favorite) ||
-            (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) ||
-            b.createdAt - a.createdAt
-        : sort === "name"
+      sort === "name"
           ? (a, b) => a.name.localeCompare(b.name, "ru")
           : sort === "listened"
             ? (a, b) => b.totalSeconds - a.totalSeconds
@@ -204,9 +225,14 @@ export function Catalog(p: CatalogProps) {
 
   const card = (s: Station, i: number) => {
     const h = getHandlers(s);
+    let ci = cascadeIdx.current.get(s.id);
+    if (ci === undefined) {
+      ci = i;
+      cascadeIdx.current.set(s.id, ci);
+    }
     return {
       s,
-      i,
+      i: ci,
       current: nowId === s.id,
       playing: nowId === s.id && nowPlaying,
       cached: cachedIds.has(s.id),
@@ -228,6 +254,17 @@ export function Catalog(p: CatalogProps) {
     setSelecting(false);
     setPicked(new Set());
   };
+  // Сняли последний флажок → тихо выходим из режима выбора (а не «Выбрано: 0»).
+  // hadPicks: вход по «Выбрать» с пустым набором не считается.
+  const hadPicks = useRef(false);
+  useEffect(() => {
+    if (picked.size > 0) hadPicks.current = true;
+    if (selecting && picked.size === 0 && hadPicks.current) {
+      hadPicks.current = false;
+      setSelecting(false);
+    }
+    if (!selecting) hadPicks.current = false;
+  }, [selecting, picked]);
 
   const runSelectedCheck = async () => {
     const selected = stations.filter((s) => picked.has(s.id));
