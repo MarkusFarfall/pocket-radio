@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
-import { Activity, CheckSquare, Download, Filter, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2 } from "lucide-react";
+import { Activity, CheckSquare, Download, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Playlist, Station } from "../types";
 import { checkStations } from "../../lib/health";
 import { download, exportM3U } from "../../lib/m3u";
 import { player } from "../../lib/player";
-import { ConfirmDialog, toast } from "../ui/Modal";
+import { Modal, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
 import { searchStations, type Found } from "../../lib/radiobrowser";
-import type { Draft } from "../../lib/types";
+import type { Draft, StationFolder } from "../../lib/types";
 import { safeStorage } from "../../lib/safeStorage";
+import { createStationFolder, deleteStationFolder, foldStations } from "../../lib/db";
 
 type CatalogViewMode = "grid" | "compact" | "list";
 const CATALOG_VIEW_KEY = "pr.catalogView";
@@ -47,6 +48,8 @@ export interface CatalogProps extends ViewProps {
   onAddDrafts?: (d: Draft[]) => void;
   /** Группы-папки = плейлисты: фильтр «Группа» и счётчики по ним. */
   playlists?: Playlist[];
+  /** Папки каталога (settings-ключ stationFolders): чипы, модал «Папки каталога», «В папку». */
+  folders?: StationFolder[];
 }
 
 type WebPhase = "idle" | "busy" | "done" | "error";
@@ -67,7 +70,20 @@ export function Catalog(p: CatalogProps) {
   const [val, setVal] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState(false);
+  /** Выбранная папка-фильтр (id StationFolder) и модал управления папками. */
+  const [folderFilter, setFolderFilter] = useState<string | null>(null);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  /** Модал «В папку» для выбранных станций. */
+  const [toFolderOpen, setToFolderOpen] = useState(false);
+  /** Подсказка про долгий тап — один раз на устройстве (флаг pr.hint.longpress). */
+  const [showLongPressHint, setShowLongPressHint] = useState(() => {
+    try { return !safeStorage.getItem("pr.hint.longpress"); } catch { return false; }
+  });
+  const dismissLongPressHint = () => {
+    setShowLongPressHint(false);
+    try { safeStorage.setItem("pr.hint.longpress", "1"); } catch { /* ignore */ }
+  };
   /** Быстрый фильтр «избранное» рядом с чипами жанров. */
   const [favOnly, setFavOnly] = useState(false);
   /** Скрыть станции, которые при последней проверке не ответили. */
@@ -128,6 +144,7 @@ export function Catalog(p: CatalogProps) {
         (!needle || `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase().includes(needle)) &&
         (!favOnly || s.favorite) &&
         (!hideDead || !s.health || s.health.ok) &&
+        (!folderFilter || (s.groupIds ?? []).includes(folderFilter)) &&
         (!groupIds ? !val || valuesOf(s, facet).includes(val) : groupIds.has(s.id))
     );
     if (sort === "smart") {
@@ -160,7 +177,7 @@ export function Catalog(p: CatalogProps) {
     );
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, q, val, facet, sort, favOnly, hideDead, playlists]);
+  }, [stations, q, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
 
   const topGenres = useMemo(() => {
     const m = new Map<string, number>();
@@ -288,6 +305,61 @@ export function Catalog(p: CatalogProps) {
     toast(`M3U сохранён (${selected.length})`, "ok");
   };
 
+  /* ------------------------------ папки каталога ------------------------------ */
+  const folders = p.folders ?? [];
+  const folderCount = (id: string) => stations.filter((s) => (s.groupIds ?? []).includes(id)).length;
+  const activeFolder = folderFilter ? folders.find((f) => f.id === folderFilter) ?? null : null;
+  const pickedInFolder = activeFolder ? ids.filter((id) => (stations.find((s) => s.id === id)?.groupIds ?? []).includes(activeFolder.id)).length : 0;
+
+  const putSelectedInFolder = async (folder: StationFolder) => {
+    if (!ids.length) return;
+    await foldStations(ids, folder.id, true);
+    setToFolderOpen(false);
+    exitSelect();
+    toast(`В папке «${folder.name}»: ${ids.length}`, "ok");
+  };
+
+  const removeSelectedFromFolder = async (folder: StationFolder) => {
+    if (!ids.length) return;
+    await foldStations(ids, folder.id, false);
+    setToFolderOpen(false);
+    exitSelect();
+    toast(`Убрано из папки «${folder.name}»: ${ids.length}`, "info");
+  };
+
+  const createFolderFromSelection = async () => {
+    const name = newFolderName.trim();
+    if (!name) return;
+    try {
+      const folder = await createStationFolder(name);
+      setNewFolderName("");
+      if (ids.length) await putSelectedInFolder(folder);
+      else {
+        setToFolderOpen(false);
+        toast(`Папка «${folder.name}» создана`, "ok");
+      }
+    } catch {
+      toast("Не удалось создать папку", "error");
+    }
+  };
+
+  const createFolderInModal = async () => {
+    const name = newFolderName.trim();
+    if (!name) return;
+    try {
+      await createStationFolder(name);
+      setNewFolderName("");
+    } catch {
+      toast("Не удалось создать папку", "error");
+    }
+  };
+
+  const removeFolder = async (folder: StationFolder) => {
+    await deleteStationFolder(folder.id);
+    if (folderFilter === folder.id) setFolderFilter(null);
+    toast(`Папка «${folder.name}» удалена`, "info");
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -376,6 +448,18 @@ export function Catalog(p: CatalogProps) {
               </Chip>
               <Chip active={favOnly} onClick={() => setFavOnly((v) => !v)} tint>
                 <Heart size={12} fill={favOnly ? "currentColor" : "none"} /> Избранное
+              </Chip>
+              {folders.map((f) => (
+                <Chip
+                  key={f.id}
+                  active={folderFilter === f.id}
+                  onClick={() => setFolderFilter(folderFilter === f.id ? null : f.id)}
+                >
+                  <Folder size={12} /> {f.name} <span className="opacity-70">{folderCount(f.id)}</span>
+                </Chip>
+              ))}
+              <Chip active={foldersOpen} onClick={() => setFoldersOpen(true)}>
+                <FolderPlus size={12} /> Папки
               </Chip>
               {topGenres.map(([g]) => (
                 <Chip
@@ -538,22 +622,133 @@ export function Catalog(p: CatalogProps) {
           <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U} aria-label="Экспорт выбранных в M3U">
             <Download size={16} /> <span className="hidden sm:inline">M3U</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-bad disabled:opacity-40" disabled={!picked.size} onClick={() => setConfirm(true)} aria-label="Удалить выбранные станции">
+          <button
+            className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
+            disabled={!picked.size}
+            onClick={() => setToFolderOpen(true)}
+            aria-label="Положить выбранные станции в папку"
+          >
+            <Folder size={16} /> <span className="hidden sm:inline">В папку</span>
+          </button>
+          {activeFolder && pickedInFolder > 0 && (
+            <button
+              className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
+              onClick={() => void removeSelectedFromFolder(activeFolder)}
+              aria-label={`Убрать выбранные из папки ${activeFolder.name}`}
+            >
+              <FolderMinus size={16} /> <span className="hidden sm:inline">Из папки</span>
+            </button>
+          )}
+          {/* Аудит UX: удаление без ConfirmDialog — тост «Вернуть» даёт откат массового удаления */}
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold !text-bad disabled:opacity-40" disabled={!picked.size} onClick={() => {
+            const doomed = [...ids];
+            exitSelect();
+            p.onDelete(doomed);
+          }} aria-label="Удалить выбранные станции">
             <Trash2 size={16} />
           </button>
         </div>
       </div>
 
-      <ConfirmDialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
-        title={`Удалить станции (${picked.size})?`}
-        text="Станции исчезнут из каталога, избранного и плейлистов. Статистика прослушивания сохранится."
-        onConfirm={() => {
-          exitSelect();
-          p.onDelete(ids);
-        }}
-      />
+      {/* подсказка про долгий тап — один раз */}
+      {showLongPressHint && stations.length > 0 && !selecting && (
+        <button
+          type="button"
+          onClick={dismissLongPressHint}
+          className="flex w-full items-center gap-2 rounded-2xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-left text-xs font-semibold text-muted transition hover:text-ink"
+        >
+          <CheckSquare size={14} className="shrink-0 text-tint" />
+          Зажмите карточку, чтобы выбрать несколько станций
+          <X size={14} className="ml-auto shrink-0 opacity-60" />
+        </button>
+      )}
+
+      {/* модал «Папки каталога»: создать/удалить */}
+      <Modal open={foldersOpen} onClose={() => setFoldersOpen(false)} size="sm" title="Папки каталога" eyebrow="Каталог">
+        <div className="space-y-3 px-5 pb-5 md:px-6">
+          <div className="flex gap-2">
+            <input
+              className="input min-w-0 flex-1"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void createFolderInModal(); }}
+              placeholder="Название папки"
+              maxLength={40}
+              aria-label="Название новой папки"
+            />
+            <button type="button" className="btn btn-tint shrink-0" disabled={!newFolderName.trim()} onClick={() => void createFolderInModal()}>
+              <Plus size={16} /> Создать
+            </button>
+          </div>
+          {folders.length === 0 ? (
+            <p className="text-sm text-muted">Папок пока нет. Создайте папку, затем в режиме выбора нажмите «В папку».</p>
+          ) : (
+            <ul className="divide-y divide-line/60">
+              {folders.map((f) => (
+                <li key={f.id} className="flex items-center gap-3 py-2.5">
+                  <Folder size={16} className="shrink-0 text-tint" />
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 truncate text-left text-sm font-semibold"
+                    onClick={() => { setFolderFilter(f.id); setFoldersOpen(false); }}
+                  >
+                    {f.name} <span className="font-normal opacity-60">{folderCount(f.id)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="island-btn !h-8 !w-8 shrink-0 !text-bad"
+                    aria-label={`Удалить папку ${f.name}`}
+                    title="Удалить папку (станции останутся в каталоге)"
+                    onClick={() => void removeFolder(f)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Modal>
+
+      {/* модал «В папку» для выбранных */}
+      <Modal open={toFolderOpen} onClose={() => setToFolderOpen(false)} size="sm" title={`В папку (${picked.size})`} eyebrow="Каталог">
+        <div className="space-y-3 px-5 pb-5 md:px-6">
+          {folders.length === 0 && (
+            <p className="text-sm text-muted">Папок пока нет — создайте первую:</p>
+          )}
+          {folders.length > 0 && (
+            <ul className="divide-y divide-line/60">
+              {folders.map((f) => (
+                <li key={f.id}>
+                  <button
+                    type="button"
+                    onClick={() => void putSelectedInFolder(f)}
+                    className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-semibold transition hover:bg-surface-2"
+                  >
+                    <FolderOpen size={16} className="shrink-0 text-tint" />
+                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    <span className="text-xs opacity-60">{folderCount(f.id)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex gap-2 border-t border-line/60 pt-3">
+            <input
+              className="input min-w-0 flex-1"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void createFolderFromSelection(); }}
+              placeholder="Новая папка…"
+              maxLength={40}
+              aria-label="Название новой папки"
+            />
+            <button type="button" className="btn btn-tint shrink-0" disabled={!newFolderName.trim()} onClick={() => void createFolderFromSelection()}>
+              <FolderPlus size={16} /> Создать
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

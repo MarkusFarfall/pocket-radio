@@ -3,7 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 import { connectivity } from "./connectivity";
 import { setAppearance, useAppearance, useResolvedTheme, type ThemeMode } from "../design/theme";
-import type { OfflineItem, PlayEvent, SavedTrack, Session, Station } from "./types";
+import type { OfflineItem, PlayEvent, SavedTrack, Session, Station, StationFolder } from "./types";
 import { fixText } from "./text";
 import { toast } from "./toast";
 
@@ -23,6 +23,17 @@ export function useStations(): Station[] | undefined {
 const EMPTY_SESSIONS: Session[] = [];
 const EMPTY_EVENTS: PlayEvent[] = [];
 const EMPTY_TRACKS: SavedTrack[] = [];
+
+const EMPTY_FOLDERS: StationFolder[] = [];
+/** Реестр папок каталога (settings-ключ stationFolders). */
+export function useStationFolders(): StationFolder[] {
+  const res = useLiveQuery(async () => {
+    const row = await db.settings.get("stationFolders");
+    const list = row?.value as StationFolder[] | undefined;
+    return Array.isArray(list) ? list.filter((f) => f && typeof f.id === "string" && typeof f.name === "string") : EMPTY_FOLDERS;
+  });
+  return res ?? EMPTY_FOLDERS;
+}
 
 export function useSessions(enabled = true): Session[] {
   const res = useLiveQuery(() => (enabled ? db.sessions.toArray() : EMPTY_SESSIONS), [enabled]);

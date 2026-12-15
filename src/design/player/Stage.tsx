@@ -86,6 +86,8 @@ export interface StageProps {
   onGoSource?: () => void;
   /** Найти исполнителя играющего трека в ленте («Найти»). */
   onSearchArtist?: (q: string) => void;
+  /** Похожие станции из каталога: жанр/город/страна/теги (вкладка «Похожие»). */
+  similar?: Station[];
 }
 
 const clipOf = (r: DOMRect | null) =>
@@ -858,8 +860,9 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
   );
 }
 
-function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
-  const [tab, setTab] = useState<"queue" | "about" | "history">("queue");
+function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
+  const [tab, setTab] = useState<"queue" | "similar" | "about" | "history">("queue");
+  const similarList = similar ?? [];
   return (
     <section
       data-dynbg-ui="true"
@@ -869,7 +872,21 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, onPlayStation, o
       )}
       style={{ ["--i" as string]: 6, animationDelay: ".45s" }}
     >
-      <Segmented ariaLabel="Панель плеера" className="mb-3 w-full" value={tab} onChange={setTab} options={[{ id: "queue", label: "Далее" }, { id: "about", label: "Об источнике" }, { id: "history", label: "История" }]} />
+      <Segmented ariaLabel="Панель плеера" className="mb-3 w-full" value={tab} onChange={setTab} options={[{ id: "queue", label: "Далее" }, { id: "similar", label: "Похожие" }, { id: "about", label: "Об источнике" }, { id: "history", label: "История" }]} />
+      {tab === "similar" && (
+        <ul className="space-y-1 page-enter" key="sim">
+          {similarList.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">Похожих станций в каталоге пока нет. Добавьте станции с тем же жанром или из того же города.</li>}
+          {similarList.map((q, i) => (
+            <li key={q.id} className="rise" style={{ ["--i" as string]: i }}>
+              <button type="button" onClick={() => onPlayStation(q)} className="group flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-current/[0.07]">
+                <Cover s={q} size={44} radius={26} />
+                <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-current/0 opacity-0 transition group-hover:bg-current/10 group-hover:opacity-100"><PlayPause playing={false} size={14} /></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {tab === "queue" && (
         <ul className="space-y-1" key="q">
           <li className="flex items-center gap-3 rounded-2xl bg-current/10 p-2.5">

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from "dexie";
-import type { Draft, OfflineItem, PlayEvent, Playlist, PlaylistItem, SavedTrack, Session, Station } from "./types";
+import type { Draft, OfflineItem, PlayEvent, Playlist, PlaylistItem, SavedTrack, Session, Station, StationFolder } from "./types";
 import { TEMPLATES, guessKind, normalizeUrl, uid, validUrl } from "./templates";
 import { fixText } from "./text";
 import { artworkUrl, isPlaceholderArtwork } from "./artwork";
@@ -216,6 +216,7 @@ export function draftToStation(d: Draft, existing?: Station): Station {
     resumeUpdatedAt: existing?.resumeUpdatedAt,
     demo: existing?.demo,
     health: existing?.health,
+    groupIds: existing?.groupIds,
   };
 }
 
@@ -267,6 +268,72 @@ export async function removeByUrl(url: string): Promise<Station | undefined> {
 export async function restoreStation(s: Station) {
   await db.stations.put(s);
   markSyncKey(stationDocKey(s.syncId ?? s.id));
+}
+
+/** Вернуть в каталог пачку станций (undo массового удаления). */
+export async function restoreStations(list: Station[]) {
+  if (!list.length) return;
+  await db.stations.bulkPut(list);
+  markSyncKeys(list.map((s) => stationDocKey(s.syncId ?? s.id)));
+}
+
+/** Массовое удаление с возвратом удалённого набора — для тоста «Вернуть». */
+export async function deleteStationsReturn(ids: string[]): Promise<Station[]> {
+  const doomed = (await db.stations.bulkGet(ids)).filter((s): s is Station => !!s);
+  await deleteStations(doomed.map((s) => s.id));
+  return doomed;
+}
+
+/* ------------------------------ Папки каталога ------------------------------ */
+
+const FOLDERS_KEY = "stationFolders";
+
+/** Реестр папок каталога (settings-ключ stationFolders, синхронизируется как настройки). */
+export async function getStationFolders(): Promise<StationFolder[]> {
+  const list = await getSetting<StationFolder[]>(FOLDERS_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.filter((f) => f && typeof f.id === "string" && typeof f.name === "string");
+}
+
+export async function createStationFolder(name: string): Promise<StationFolder> {
+  const clean = fixText(name).trim().slice(0, 40);
+  if (!clean) throw new Error("Пустое имя папки");
+  const folders = await getStationFolders();
+  const folder: StationFolder = { id: uid(), name: clean, createdAt: Date.now() };
+  await setSetting(FOLDERS_KEY, [...folders, folder]);
+  return folder;
+}
+
+/** Удалить папку и снять её id со всех станций (членство чистится, станции остаются). */
+export async function deleteStationFolder(id: string): Promise<void> {
+  const folders = await getStationFolders();
+  await setSetting(FOLDERS_KEY, folders.filter((f) => f.id !== id));
+  const members = await db.stations.filter((s) => !!s.groupIds?.includes(id)).toArray();
+  if (members.length) {
+    await db.stations.bulkPut(members.map((s) => {
+      const { groupIds: _g, ...rest } = s;
+      const next = (s.groupIds ?? []).filter((g) => g !== id);
+      return next.length ? { ...rest, groupIds: next } : (rest as Station);
+    }));
+    markSyncKeys(members.map((s) => stationDocKey(s.syncId ?? s.id)));
+  }
+}
+
+/** Положить/убрать станции в папку (или в несколько папок разом — from/dest). */
+export async function foldStations(ids: string[], folderId: string, into = true): Promise<void> {
+  const list = (await db.stations.bulkGet(ids)).filter((s): s is Station => !!s);
+  if (!list.length) return;
+  await db.stations.bulkPut(list.map((s) => {
+    const cur = new Set(s.groupIds ?? []);
+    if (into) cur.add(folderId);
+    else cur.delete(folderId);
+    const next = [...cur];
+    const copy = { ...s };
+    if (next.length) copy.groupIds = next;
+    else delete copy.groupIds;
+    return copy;
+  }));
+  markSyncKeys(list.map((s) => stationDocKey(s.syncId ?? s.id)));
 }
 
 export async function toggleFavorite(s: Station) {

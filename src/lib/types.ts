@@ -38,6 +38,15 @@ export interface Station {
   logo?: string;
   /** Сайт станции: по нему подбирается иконка, если логотипа нет (stationLogoFallback). */
   homepage?: string;
+  /** Папки каталога, в которых лежит станция (реестр — settings-ключ stationFolders). */
+  groupIds?: string[];
+}
+
+/** Папка внутри Каталога: пользовательская группировка станций (не плейлист). */
+export interface StationFolder {
+  id: string;
+  name: string;
+  createdAt: number;
 }
 
 export interface Session {

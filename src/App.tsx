@@ -21,7 +21,7 @@ import { initBackNav, useBackNav, useOverlayStep, useTabNav } from "./lib/appHis
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
-  addMany, db, deleteStation, deleteStations, draftToStation, removeTrack, restoreStation, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
+  addMany, db, deleteStation, deleteStations, deleteStationsReturn, draftToStation, removeTrack, restoreStation, restoreStations, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
   animateDelete,
@@ -31,7 +31,7 @@ import {
   stationDeleteKey,
 } from "./lib/deleteMotion";
 import {
-  copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedTracks, useSessions, useStations,
+  copyAddressAction, installManualHint, useEvents, useInstall, useLastPlayedStation, useOfflineItems, useOnline, useSavedTracks, useSessions, useStationFolders, useStations,
 } from "./lib/hooks";
 import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
@@ -125,6 +125,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const offlineItems = useOfflineItems();
   const cachedIds = useMemo(() => new Set(offlineItems.map((o) => o.stationId)), [offlineItems]);
 
+  const folders = useStationFolders();
   const playlistsRaw = usePlaylists();
   const playlists = useMemo<Playlist[]>(
     () =>
@@ -576,6 +577,32 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     return "Каталог";
   }, [p.fallback, matchedPlaylist, p.sourcePlaylistId, p.sourceContext, p.station?.id, isPreview]);
 
+  /** Похожие станции для Stage: тот же жанр/город/страна/теги, кроме текущей и уже стоящей в очереди. */
+  const similarStations = useMemo<Station[]>(() => {
+    const cur = activeStation;
+    if (!cur) return [];
+    const tags = new Set((cur.tags ?? []).map((t) => t.toLowerCase()).filter(Boolean));
+    const genre = (cur.genre ?? "").trim().toLowerCase();
+    const city = (cur.city ?? "").trim().toLowerCase();
+    const country = (cur.country ?? "").trim().toLowerCase();
+    const score = (s: Station): number => {
+      if (s.id === cur.id) return 0;
+      if (s.kind === "vod" || cur.kind === "vod") return 0;
+      let n = 0;
+      if (genre && (s.genre ?? "").trim().toLowerCase() === genre) n += 3;
+      if (tags.size) n += (s.tags ?? []).filter((t) => tags.has(t.toLowerCase())).length;
+      if (city && (s.city ?? "").trim().toLowerCase() === city) n += 2;
+      if (country && (s.country ?? "").trim().toLowerCase() === country) n += 1;
+      return n;
+    };
+    return stations
+      .map((s) => ({ s, n: score(s) }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n || (b.s.lastPlayedAt ?? 0) - (a.s.lastPlayedAt ?? 0) || b.s.plays - a.s.plays)
+      .slice(0, 8)
+      .map((x) => x.s);
+  }, [activeStation, stations]);
+
   const handleGoSource = useCallback(() => {
     setStageOpen(false);
     if (matchedPlaylist) {
@@ -959,6 +986,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   <Catalog
                     {...viewProps}
                     playlists={playlists}
+                    folders={folders}
                     onAddDrafts={handleAddDrafts}
                     onSearchGlobe={(query) => openGlobe(query)}
                     onDelete={(ids) => {
@@ -966,8 +994,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                       void animateDelete(
                         ids.map(stationDeleteKey),
                         async () => {
-                          await deleteStations(ids);
-                          toast(`Удалено станций: ${ids.length}`, "info");
+                          // UX-пакет: массовое удаление без ConfirmDialog, но с откатом — тост «Вернуть»
+                          const removed = await deleteStationsReturn(ids);
+                          toast(`Удалено станций: ${ids.length}`, "info", {
+                            label: "Вернуть",
+                            run: () => void restoreStations(removed),
+                          });
                         },
                         { staggerMs: 42 }
                       );
@@ -1052,6 +1084,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onClose={() => setStageOpen(false)}
         onGoSource={handleGoSource}
         onSearchArtist={openFeedSearch}
+        similar={similarStations}
         baseSnap={baseSnap}
         a={actions}
         onEqualizer={handleOpenEqualizer}
