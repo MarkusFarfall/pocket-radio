@@ -319,7 +319,7 @@ export function Catalog(p: CatalogProps) {
                 <CheckSquare size={16} /> <span className="hidden sm:inline">{selecting ? "Готово" : "Выбрать"}</span>
               </button>
             )}
-            <button className="btn btn-tint btn-sm" onClick={onAdd}>
+            <button className="btn btn-ghost btn-sm" onClick={onAdd}>
               <Plus size={17} strokeWidth={2.4} /> Добавить
             </button>
           </>

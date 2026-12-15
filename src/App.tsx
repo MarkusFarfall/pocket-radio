@@ -277,7 +277,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (!restored.current) {
       restored.current = true;
       void player.restore().then(() => {
-        if (getAppPrefs().autoplay && player.getState().station) void player.resume();
+        const restoredStation = player.getState().station;
+        if (!restoredStation) return;
+        if (getAppPrefs().autoplay) {
+          void player.resume();
+          return;
+        }
+        // Аудит H-4: после перезагрузки станция восстанавливается в паузе — без подсказки
+        // это неотличимо от «просто выбранной». Один тап «Продолжить» вместо поисков ▶.
+        if (!restoredStation.id.startsWith("ambient:")) {
+          toast(`Продолжить: «${restoredStation.name}»?`, "info", {
+            label: "Слушать",
+            run: () => void player.resume(),
+          }, "restore-continue");
+        }
       });
     }
   }, [stations, loaded]);
