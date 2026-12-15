@@ -2,6 +2,23 @@
 
 Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
 
+## v24 — 15.12.2026
+
+### Added
+- Мини-плеер: остаток таймера сна (🌙 14:59) в компактном и полном режимах.
+- PWA-шорткаты: «Продолжить эфир» (`#continue`), «Лента» (`#feed`), «Планета» (`#globe`) + обработка hash в App.tsx.
+- `preconnect` к api.audius.co / itunes.apple.com и dns-prefetch archive.org / api.openverse.org.
+
+## v23 — 15.12.2026
+
+### Added
+- «Лента лучше и реальнее»: Audius `sort_method=popular` + genre-фильтр (вместо `relevant`), фильтр мусорных названий (type beat, free beat, remix pack, drum kit, for sale), `play_count` → `popularity`.
+- Персональный «Микс для вас»: каждый 3-й шаг подмешивает жанр избранных/недавних станций (`buildPersonalSeeds`).
+- Сортировка порции ленты: свежие выпуски выше, популярные треки выше.
+
+### Changed
+- Подпись «Audius · All rights reserved» → «Audius»; треки >20 мин отсекаются из ленты.
+
 ## v21 — 15.12.2026
 
 ### Added
