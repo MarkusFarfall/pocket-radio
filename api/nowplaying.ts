@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { guardedFetch, guardedFetchText, clientKey } from "./_net";
-import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard";
+import { guardedFetch, guardedFetchText, clientKey } from "./_net.js";
+import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard.js";
 
 /** Лимит запросов на IP: шлюз «что в эфире» публичный, но не безлимитный (аудит №2). */
 const rateLimit = createRateLimiter(60, 60_000);
@@ -59,7 +59,7 @@ async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string }
   return null;
 }
 
-import { isProxyableUrl, isPrivateHostname } from "../src/lib/netGuard";
+import { isProxyableUrl, isPrivateHostname } from "../src/lib/netGuard.js";
 
 function sendJson(res: ServerResponse, code: number, body: unknown): void {
   const data = JSON.stringify(body);

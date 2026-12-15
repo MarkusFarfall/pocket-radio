@@ -3,8 +3,8 @@ import net from "node:net";
 import tls from "node:tls";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
-import { GuardError, guardedFetch, resolvePublicAddress } from "./_net";
-import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard";
+import { GuardError, guardedFetch, resolvePublicAddress } from "./_net.js";
+import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard.js";
 
 // Same-origin поток-прокси для эквалайзера, «Машины времени» и распознавания треков:
 // браузер запрещает Web Audio и MediaSource читать cross-origin звук без CORS-заголовков.
@@ -17,7 +17,7 @@ import { isBlockedProxyType, isProxyableUrl } from "../src/lib/netGuard";
 // ответы не-аудио content-type — 415; CORS-заголовка нет (клиент same-origin);
 // u=probe отдаёт 204 без обращения к сети (диагностика клиента, не лог-шум).
 
-import { PASSTHROUGH_HEADERS } from "../src/lib/streamCommon";
+import { PASSTHROUGH_HEADERS } from "../src/lib/streamCommon.js";
 
 export function isProxyable(target: URL): boolean {
   return isProxyableUrl(target);

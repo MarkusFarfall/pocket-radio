@@ -2,7 +2,7 @@ import http from "node:http";
 import https from "node:https";
 import dns from "node:dns";
 import { Readable } from "node:stream";
-import { isPrivateIpLiteral, isProxyableUrl, isPrivateHostname, fetchWithGuardedRedirects } from "../src/lib/netGuard";
+import { isPrivateIpLiteral, isProxyableUrl, isPrivateHostname, fetchWithGuardedRedirects } from "../src/lib/netGuard.js";
 import type { IncomingMessage } from "node:http";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 

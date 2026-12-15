@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { clientKey } from "./_net";
-import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard";
+import { clientKey } from "./_net.js";
+import { sameOriginFetchSite, createRateLimiter } from "../src/lib/netGuard.js";
 
 /** Публичный, но не безлимитный: 10 распознаваний в минуту на IP (аудит №37). */
 const rateLimit = createRateLimiter(10, 60_000);
