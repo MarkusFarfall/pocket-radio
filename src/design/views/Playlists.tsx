@@ -1030,7 +1030,7 @@ function OfflineHub({
   const playOfflineQueue = async (startTrack?: OfflineTrack, shuffleQueue = false) => {
     const pool = filteredTracks.length > 0 ? filteredTracks : offlineTracks;
     if (!pool.length) return;
-    let ordered = [...pool];
+    const ordered = [...pool];
     if (shuffleQueue) {
       for (let i = ordered.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));

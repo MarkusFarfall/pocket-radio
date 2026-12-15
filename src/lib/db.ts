@@ -778,7 +778,7 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
       }
     }
     for (const update of updates) {
-      const { id, ...session } = update.session;
+      const { id: _id, ...session } = update.session;
       await db.sessions.update(update.id, session);
     }
     if (fresh.length) await db.sessions.bulkAdd(fresh);

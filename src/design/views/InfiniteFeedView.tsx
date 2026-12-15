@@ -81,7 +81,7 @@ const SOURCE_LABELS: [FeedSourceId, string][] = [
 
 function playFeedQueue(playableItems: PlaylistItem[], startItem: PlaylistItem, title: string, shuffle = false) {
   if (!playableItems.length) return;
-  let ordered = [...playableItems];
+  const ordered = [...playableItems];
   if (shuffle && ordered.length > 1) {
     for (let i = ordered.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));

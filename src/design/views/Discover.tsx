@@ -1409,7 +1409,7 @@ function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
 /* ----------------------------- Музыка офлайн ----------------------------- */
 function playTrackItems(items: PlaylistItem[], startIdx: number, title: string, shuffle = false) {
   if (!items.length) return;
-  let ordered = [...items];
+  const ordered = [...items];
   let startItem = items[startIdx] ?? items[0];
   if (shuffle && ordered.length > 1) {
     for (let i = ordered.length - 1; i > 0; i--) {
@@ -1836,7 +1836,7 @@ function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                           if (selecting) {
                             setPicked((s) => {
                               const n = new Set(s);
-                              n.has(i) ? n.delete(i) : n.add(i);
+                              if (n.has(i)) n.delete(i); else n.add(i);
                               return n;
                             });
                           } else {

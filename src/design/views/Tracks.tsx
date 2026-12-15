@@ -165,7 +165,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
         // Пре-фетч треклистов: строки сразу знают количество треков — релиз из одного
         // трека показываем как трек (▶ + «В Треки»), раскрытие альбома становится мгновенным.
         inspect(page.albums.slice(0, 12), ctl.signal);
-      } catch (e) {
+      } catch {
         if (!ctl.signal.aborted) setSearchNote(online ? "Archive.org не отвечает — попробуйте ещё раз" : "Нет сети");
       } finally {
         if (!opts?.silent) setSearching(false);
@@ -202,7 +202,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   const playAlbum = useCallback((album: Album, items: PlaylistItem[], shuffle = false) => {
     const playable = items.filter((it) => it.url);
     if (!playable.length) return;
-    let ordered = [...playable];
+    const ordered = [...playable];
     if (shuffle && ordered.length > 1) {
       for (let i = ordered.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -559,7 +559,7 @@ function ReleaseModal({
                           if (selecting) {
                             setPicked((prev) => {
                               const n = new Set(prev);
-                              n.has(i) ? n.delete(i) : n.add(i);
+                              if (n.has(i)) n.delete(i); else n.add(i);
                               return n;
                             });
                           } else if (curIdx === i && snap.station) {

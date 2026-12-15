@@ -229,7 +229,7 @@ export function Catalog(p: CatalogProps) {
         togglePick: () =>
           setPicked((x) => {
             const n = new Set(x);
-            n.has(s.id) ? n.delete(s.id) : n.add(s.id);
+            if (n.has(s.id)) n.delete(s.id); else n.add(s.id);
             return n;
           }),
       };
