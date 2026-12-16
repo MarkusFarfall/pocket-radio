@@ -41,12 +41,7 @@ import {
   addItems, checkDuePodcastFollows, createPlaylist, deletePlaylist, downloadItems, markFollowEpisodesSeen, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
 } from "./lib/playlists";
 import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience";
-import { enrichStationMeta } from "./lib/radiobrowser";
-import { shareWithRadioBrowser } from "./lib/radiobrowser";
-import { installStarter } from "./lib/starter";
-import { surpriseFromCatalog } from "./lib/surprise";
-import { buildPersonalSeeds } from "./lib/infiniteFeed";
-import { startSync, syncAvailable } from "./lib/sync";
+import { buildPersonalSeeds } from "./lib/feedSeeds";
 import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
@@ -208,7 +203,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   useEffect(() => {
     initBackNav(() => toast("Нажмите «назад» ещё раз, чтобы закрыть приложение", "info"));
-    player.setSurpriseRefill(surpriseFromCatalog);
+    player.setSurpriseRefill((excludeId, excludeUrl) => import("./lib/surprise").then((m) => m.surpriseFromCatalog(excludeId, excludeUrl)));
 
     // Фоновый прогрев чанков соседних вкладок и модалок в простое браузера:
     // первый рендер легче, а при клике на любую вкладку анимация .page-enter стартует мгновенно в первый же кадр.
@@ -231,6 +226,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         loadEqualizerModal(),
         loadShareModals(),
         loadStage(),
+        import("./lib/starter"),
       ]);
     };
     const arm = () => {
@@ -314,7 +310,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (!want.length) return;
     enrichedRef.current = true;
     window.setTimeout(() => {
-      void enrichStationMeta(want).then((updates) => {
+      void import("./lib/radiobrowser").then((m) => m.enrichStationMeta(want)).then((updates) => {
         void Promise.all(
           updates.map((u) => {
             const patch: { logo?: string; homepage?: string } = {};
@@ -332,10 +328,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (loaded) void reconcileOfflineCache();
   }, [auth.scope, loaded]);
 
-  // Облачная синхронизация
+  // Облачная синхронизация — модуль sync (с полным набором облачных доков) грузим лениво:
+  // на старте он нужен только вошедшим пользователям.
   useEffect(() => {
-    if (!syncAvailable() || !auth.user) return;
-    return startSync(auth.user.id);
+    if (!auth.user) return;
+    let stop: (() => void) | null = null;
+    let dead = false;
+    void import("./lib/sync").then((m) => {
+      if (dead || !m.syncAvailable()) return;
+      stop = m.startSync(auth.user!.id);
+    });
+    return () => {
+      dead = true;
+      stop?.();
+    };
   }, [auth.user?.id, auth.scope]);
 
   /** «Добавить станцию» сначала предлагает поиск в мировом каталоге (концепт first-search). */
@@ -474,7 +480,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (online) {
       setSurpriseBusy(true);
       toast("Ищем случайную станцию…", "info", undefined, "player-skip");
-      void surpriseFromCatalog(curHero?.id, curHero?.url)
+      void import("./lib/surprise").then((m) => m.surpriseFromCatalog(curHero?.id, curHero?.url))
         .then(({ pick, queue }) => {
           void player.play(pick, queue, { sourceContext: { kind: "surprise", title: "Случайный эфир" } });
           toast(`Подключаем «${pick.name}»…`, "info", undefined, "player-skip");
@@ -495,7 +501,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   }, [online, p.station?.id, stations]);
 
   const onDemo = useCallback(() => {
-    void installStarter().then((added) => {
+    void import("./lib/starter").then((m) => m.installStarter()).then((added) => {
       if (added > 0) {
         toast(`Добавлено стартовых станций: ${added}`, "ok");
       } else {
@@ -1193,7 +1199,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             onSave={async (d, playAfter) => {
               const saved = await saveStation(d, editing ?? undefined);
               // Пользователь добавил свой поток — делаем вклад в открытый каталог (best-effort).
-              if (!editing) shareWithRadioBrowser(d);
+              if (!editing) void import("./lib/radiobrowser").then((m) => m.shareWithRadioBrowser(d));
               setFormOpen(false);
               toast(editing ? "Станция обновлена" : `«${saved.name}» добавлена`, "ok");
               if (playAfter) {

@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v28"; // P5: распил player.ts на модули (types/meta/mediaSession/stats) + сон без 500мс-тика
+const VERSION = "v29"; // code-split старта (index 523→401 KB), feedSeeds, динамические sync/radiobrowser/starter/surprise
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";

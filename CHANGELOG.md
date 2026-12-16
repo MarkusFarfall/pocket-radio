@@ -2,6 +2,15 @@
 
 Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
 
+## v29 — 16.12.2026
+
+### Changed
+- Стартовый чанк: 523 → 401 KB raw (164 → 125 KB gz). Семена «Микса» вынесены в лёгкий `lib/feedSeeds.ts` (App больше не втягивает `infiniteFeed` → `archive.ts` 7% и `packs.ts` 4.7% в главный бандл); `sync`, `radiobrowser`, `starter`, `surprise` в App.tsx грузятся динамически по действию; `starter` дополнительно прогревается в idle-окне.
+- Тест archive-cdda ждёт появления стартовых станций после ленивой загрузки starter (флейк после code-split).
+
+### Fixed
+- CF-зона `markow39.online`: `browser_cache_ttl` 14400 → 0 (Respect Existing Headers) — `/sw.js` снова отдаётся с `Cache-Control: no-cache` вместо `max-age=14400`; раньше браузер до 4 ч не видел новый SW и не подхватывал свежий билд.
+
 ## v28 — 15.12.2026
 
 ### Changed

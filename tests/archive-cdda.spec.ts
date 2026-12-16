@@ -151,6 +151,8 @@ test("unsupported Archive entries show a clear no-audio message instead of a bla
 test("saved-track rows on Home reuse the source artwork instead of dropping it", async ({ page }) => {
   await openAsGuest(page);
   await page.getByRole("button", { name: /Быстрый старт/ }).first().click();
+  // «Быстрый старт» подгружает чанк starter лениво — ждём, пока стартовые станции появятся в БД.
+  await expect.poll(async () => page.evaluate(async () => (await (await import("/src/lib/db.ts")).db.stations.count())), { timeout: 15_000 }).toBeGreaterThan(0);
   const stationArt = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#2e86c1"/></svg>')}`;
   const savedArt = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#be3f7a"/></svg>')}`;
   await page.evaluate(async ({ stationLogo, savedLogo }) => {
