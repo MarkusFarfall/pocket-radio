@@ -11,9 +11,7 @@ import type { Stage as StageComponent } from "./design/player/Stage";
 const StageLazy = lazy(() => import("./design/player/Stage").then((m) => ({ default: m.Stage })));
 // type-only: не тянет чанк, сохраняет типы пропсов
 import { Home, HomeEmpty } from "./design/views/Home";
-import { StationForm, StationMenu } from "./design/modals/Station";
-import { AccountModal, AuthModal } from "./design/modals/Account";
-import { AddStationChooser, OfflineOfferModal, PlaylistPicker, RecoveryOfferModal } from "./design/modals/Misc";
+import { AuthModal } from "./design/modals/Auth";
 import { Toasts, toast } from "./design/ui/Modal";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
@@ -67,6 +65,17 @@ const EqualizerModal = lazy(loadEqualizerModal);
 const QrShowModal = lazy(() => loadShareModals().then((m) => ({ default: m.QrShowModal })));
 const QrScanModal = lazy(() => loadShareModals().then((m) => ({ default: m.QrScanModal })));
 const ShortcutsModal = lazy(() => loadShareModals().then((m) => ({ default: m.ShortcutsModal })));
+// Модалки Station/Account/Misc — тоже ленивые: в main они весили ~50 КБ raw.
+// Рендерятся под latched-гейтами (everOpen), чтобы чанк грузился только при первом открытии.
+const loadStationModals = () => import("./design/modals/Station");
+const loadMiscModals = () => import("./design/modals/Misc");
+const StationForm = lazy(() => loadStationModals().then((m) => ({ default: m.StationForm })));
+const StationMenu = lazy(() => loadStationModals().then((m) => ({ default: m.StationMenu })));
+const AccountModal = lazy(() => import("./design/modals/Account").then((m) => ({ default: m.AccountModal })));
+const AddStationChooser = lazy(() => loadMiscModals().then((m) => ({ default: m.AddStationChooser })));
+const OfflineOfferModal = lazy(() => loadMiscModals().then((m) => ({ default: m.OfflineOfferModal })));
+const PlaylistPicker = lazy(() => loadMiscModals().then((m) => ({ default: m.PlaylistPicker })));
+const RecoveryOfferModal = lazy(() => loadMiscModals().then((m) => ({ default: m.RecoveryOfferModal })));
 
 const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
 const noopSubscribe = () => () => {};
@@ -96,15 +105,17 @@ export default function App() {
     else player.destroy();
   }, []);
   const [authOpen, setAuthOpen] = useState(false);
+  const authModalOpen = authOpen || auth.phase === "auth" || !!auth.pendingRecovery;
+  const authEverOpen = useLatchedOpen(authModalOpen);
 
   return (
     <>
       <AppWorkspace key={auth.scope} onOpenAuth={() => setAuthOpen(true)} />
-      <AuthModal
-        open={authOpen || auth.phase === "auth" || !!auth.pendingRecovery}
-        onClose={() => setAuthOpen(false)}
-        onDone={() => setAuthOpen(false)}
-      />
+      {authEverOpen && (
+        <Suspense fallback={null}>
+          <AuthModal open={authModalOpen} onClose={() => setAuthOpen(false)} onDone={() => setAuthOpen(false)} />
+        </Suspense>
+      )}
       <Toasts />
     </>
   );
@@ -226,6 +237,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         loadEqualizerModal(),
         loadShareModals(),
         loadStage(),
+        loadStationModals(),
+        loadMiscModals(),
         import("./lib/starter"),
       ]);
     };
@@ -916,6 +929,11 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const scanEverOpen = useLatchedOpen(scanOpen);
   const helpEverOpen = useLatchedOpen(helpOpen);
   const accountEverOpen = useLatchedOpen(accountOpen);
+  const menuEverOpen = useLatchedOpen(!!menuStation);
+  const chooserEverOpen = useLatchedOpen(addChoiceOpen);
+  const pickerEverOpen = useLatchedOpen(!!pickerReq);
+  const offlineEverOpen = useLatchedOpen(!!offlineOffer || previewOffline);
+  const recoveryEverOpen = useLatchedOpen(!!recoveryOffer || previewRecovery);
 
   const showInstallBanner = !installDismissed && inst.canInstall && !inst.installed;
   const fallbackAmbientTitle = p.fallback?.kind === "ambient" ? p.fallback.title.replace(/^Генеративный эмбиент\s*·\s*/i, "") : null;
@@ -1145,45 +1163,53 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
       <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={baseSnap} stations={stations} initialQuery={globeQuery} />
 
-      <StationMenu
-        station={menuStation}
-        inCatalog={!!menuStation && stations.some((x) => x.id === menuStation.id || (!!menuStation.url && cleanUrl(x.url) === cleanUrl(menuStation.url)))}
-        onClose={() => setMenuStation(null)}
-        onPlay={(s) => {
-          const inCat = stations.some((x) => x.id === s.id);
-          onPlay(s, inCat ? stations.map((x) => x.id) : p.queue.includes(s.id) ? p.queue : [s.id]);
-        }}
-        onFav={(s) => void toggleFavoriteAny(s)}
-        onEdit={openEdit}
-        onQr={setQrStation}
-        onAddToPlaylist={(s) => openPicker({ items: [stationToItem(s)] })}
-        onAddToCatalog={(s) => {
-          void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
-        }}
-        onStop={() => {
-          void resilience.returnToBroadcast();
-          player.stop();
-          setStageOpen(false);
-        }}
-        onDelete={(s) => void handleDeleteStation(s)}
-      />
+      {menuEverOpen && (
+        <Suspense fallback={null}>
+          <StationMenu
+          station={menuStation}
+          inCatalog={!!menuStation && stations.some((x) => x.id === menuStation.id || (!!menuStation.url && cleanUrl(x.url) === cleanUrl(menuStation.url)))}
+          onClose={() => setMenuStation(null)}
+          onPlay={(s) => {
+            const inCat = stations.some((x) => x.id === s.id);
+            onPlay(s, inCat ? stations.map((x) => x.id) : p.queue.includes(s.id) ? p.queue : [s.id]);
+          }}
+          onFav={(s) => void toggleFavoriteAny(s)}
+          onEdit={openEdit}
+          onQr={setQrStation}
+          onAddToPlaylist={(s) => openPicker({ items: [stationToItem(s)] })}
+          onAddToCatalog={(s) => {
+            void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
+          }}
+          onStop={() => {
+            void resilience.returnToBroadcast();
+            player.stop();
+            setStageOpen(false);
+          }}
+          onDelete={(s) => void handleDeleteStation(s)}
+        />
+        </Suspense>
+      )}
 
-      <AddStationChooser
-        open={addChoiceOpen}
-        onClose={() => setAddChoiceOpen(false)}
-        onFind={() => {
-          setAddChoiceOpen(false);
-          openFind();
-        }}
-        onManual={() => {
-          setAddChoiceOpen(false);
-          openStationForm();
-        }}
-        onScan={() => {
-          setAddChoiceOpen(false);
-          handleOpenScan();
-        }}
-      />
+      {chooserEverOpen && (
+        <Suspense fallback={null}>
+          <AddStationChooser
+          open={addChoiceOpen}
+          onClose={() => setAddChoiceOpen(false)}
+          onFind={() => {
+            setAddChoiceOpen(false);
+            openFind();
+          }}
+          onManual={() => {
+            setAddChoiceOpen(false);
+            openStationForm();
+          }}
+          onScan={() => {
+            setAddChoiceOpen(false);
+            handleOpenScan();
+          }}
+        />
+        </Suspense>
+      )}
       {formEverOpen && (
         <Suspense fallback={null}>
           <StationForm
@@ -1255,79 +1281,91 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         </Suspense>
       )}
 
-      <PlaylistPicker
-        open={!!pickerReq}
-        onClose={closePicker}
-        title={pickerReq ? `Выбрано записей: ${pickerReq.items.length}` : undefined}
-        suggest={pickerReq?.suggest}
-        willDownload={pickerReq?.downloadAfterAdd}
-        playlists={playlists}
-        onPick={(plId) => {
-          if (!pickerReq) return;
-          const reqSnap = pickerReq;
-          const target = playlists.find((x) => x.id === plId);
-          void addItems(plId, reqSnap.items, { cover: reqSnap.cover }).then((added) => {
-            if (reqSnap.downloadAfterAdd) void downloadItems(plId, reqSnap.items, target?.name ?? "Плейлист");
-            toast(added ? `В «${target?.name ?? "плейлист"}» добавлено: ${added}` : "Все записи уже в плейлисте", "ok", {
-              label: "Открыть",
-              run: () => gotoPlaylist(plId),
+      {pickerEverOpen && (
+        <Suspense fallback={null}>
+          <PlaylistPicker
+          open={!!pickerReq}
+          onClose={closePicker}
+          title={pickerReq ? `Выбрано записей: ${pickerReq.items.length}` : undefined}
+          suggest={pickerReq?.suggest}
+          willDownload={pickerReq?.downloadAfterAdd}
+          playlists={playlists}
+          onPick={(plId) => {
+            if (!pickerReq) return;
+            const reqSnap = pickerReq;
+            const target = playlists.find((x) => x.id === plId);
+            void addItems(plId, reqSnap.items, { cover: reqSnap.cover }).then((added) => {
+              if (reqSnap.downloadAfterAdd) void downloadItems(plId, reqSnap.items, target?.name ?? "Плейлист");
+              toast(added ? `В «${target?.name ?? "плейлист"}» добавлено: ${added}` : "Все записи уже в плейлисте", "ok", {
+                label: "Открыть",
+                run: () => gotoPlaylist(plId),
+              });
             });
-          });
-        }}
-        onCreate={(name) => {
-          if (!pickerReq) return;
-          const reqSnap = pickerReq;
-          void createPlaylist(name, reqSnap.items, { follow: reqSnap.follow, cover: reqSnap.cover }).then((created) => {
-            if (reqSnap.downloadAfterAdd) void downloadItems(created.id, reqSnap.items, created.name);
-            toast(`Создан плейлист «${created.name}»`, "ok", {
-              label: "Открыть",
-              run: () => gotoPlaylist(created.id),
+          }}
+          onCreate={(name) => {
+            if (!pickerReq) return;
+            const reqSnap = pickerReq;
+            void createPlaylist(name, reqSnap.items, { follow: reqSnap.follow, cover: reqSnap.cover }).then((created) => {
+              if (reqSnap.downloadAfterAdd) void downloadItems(created.id, reqSnap.items, created.name);
+              toast(`Создан плейлист «${created.name}»`, "ok", {
+                label: "Открыть",
+                run: () => gotoPlaylist(created.id),
+              });
             });
-          });
-        }}
-      />
+          }}
+        />
+        </Suspense>
+      )}
 
-      <OfflineOfferModal
-        open={!!offlineOffer || previewOffline}
-        onClose={() => {
-          setPreviewOffline(false);
-          if (offlineOffer) resilience.dismissOffer();
-        }}
-        playlists={offlineOffer ? offlineOffer.playlists.map((o) => o.playlist) : playlists}
-        cachedIds={cachedIds}
-        onPlaylist={(plId) => {
-          setPreviewOffline(false);
-          const found = (offlineOffer ? offlineOffer.playlists.map((o) => o.playlist) : playlists).find((x) => x.id === plId);
-          if (!found) return;
-          if (offlineOffer) void resilience.choosePlaylist(found);
-          else void playPlaylist(found);
-        }}
-        onAmbient={(scene: SceneId) => {
-          setPreviewOffline(false);
-          if (offlineOffer) {
-            void resilience.chooseAmbient().then(() => resilience.switchScene(scene));
-          } else {
-            void resilience.startManual(scene);
-          }
-        }}
-      />
+      {offlineEverOpen && (
+        <Suspense fallback={null}>
+          <OfflineOfferModal
+          open={!!offlineOffer || previewOffline}
+          onClose={() => {
+            setPreviewOffline(false);
+            if (offlineOffer) resilience.dismissOffer();
+          }}
+          playlists={offlineOffer ? offlineOffer.playlists.map((o) => o.playlist) : playlists}
+          cachedIds={cachedIds}
+          onPlaylist={(plId) => {
+            setPreviewOffline(false);
+            const found = (offlineOffer ? offlineOffer.playlists.map((o) => o.playlist) : playlists).find((x) => x.id === plId);
+            if (!found) return;
+            if (offlineOffer) void resilience.choosePlaylist(found);
+            else void playPlaylist(found);
+          }}
+          onAmbient={(scene: SceneId) => {
+            setPreviewOffline(false);
+            if (offlineOffer) {
+              void resilience.chooseAmbient().then(() => resilience.switchScene(scene));
+            } else {
+              void resilience.startManual(scene);
+            }
+          }}
+        />
+        </Suspense>
+      )}
 
-      <RecoveryOfferModal
-        open={!!recoveryOffer || previewRecovery}
-        onClose={() => {
-          setPreviewRecovery(false);
-          if (recoveryOffer) resilience.continueOffline();
-        }}
-        station={recoveryOffer?.original ?? activeStation ?? null}
-        onLive={() => {
-          setPreviewRecovery(false);
-          void resilience.returnToBroadcast();
-        }}
-        onStay={() => {
-          setPreviewRecovery(false);
-          if (recoveryOffer) resilience.continueOffline();
-        }}
-      />
+      {recoveryEverOpen && (
+        <Suspense fallback={null}>
+          <RecoveryOfferModal
+          open={!!recoveryOffer || previewRecovery}
+          onClose={() => {
+            setPreviewRecovery(false);
+            if (recoveryOffer) resilience.continueOffline();
+          }}
+          station={recoveryOffer?.original ?? activeStation ?? null}
+          onLive={() => {
+            setPreviewRecovery(false);
+            void resilience.returnToBroadcast();
+          }}
+          onStay={() => {
+            setPreviewRecovery(false);
+            if (recoveryOffer) resilience.continueOffline();
+          }}
+        />
+        </Suspense>
+      )}
 
       <DropOverlay show={dragging} />
     </>

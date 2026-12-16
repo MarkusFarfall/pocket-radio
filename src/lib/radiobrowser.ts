@@ -422,28 +422,9 @@ export async function loadTags(): Promise<TagInfo[]> {
   return data;
 }
 
-const regionNames = (() => {
-  try {
-    return new Intl.DisplayNames(["ru"], { type: "region" });
-  } catch {
-    return null;
-  }
-})();
-const langNames = (() => {
-  try {
-    return new Intl.DisplayNames(["ru"], { type: "language" });
-  } catch {
-    return null;
-  }
-})();
-
-export function countryName(code: string, fallback = ""): string {
-  try {
-    return regionNames?.of(code.toUpperCase()) || fallback || code;
-  } catch {
-    return fallback || code;
-  }
-}
+// Названия стран/языков живут в лёгком модуле regionNames (его тянет sources.ts без всего Radio Browser).
+export { countryName, languageName } from "./regionNames";
+import { countryName, languageName } from "./regionNames";
 
 /** Код страны пользователя из языка браузера (ru-RU → RU). */
 export function userRegion(): string {
@@ -474,7 +455,7 @@ export async function loadLanguages(): Promise<LangInfo[]> {
     .map((x) => {
       let label = x.name;
       try {
-        if (x.iso_639) label = langNames?.of(x.iso_639) || x.name;
+        if (x.iso_639) label = languageName(x.iso_639, x.name);
       } catch {
         /* ignore */
       }

@@ -1,7 +1,8 @@
 import type { Draft } from "./types";
 import { guessGenre } from "./genres";
 import { parseM3U } from "./m3u";
-import { countryName, type Found } from "./radiobrowser";
+import { countryName } from "./regionNames";
+import type { Found } from "./radiobrowser";
 import { fixText } from "./text";
 import { safeStorage } from "./safeStorage";
 

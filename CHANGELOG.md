@@ -2,6 +2,13 @@
 
 Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
 
+## v30 — 15.12.2026
+
+### Changed
+- Стартовый чанк: 401 → 365 KB raw (125 → 116 KB gz). Цепочка `playlists → podcasts → sources → radiobrowser` разорвана: `countryName`/`languageName` вынесены в `lib/regionNames.ts` (Intl.DisplayNames), `podcasts` в `refreshFollow` грузится динамически, `sources` берёт `Found` только как тип.
+- Модалки `StationForm`, `StationMenu`, `AddStationChooser`, `OfflineOfferModal`, `PlaylistPicker`, `RecoveryOfferModal`, `AccountModal` — ленивые чанки (Station 14.6, Misc 7.1, Account 7.0 KB), монтируются по latched-гейту при первом открытии; загрузчики добавлены в idle-warm.
+- `AuthModal` вынесен из `Account.tsx` в отдельный `modals/Auth.tsx` и остался статическим: на первом визите (`phase === "auth"`) он критичен и должен появляться сразу (гонка в тестах tint-ui). Общие `Pass`/`AvatarGridPicker`/`strength` — в `modals/accountBits.tsx`.
+
 ## v29 — 16.12.2026
 
 ### Changed

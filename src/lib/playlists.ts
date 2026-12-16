@@ -6,7 +6,6 @@ export { itemStationId, itemToStation, loadProgress } from "./playlistModel";
 import { player } from "./player";
 import { connectivity } from "./connectivity";
 import { downloadVod, reconcileOfflineCache, removeVod } from "./offline";
-import { episodeToItem, showEpisodes } from "./podcasts";
 import { exportM3U } from "./m3u";
 import { isLanUrl, uid } from "./templates";
 import { gotoPlaylist } from "./picker";
@@ -556,6 +555,8 @@ export async function refreshFollow(
 ): Promise<number> {
   const f = p.follow;
   if (!f) return 0;
+  // podcasts/sources грузим лениво: они нужны только при обновлении подписки, а playlists.ts попадает в стартовый чанк.
+  const { episodeToItem, showEpisodes } = await import("./podcasts");
   const eps = await showEpisodes({ id: f.showId, name: f.name, artist: f.artist, art: f.art, genre: f.genre, episodes: 0 }, f.country, undefined, 60);
   const have = new Set(p.items.map((i) => i.id));
   const fresh = eps.filter((e) => !have.has(e.id)).map(episodeToItem);
