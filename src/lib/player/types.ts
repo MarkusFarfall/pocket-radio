@@ -44,8 +44,6 @@ export interface PlayerState {
   history: TrackEntry[];
   /** режим «нет интернета»: играет эмбиент или офлайн-станция вместо эфира */
   fallback: FallbackInfo | null;
-  /** Целевая задержка эфира в секундах (0 — выключена). */
-  delaySec: number;
   /** Включена ли «Машина времени» прямого эфира (кольцевой буфер перемотки до 90 с). */
   timeMachine: boolean;
   /** Аудит №76: «не переключать автоматически» — при сбое показывать ошибку, а не листать плейлист/подборку. */
@@ -63,13 +61,13 @@ export interface TimeState {
   duration: number;
 }
 
-/** Прогресс буфера «Машины времени» / задержки; null — буфер не активен для текущего потока. */
+/** Прогресс буфера «Машины времени»; null — буфер не активен для текущего потока. */
 export interface PlayerDelay {
   ahead: number;
   rewindable: number;
   windowSec: number;
-  target: number;
-  priming: boolean;
+  /** отставание от края эфира в секундах (0 — прямо в эфире) */
+  behind: number;
   atLiveEdge: boolean;
   /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
   detached?: boolean;
@@ -82,8 +80,7 @@ export function sameDelay(a: PlayerDelay | null, b: PlayerDelay | null): boolean
     Object.is(a.ahead, b.ahead) &&
     Object.is(a.rewindable, b.rewindable) &&
     Object.is(a.windowSec, b.windowSec) &&
-    Object.is(a.target, b.target) &&
-    Object.is(a.priming, b.priming) &&
+    Object.is(a.behind, b.behind) &&
     Object.is(a.atLiveEdge, b.atLiveEdge) &&
     Object.is(a.detached, b.detached)
   );

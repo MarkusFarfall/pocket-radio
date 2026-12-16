@@ -3,13 +3,14 @@
  *
  * Поток читается fetch-ом (напрямую при наличии CORS или через same-origin релей /api/stream)
  * и непрерывно пишется в MediaSource (SourceBuffer), удерживая кольцевое окно до 90 секунд
- * позади живого края эфира:
- *  - При обычном включении (target = 0) звук стартует СРАЗУ без тишины (priming = false),
- *    а позади слушателя каждую секунду копится история эфира (до 90 с): можно в любой момент
- *    перемотать на −15 с / −30 с / −60 с, поставить живое радио на паузу (буфер продолжает
- *    писать эфир!) или перетащить ползунок времени и вернуться кнопкой «В ЭФИР (LIVE)».
- *  - При заданной целевой задержке (target > 0 в Настройках) дополнительно держит запас
- *    впереди позиции воспроизведения для защиты от провалов мобильной сети.
+ * позади живого края эфира. Звук стартует сразу, без тишины и без «набора буфера»;
+ * позади слушателя каждую секунду копится история эфира (до 90 с): можно в любой момент
+ * перемотать на −15 с / −30 с и вернуться кнопкой «В эфир» (jumpToLive).
+ *  - «На краю» (atLiveEdge) — слушатель не отматывал эфир вручную. Естественный запас
+ *    буфера впереди (~несколько секунд) — это не отмотка: при возврате в эфир и при
+ *    перемотке вперёд позиция ставится на LIVE_LAG_SEC от свежего края данных.
+ *  - Пауза — не забота буфера: плеер при паузе останавливает поток целиком (движок
+ *    останавливают через handle.stop()), а «Play» подключается к свежему эфиру.
  *  - Параллельно хранит компактное кольцо сжатых фреймов с временными метками (~1.5–3 МБ),
  *    чтобы «Распознавание трека» мгновенно (за 0 сек ожидания!) брало чистый цифровой срез
  *    именно того момента эфира, который сейчас слышит пользователь — даже если он отмотал
@@ -31,11 +32,9 @@ export interface DelayProgress {
   rewindable: number;
   /** Общая длительность доступного окна «Машины времени» (rewindable + ahead). */
   windowSec: number;
-  /** Целевая анти-джиттер задержка из настроек (0 — живой край). */
-  target: number;
-  /** true — идёт первичное накопление целевой задержки (только если target > 1). */
-  priming: boolean;
-  /** Находится ли слушатель у живого края эфира (с учётом target). */
+  /** Отставание слушателя от края эфира в секундах (0 — прямо в эфире, 30 — «−30 с»). */
+  behind: number;
+  /** Находится ли слушатель у живого края эфира (не отматывал вручную). */
   atLiveEdge: boolean;
   /** true — слушатель сам отмотал эфир (только после этого показываем «Запись эфира · −N с», аудит №23). */
   detached: boolean;
@@ -43,7 +42,6 @@ export interface DelayProgress {
 
 export interface DelayEvents {
   onProgress?(p: DelayProgress): void;
-  onStarted?(): void;
 }
 
 export interface StreamAudioSlice {
@@ -57,7 +55,7 @@ export interface DelayHandle {
   seekBy(deltaSec: number): boolean;
   /** Перейти на заданное отставание позади живого края (0 = LIVE, 30 = -30 с). */
   seekBehindLive(behindSec: number): boolean;
-  /** Вернуться на самый свежий край эфира (с учётом target). */
+  /** Вернуться на самый свежий край эфира. */
   jumpToLive(): boolean;
   /** Текущий снимок окна «Машины времени». */
   getSnapshot(): DelayProgress;
@@ -71,10 +69,18 @@ export type DelaySetup =
 
 /** Глубина истории «Машины времени» позади живого края (в секундах). */
 export const TIME_MACHINE_HISTORY_SEC = 90;
-const MAX_PAUSED_AHEAD_SEC = 120;
 const MAX_RAW_RING_BYTES = 3_200_000;
 const WRITE_RETRY = [1200, 2500, 4500, 7500, 10000];
 const POLL_MS = 350;
+
+/** Естественный запас буфера впереди на краю эфира, если он ещё не измерен. */
+const DEFAULT_NATURAL_LAG = 2.5;
+/** Верхняя граница естественного запаса: больше — уже не «на краю», догоняем. */
+const NATURAL_LAG_MAX = 10;
+/** Допуск «слушатель на краю» при перемотке вперёд. */
+const EDGE_SLACK = 1.5;
+/** Насколько естественный запас может превысить измеренный, прежде чем догоняем край. */
+const CATCHUP_EXTRA = 6;
 
 interface RawChunk {
   /** Монотонное время получения чанка (сек от старта потока). */
@@ -145,18 +151,16 @@ function getMediaSourceCtor(): { MS: MediaSourceCtor; managed: boolean } | null 
 export async function startDelayed(
   el: HTMLAudioElement,
   urls: string[],
-  target: number,
   events: DelayEvents = {}
 ): Promise<DelaySetup> {
   const ctor = getMediaSourceCtor();
   if (!ctor) return { ok: false, reason: "unsupported" };
-  return run(el, urls, Math.max(0, target), events, new AbortController(), ctor);
+  return run(el, urls, events, new AbortController(), ctor);
 }
 
 async function run(
   el: HTMLAudioElement,
   urls: string[],
-  target: number,
   events: DelayEvents,
   ctl: AbortController,
   ctor: { MS: MediaSourceCtor; managed: boolean }
@@ -175,10 +179,9 @@ async function run(
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let sb: SourceBuffer | null = null;
   let monitor = 0;
-  let started = target <= 0.5;
   let retryIdx = 0;
   let urlIndex = 0;
-  /** Если пользователь сам отмотал эфир назад или поставил на паузу, не притягиваем его к target. */
+  /** Если пользователь сам отмотал эфир назад, не притягиваем его к живому краю (atLiveEdge=false). */
   let userDetachedFromLive = false;
 
   // Кольцо сжатых аудиочанков для мгновенного распознавания треков
@@ -211,6 +214,14 @@ async function run(
     return { start, end, hasBuffer: end > start };
   };
 
+  /**
+   * Естественный запас данных впереди на живом краю: измеряется, пока слушатель
+   * «на краю» и ничего не двигал. Это и есть настоящая точка «прямого эфира»
+   * (ahead ≈ naturalLag), а не ahead ≈ 0 — поэтому behind/atLiveEdge не зависят от target.
+   */
+  let naturalLag = DEFAULT_NATURAL_LAG;
+  let lagSamples = 0;
+
   const computeSnapshot = (): DelayProgress => {
     const { start, end, hasBuffer } = getBounds();
     if (!hasBuffer) {
@@ -218,8 +229,7 @@ async function run(
         ahead: 0,
         rewindable: 0,
         windowSec: 0,
-        target,
-        priming: !started && target > 0.5,
+        behind: 0,
         atLiveEdge: true,
         detached: false,
       };
@@ -228,16 +238,17 @@ async function run(
     const ahead = Math.max(0, end - cur);
     const rewindable = Math.max(0, cur - start);
     const windowSec = Math.max(0, end - start);
-    const priming = !started && target > 0.5;
-    const liveRef = Math.max(0, target);
-    const atLiveEdge = !userDetachedFromLive && Math.abs(ahead - liveRef) <= 2.4 && !el.paused;
-    return { ahead, rewindable, windowSec, target, priming, atLiveEdge, detached: userDetachedFromLive };
+    const behind = Math.max(0, ahead - naturalLag);
+    // Край эфира — это «слушатель не отматывал вручную и не на паузе»: естественный
+    // запас впереди (ahead) — не отмотка, он есть always из-за скорости потока.
+    const atLiveEdge = !userDetachedFromLive && !el.paused;
+    return { ahead, rewindable, windowSec, behind, atLiveEdge, detached: userDetachedFromLive };
   };
 
   let lastEmitAt = 0;
   let lastAheadRound = -1;
   let lastWinRound = -1;
-  let lastPriming: boolean | null = null;
+  let lastDetached: boolean | null = null;
   let lastAtLive: boolean | null = null;
 
   const emitSnapshot = (force = false) => {
@@ -246,7 +257,7 @@ async function run(
     const now = performance.now();
     const aRound = Math.round(snap.ahead);
     const wRound = Math.round(snap.windowSec);
-    const stateFlipped = snap.priming !== lastPriming || snap.atLiveEdge !== lastAtLive;
+    const stateFlipped = snap.detached !== lastDetached || snap.atLiveEdge !== lastAtLive;
     if (!force && !stateFlipped) {
       if (now - lastEmitAt < 950) return;
       if (aRound === lastAheadRound && wRound === lastWinRound) return;
@@ -254,13 +265,14 @@ async function run(
     lastEmitAt = now;
     lastAheadRound = aRound;
     lastWinRound = wRound;
-    lastPriming = snap.priming;
+    lastDetached = snap.detached;
     lastAtLive = snap.atLiveEdge;
     events.onProgress?.({
       ...snap,
       ahead: Math.round(snap.ahead * 10) / 10,
       rewindable: Math.round(snap.rewindable * 10) / 10,
       windowSec: Math.round(snap.windowSec * 10) / 10,
+      behind: Math.round(snap.behind * 10) / 10,
     });
   };
 
@@ -286,15 +298,22 @@ async function run(
     setTimeout(() => URL.revokeObjectURL(realObjectUrl), 5000);
   };
 
+  /** Позиция у самого свежего края данных (с крошечным запасом на джиттер). */
+  const edgePos = (end: number, start: number) => Math.max(start + 0.12, end - 0.35);
+
+  /** Отставание позиции от края эфира с поправкой на естественный запас буфера («behind»). */
+  const behindOf = (end: number, pos: number) => Math.max(0, end - pos - naturalLag);
+
   const seekBy = (deltaSec: number): boolean => {
     const { start, end, hasBuffer } = getBounds();
     if (stopped || !hasBuffer) return false;
-    const liveTarget = Math.max(start, end - Math.max(0.28, target));
+    const liveTarget = edgePos(end, start);
     const cur = Number.isFinite(el.currentTime) ? el.currentTime : liveTarget;
     const clamped = Math.min(liveTarget, Math.max(start + 0.12, cur + deltaSec));
     try {
       el.currentTime = clamped;
-      userDetachedFromLive = liveTarget - clamped > 1.8;
+      // Догоняем вперёд до самого свежего края — это всё ещё прямой эфир.
+      userDetachedFromLive = behindOf(end, clamped) > EDGE_SLACK;
       emitSnapshot(true);
       return true;
     } catch {
@@ -305,12 +324,12 @@ async function run(
   const seekBehindLive = (behindSec: number): boolean => {
     const { start, end, hasBuffer } = getBounds();
     if (stopped || !hasBuffer) return false;
-    const minBehind = Math.max(0.25, target);
-    const desired = end - Math.max(minBehind, behindSec);
-    const clamped = Math.min(end - minBehind, Math.max(start + 0.12, desired));
+    // «Назад на N секунд» — от того места, где слушатель сейчас (на краю это ahead ≈ naturalLag).
+    const desired = end - Math.max(0.35, behindSec + naturalLag);
+    const clamped = Math.min(edgePos(end, start), Math.max(start + 0.12, desired));
     try {
       el.currentTime = clamped;
-      userDetachedFromLive = end - clamped > Math.max(1.8, target + 1.5);
+      userDetachedFromLive = behindOf(end, clamped) > EDGE_SLACK;
       emitSnapshot(true);
       return true;
     } catch {
@@ -321,7 +340,7 @@ async function run(
   const jumpToLive = (): boolean => {
     const { start, end, hasBuffer } = getBounds();
     if (stopped || !hasBuffer) return false;
-    const livePos = Math.max(start + 0.08, end - Math.max(0.32, target));
+    const livePos = edgePos(end, start);
     try {
       el.currentTime = livePos;
       userDetachedFromLive = false;
@@ -426,7 +445,7 @@ async function run(
     if (stopped || !sb) return;
     pushRawChunk(data);
     const { start, end, hasBuffer } = getBounds();
-    if (started && hasBuffer && end - start > TIME_MACHINE_HISTORY_SEC + 14) {
+    if (hasBuffer && end - start > TIME_MACHINE_HISTORY_SEC + 14) {
       await trimOldHistory();
     }
     try {
@@ -523,14 +542,6 @@ async function run(
       }
     }
 
-    if (!started) {
-      try {
-        el.pause();
-      } catch {
-        /* ignore */
-      }
-    }
-
     void (async () => {
       if (pending) {
         try {
@@ -542,16 +553,6 @@ async function run(
       }
       while (!stopped) {
         try {
-          // Если слушатель поставил живой эфир на долгую паузу и буфер уже накопил 120 с впереди —
-          // притормаживаем чтение, чтобы не переполнять память.
-          if (el.paused && started) {
-            const { end, hasBuffer } = getBounds();
-            if (hasBuffer && end - el.currentTime > MAX_PAUSED_AHEAD_SEC) {
-              userDetachedFromLive = true;
-              await new Promise((r) => setTimeout(r, 600));
-              continue;
-            }
-          }
           const { done, value } = await reader!.read();
           if (stopped) return;
           if (done || !value?.length) throw new TypeError("stream ended");
@@ -580,37 +581,12 @@ async function run(
       const end = el.buffered.end(el.buffered.length - 1);
       const ahead = end - el.currentTime;
 
-      if (!started) {
-        if (!el.paused) {
-          try {
-            el.pause();
-          } catch {
-            /* ignore */
-          }
-        }
-        emitSnapshot();
-        if (ahead >= target) {
-          try {
-            el.currentTime = Math.max(0, end - target);
-          } catch {
-            /* ignore */
-          }
-          started = true;
-          void el
-            .play()
-            .then(() => events.onStarted?.())
-            .catch(() => undefined);
-        }
-        return;
-      }
-
       if (el.paused) {
-        if (ahead > 2.2) userDetachedFromLive = true;
         emitSnapshot();
         return;
       }
 
-      // Если из-за долгой паузы хвост буфера уехал вперёд текущей точки — мягко догоняем край хвоста
+      // Если хвост буфера уехал вперёд текущей точки — мягко догоняем край хвоста
       if (el.currentTime < start - 0.25) {
         try {
           el.currentTime = start + 0.1;
@@ -619,13 +595,21 @@ async function run(
         }
       }
 
-      // Если пользователь НЕ отматывал эфир вручную, а только задал фиксированный target > 0,
-      // корректируем сильный дрейф (> target + 6 с), не мешая ручной перемотке назад!
-      if (!userDetachedFromLive && target > 0 && ahead > target + 6 && end - target > start) {
-        try {
-          el.currentTime = end - target;
-        } catch {
-          /* ignore */
+      if (!userDetachedFromLive) {
+        // Калибруем естественный запас впереди, пока слушатель «на краю»: это и есть
+        // точка прямого эфира. Меряем плавно (EMA), чтобы не ловить джитс.
+        if (ahead > 0.2 && ahead < NATURAL_LAG_MAX) {
+          naturalLag += (ahead - naturalLag) * 0.06;
+          lagSamples++;
+        }
+        // Буфер раздулся сверх обычного запаса (устройство спало, вкладка тормозила) —
+        // подтягиваем к краю. Ручную перемотку назад не трогаем: там userDetachedFromLive.
+        if (lagSamples > 20 && ahead > naturalLag + CATCHUP_EXTRA && end - 0.4 > start) {
+          try {
+            el.currentTime = edgePos(end, start);
+          } catch {
+            /* ignore */
+          }
         }
       }
 

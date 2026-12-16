@@ -648,21 +648,13 @@ export function Stage(props: StageProps) {
                 {error ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]"><TriangleAlert size={11} /> Нет соединения</span>
                 ) : p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
-                {/* Один статус вместо трёх (аудит №69): «Набираем буфер» → «Запись · −N с» после ручного отмота; у живого края чипа нет */}
-                {p.isLive && p.delay && p.delay.priming && (
+                {/* «Запись эфира» — только после ручного отмота (аудит №23); у живого края чипа нет */}
+                {p.isLive && p.delay && (p.delay.detached ?? !p.delay.atLiveEdge) && (
                   <span
                     className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
-                    title="Накапливается живой буфер задержки эфира"
+                    title={`Вы слушаете эфир с отставанием −${Math.round(p.delay.behind)} с (буфер «Машины времени»)`}
                   >
-                    Набираем буфер {Math.min(p.delay.target, Math.round(p.delay.ahead))}/{p.delay.target} с
-                  </span>
-                )}
-                {p.isLive && p.delay && !p.delay.priming && (p.delay.detached ?? !p.delay.atLiveEdge) && (
-                  <span
-                    className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
-                    title={`Запись эфира: отставание −${Math.round(p.delay.ahead)} с (MSE-буфер защищает от провалов связи)`}
-                  >
-                    Запись · −{Math.round(p.delay.ahead)} с
+                    Запись · −{Math.round(p.delay.behind)} с
                   </span>
                 )}
                 {!error && <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>}
@@ -713,7 +705,7 @@ export function Stage(props: StageProps) {
               {p.isLive ? (
                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1"><Ribbon active={playing} loading={loading} height={48} /></div>
-                  {!isAmbient && p.delay && !p.delay.priming && p.delay.windowSec >= 1.5 && (
+                  {!isAmbient && p.delay && p.delay.windowSec >= 1.5 && (
                     <TimeMachineChip
                       delay={p.delay}
                       paused={p.status === "paused"}
@@ -772,7 +764,7 @@ export function Stage(props: StageProps) {
                   type="button"
                   className="stage-btn !h-14 !w-14 disabled:opacity-35"
                   onClick={() => a.seekBy(15)}
-                  disabled={p.delay.atLiveEdge && p.delay.ahead < 1.2}
+                  disabled={p.delay.atLiveEdge}
                   aria-label="Вперёд на 15 секунд"
                   title="Вперёд на 15 секунд"
                 >
@@ -974,10 +966,11 @@ function TimeMachineChip({
   onJumpToLive: () => void;
 }) {
   const maxWin = Math.max(5, Math.round(delay.windowSec));
-  const behind = Math.min(maxWin, Math.max(0, delay.ahead));
-  const liveNow = delay.atLiveEdge && !paused && behind < 2.2;
+  const behind = Math.max(0, Math.round(delay.behind));
+  // У края (или после «В эфир») — предлагаем отмотать; отмотано вручную — возвращаем в эфир.
+  const atEdge = (delay.detached ?? !delay.atLiveEdge) === false && !paused;
 
-  if (liveNow) {
+  if (atEdge) {
     return (
       <button
         type="button"
@@ -998,7 +991,7 @@ function TimeMachineChip({
         data-testid="jump-to-live-btn"
         onClick={onJumpToLive}
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--st-fg)] px-2 py-1 text-[0.62rem] font-extrabold uppercase tracking-wider text-[var(--st-bg)] transition hover:opacity-90 active:scale-95 tnum"
-      title={`Вернуться на край живого эфира (отставание −${Math.round(behind)} с)`}
+      title={`Вернуться на край живого эфира (отставание −${behind} с)`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
       В эфир

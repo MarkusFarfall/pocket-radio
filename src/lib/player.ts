@@ -53,6 +53,9 @@ export type { Status, EqualizerAvailability, Meta, PlayerSourceContext, TrackEnt
 
 const FADE_MS = 20000;
 
+/** Допуск «слушатель на краю эфира» для HLS DVR (сек). */
+const HLS_EDGE_SLACK = 2.5;
+
 interface OutgoingDeck {
   el: HTMLAudioElement;
   isEq: boolean;
@@ -153,9 +156,6 @@ class Engine {
   private equalizerFallbackToken: number | null = null;
   private visualAnalyserWanted = false;
   private delayHandle: import("./delayBuffer").DelayHandle | null = null;
-  private delayFailToasted = false;
-  /** Движок задержки копит буфер: до набора задержки play() элемента подавляется. */
-  private delayPriming = false;
 
   constructor() {
     const hwVol = isHardwareVolumeDevice();
@@ -175,7 +175,6 @@ class Engine {
       sleepAt: null,
       queue: [],
       dataSaver: safeStorage.getItem("radio.dataSaver") === "1",
-      delaySec: Number(safeStorage.getItem("radio.delay") ?? 0) || 0,
       timeMachine: safeStorage.getItem("radio.timeMachine") !== "0",
       noAutoSkip: safeStorage.getItem("radio.noautoskip") === "1",
       crossfadeSec: initialCf,
@@ -227,7 +226,6 @@ class Engine {
           kind: s.station?.kind ?? null,
           fb: s.fallback?.kind ?? null,
           delay: this.delayState,
-          delaySec: s.delaySec,
           muted: s.muted,
           blob: (this.audio.src || "").startsWith("blob:"),
         };
@@ -425,7 +423,6 @@ class Engine {
     this.hls = null;
     this.delayHandle = null;
     this.blobUrl = null;
-    this.delayPriming = false;
     this.stopHlsDvrMonitor();
     this.loadAbort?.abort();
     this.loadAbort = null;
@@ -980,17 +977,11 @@ class Engine {
     this.clearConnectTimer();
     if (station.kind === "vod" || station.id.startsWith("ambient:")) return;
     const timeoutMs = this.state.sourceContext?.kind === "surprise" ? 10_000 : 12_000;
-    const schedule = (ms: number, lastBuffered = 0) => {
+    const schedule = (ms: number) => {
       this.connectTimer = window.setTimeout(() => {
         this.connectTimer = null;
         if (my !== this.token || this.state.station?.id !== station.id || this.wasPlaying || this.state.fallback) return;
         if (this.state.status !== "loading" && this.state.status !== "buffering") return;
-        // Если пользователь включил задержку эфира и буфер реально наполняется данными — ждём набора буфера.
-        const ahead = this.delayState?.ahead ?? 0;
-        if (this.delayPriming && ahead > lastBuffered + 0.25) {
-          schedule(10_000, ahead);
-          return;
-        }
         this.clearLiveRetry();
         this.loadAbort?.abort();
         this.audio.pause();
@@ -1296,19 +1287,14 @@ class Engine {
       // эмбиент полностью остановлен; у офлайн-станции из библиотеки пауза выполняется ниже как обычно
       if (fb.kind === "ambient") return;
     }
-    if (this.state.isLive && (this.delayHandle || this.hls) && this.wasPlaying) {
-      // «Машина времени»: ставим живой эфир на настоящую паузу, продолжая писать буфер в фоне!
-      this.audio.pause();
-      this.hlsDetachedFromLive = true;
-      this.set({ status: "paused", error: null });
-      this.syncLiveWindow();
-      this.updateMediaSession();
-    } else if (this.state.isLive) {
-      // Поток без буфера «Машины времени» — отпускаем соединение
+    if (this.state.isLive) {
+      // Живой эфир на паузе не удерживаем и в фоне не пишем: отпускаем поток целиком
+      // (соединение, MSE-буфер «Машины времени», HLS). «Play» подключится к свежему эфиру.
       this.token++;
       this.audio.pause();
       this.teardownSource();
       this.set({ status: "paused", error: null });
+      this.updateMediaSession();
     } else {
       this.audio.pause();
       if (this.state.status === "loading") this.set({ status: "paused", error: null });
@@ -1326,13 +1312,12 @@ class Engine {
       try {
         if (this.audio === this.eqAudio) await this.eqContext?.resume();
         await this.playAudio();
-        // После паузы «Play» всегда возвращает на живой край эфира:
-        // машина времени — бонус для перемотки во время слушания, а не режим «догонять запись».
+        // Поток ещё жив (например, элемент приостановил браузер) — возвращаемся на край эфира.
         this.jumpToLive();
         this.syncLiveWindow();
         return;
       } catch {
-        /* если буфер устарел за долгую паузу — переподключим ниже */
+        /* поток уже не пригоден — переподключимся ниже */
       }
     }
     if (this.state.isLive || !this.audio.src) {
@@ -1550,13 +1535,21 @@ class Engine {
         const next = Math.min(end - 0.35, Math.max(start + 0.12, this.audio.currentTime + delta));
         try {
           this.audio.currentTime = next;
-          this.hlsDetachedFromLive = end - next > 2.2;
+          this.hlsDetachedFromLive = this.hlsBehind(next) > HLS_EDGE_SLACK;
           this.syncLiveWindow();
         } catch {
           /* ignore */
         }
       }
     }
+  }
+
+  /** Отставание позиции HLS от живого края (по подсказке hls.js liveSyncPosition). */
+  private hlsBehind(pos: number): number {
+    const b = this.audio.buffered;
+    const end = b.length ? b.end(b.length - 1) : pos;
+    const edge = this.hls?.liveSyncPosition ?? Math.max(0, end - 0.5);
+    return Math.max(0, edge - pos);
   }
 
   seekBehindLive(behindSec: number) {
@@ -1572,7 +1565,7 @@ class Engine {
         const clamped = Math.min(end - 0.3, Math.max(start + 0.12, end - Math.max(0.3, behindSec)));
         try {
           this.audio.currentTime = clamped;
-          this.hlsDetachedFromLive = end - clamped > 2.2;
+          this.hlsDetachedFromLive = this.hlsBehind(clamped) > HLS_EDGE_SLACK;
           this.syncLiveWindow();
         } catch {
           /* ignore */
@@ -1620,16 +1613,17 @@ class Engine {
       const ahead = Math.max(0, end - cur);
       const rewindable = Math.max(0, cur - start);
       const windowSec = Math.max(0, end - start);
-      const atLiveEdge = !this.hlsDetachedFromLive && ahead <= 4.5 && !this.audio.paused;
+      const behind = this.hlsBehind(cur);
+      const atLiveEdge = !this.hlsDetachedFromLive && behind <= HLS_EDGE_SLACK && !this.audio.paused;
       // P3: 0.1 с — как в delayBuffer.emitSnapshot; стор не уведомляет, пока значения не изменились.
       const r1 = (v: number) => Math.round(v * 10) / 10;
       this.setDelayState({
         ahead: r1(ahead),
         rewindable: r1(rewindable),
         windowSec: r1(windowSec),
-        target: 0,
-        priming: false,
+        behind: r1(behind),
         atLiveEdge,
+        detached: this.hlsDetachedFromLive,
       });
     }
   }
@@ -1673,47 +1667,19 @@ class Engine {
     }
   }
 
-  /** Задержка эфира (0 — выключена). Вступает в силу для текущего потока сразу: перезапускаем его. */
-  setDelay(sec: number) {
-    const v = Math.max(0, Math.min(600, Math.round(sec)));
-    if (v === this.state.delaySec) return;
-    safeStorage.setItem("radio.delay", String(v));
-    markSyncKey(prefDocKey("app"));
-    this.set({ delaySec: v });
-    const s = this.state;
-    if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
-      const label = v >= 60 ? `${v / 60} мин` : `${v} с`;
-      toast(v ? `Задержка ${label}: перезапускаем поток — ~${label} тишины, пока набирается буфер` : "Задержка выключена — возвращаемся в живой эфир", "info");
-      void this.play(s.station, s.queue, { sourcePlaylistId: s.sourcePlaylistId, sourceContext: s.sourceContext });
-    }
-  }
-
   private stopDelayEngine() {
     this.delayHandle?.stop();
     this.delayHandle = null;
-    this.delayPriming = false;
     this.stopHlsDvrMonitor();
     this.setDelayState(null);
   }
 
-  /**
-   * Запуск воспроизведения активного элемента. Пока движок задержки копит буфер
-   * (delayPriming), внешние вызовы play() подавляются: элемент запустит сам движок
-   * после набора целевой задержки — иначе поток играл бы «вживую» и буфер не рос.
-   */
+  /** Запуск воспроизведения активного элемента. */
   private async playAudio(): Promise<void> {
-    if (this.delayPriming) return;
     if (this.audio === this.eqAudio && this.eqContext && this.eqContext.state !== "running") {
       await this.eqContext.resume().catch(() => undefined);
     }
     await this.audio.play();
-  }
-
-  /** Разовое объяснение, почему задержка не работает на этом потоке/с EQ. */
-  private delayUnavailableOnce(msg: string) {
-    if (this.delayFailToasted) return;
-    this.delayFailToasted = true;
-    toast(msg, "info");
   }
 
   /**
@@ -1722,8 +1688,7 @@ class Engine {
    * автоматически подключая /api/stream при отсутствии CORS у радиосервера.
    */
   private async maybeAttachDelayed(a: HTMLAudioElement, st: Station, url: string, my: number): Promise<boolean> {
-    const sec = this.state.delaySec;
-    if ((!this.state.timeMachine && !sec) || this.state.dataSaver) return false;
+    if (!this.state.timeMachine || this.state.dataSaver) return false;
     if (st.kind !== "http" && st.kind !== "icecast" && st.kind !== "shoutcast" && st.kind !== "lan") return false;
 
     const candidates: string[] = [];
@@ -1745,10 +1710,9 @@ class Engine {
     }
 
     const { startDelayed } = await import("./delayBuffer");
-    const result = await startDelayed(a, candidates, sec, {
+    const result = await startDelayed(a, candidates, {
       onProgress: (p) => {
         if (my !== this.token) return;
-        this.delayPriming = p.priming;
         this.setDelayState(p);
       },
     });
@@ -1757,12 +1721,8 @@ class Engine {
       return false;
     }
     if (result.ok) {
-      this.delayPriming = sec > 0.5;
       this.delayHandle = result.handle;
       return true;
-    }
-    if (sec > 0 && result.reason !== "unsupported") {
-      this.delayUnavailableOnce("Задержка эфира недоступна для этого потока — играет в обычном режиме");
     }
     return false;
   }
@@ -2266,7 +2226,7 @@ class Engine {
 
   private onPause = () => {
     this.pauseTrack();
-    if (this.switching || this.audio.ended || this.delayPriming || this.state.fallback) return;
+    if (this.switching || this.audio.ended || this.state.fallback) return;
     // Если пользователь сам паузу НЕ нажимал (wantsPlayback === true), а браузер или ОС
     // приостановили элемент (свёрнутый браузер, вкладка на втором мониторе, переключение аудиоустройства,
     // фоновый троттлинг сокета) — автоматически поднимаем воспроизведение с защитой от зацикливания.
@@ -2495,7 +2455,7 @@ class Engine {
    * 3) ловит «тихое замерзание» декодера/сокета, когда статус = playing, а currentTime перестал двигаться (> 15 с).
    */
   private checkLiveHealth = () => {
-    if (!this.wantsPlayback || !this.state.station || this.state.fallback || this.switching || this.delayPriming) return;
+    if (!this.wantsPlayback || !this.state.station || this.state.fallback || this.switching) return;
     if (this.audio === this.eqAudio && this.eqContext && (this.eqContext.state === "suspended" || (this.eqContext.state as string) === "interrupted")) {
       void this.eqContext.resume().catch(() => undefined);
     }

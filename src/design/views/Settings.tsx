@@ -16,7 +16,7 @@ import { importFile, importText, importUrl } from "../../lib/importer";
 import { download, exportM3U } from "../../lib/m3u";
 import { cacheSupported, removeVod, storageEstimate } from "../../lib/offline";
 import { offlineLibrary } from "../../lib/offlineLibrary";
-import { player, usePlayer, usePlayerDelay } from "../../lib/player";
+import { player, usePlayer } from "../../lib/player";
 import { getAuddToken, setAuddToken } from "../../lib/trackRecognizer";
 import { resilience, setResilience, useResilience, type RecoveryMode } from "../../lib/resilience";
 import { pullFromCloud, pushToCloud, setAutoSync, syncAvailable, syncNow, useSyncState } from "../../lib/sync";
@@ -76,7 +76,7 @@ const INDEX: [Section, string, string][] = [
   ["playback", "Автозапуск последней станции", "автоплей старт"],
   ["playback", "Таймер сна", "сон уснуть остановить"],
   ["playback", "Эквалайзер", "бас высокие частоты полосы пресеты"],
-  ["playback", "Задержка эфира", "буфер отложенное прослушивание"],
+  ["playback", "Машина времени", "перемотка эфира буфер"],
   ["playback", "Стартовый раздел", "главная каталог начальный"],
   ["offline", "Когда интернет вернётся", "связь вернулась возврат в эфир"],
   ["offline", "Сцены эмбиента", "дождь пианино джаз lo-fi прибой"],
@@ -765,7 +765,6 @@ function Appearance() {
 /* -------------------------------- Плеер -------------------------------- */
 function Playback({ onEqualizer }: { onEqualizer: () => void }) {
   const pl = usePlayer();
-  const dl = usePlayerDelay();
   const prefs = useAppPrefs();
   const [auddKey, setAuddKey] = useState(() => getAuddToken());
 
@@ -797,7 +796,7 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
 
         <SettingRow
           title="Машина времени прямого эфира"
-          desc="Кольцевой буфер до 90 секунд: позволяет поставить живое радио на паузу, отмотать пропущенный трек на −15/−30 с и мгновенно распознать песню"
+          desc="Кольцевой буфер до 90 секунд: отматывайте живой эфир на −15/−30 с и мгновенно распознавайте песню. Выключите, если нужен минимальный расход трафика и простое подключение к потоку"
         >
           <Toggle
             checked={pl.timeMachine}
@@ -830,21 +829,6 @@ function Playback({ onEqualizer }: { onEqualizer: () => void }) {
           <Toggle checked={pl.dataSaver} onChange={(v) => player.setDataSaver(v)} label="Экономия трафика" />
         </SettingRow>
         <Advanced>
-        <SettingRow
-          title="Предварительный запас эфира"
-          desc={
-            pl.delaySec
-              ? dl
-                ? dl.priming
-                  ? `Набираем буфер: ${Math.round(dl.ahead)} из ${dl.target} с`
-                  : `Эфир идёт с запасом ${Math.round(dl.ahead)} с — сбои сети почти не слышны`
-                : `Эфир стартует с запасом ${pl.delaySec} с — сбои сети почти не слышны`
-              : "0 с — мгновенный старт станции, а буфер «Машины времени» копится позади вас по мере прослушивания"
-          }
-          stack
-        >
-          <Slider label="Задержка эфира" value={pl.delaySec} max={60} onChange={(sec) => player.setDelay(sec)} />
-        </SettingRow>
         <SettingRow title="Не переключать автоматически" desc="При сбое трека или подборки показывать ошибку с кнопкой «Повторить», а не молча листать список">
           <Toggle checked={pl.noAutoSkip} onChange={(v) => player.setNoAutoSkip(v)} label="Не переключать автоматически" />
         </SettingRow>

@@ -190,9 +190,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const playing = p.status === "playing";
   const loading = p.status === "loading";
   const error = p.status === "error";
-  const delayPriming = !!(p.delay && p.delay.priming);
     // «Запись эфира» — только когда слушатель САМ отмотал (аудит №23): просто наличие буфера не признак отставания
-  const timeShifted = !!(p.isLive && p.delay && (p.delay.detached ?? (!p.delay.atLiveEdge && p.delay.ahead >= 2)));
+  const timeShifted = !!(p.isLive && p.delay && (p.delay.detached ?? !p.delay.atLiveEdge));
   const onTouchStart = (e: React.TouchEvent) => {
     // исключаем только зоны перемотки и громкости — там жест означает скраб;
     // кнопки разрешаем: свайп начинается где угодно на острове, тап остаётся тапом
@@ -236,21 +235,17 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
   const reason = error ? describeMediaError(p.error, s.url) : "";
   const sub = error
     ? reason || s.name
-    : delayPriming
-      ? `Набираем буфер: ${Math.min(p.delay!.target, Math.round(p.delay!.ahead))} / ${p.delay!.target} с`
-      : loading
-        ? "Подключаемся…"
-        : p.meta?.title
-          ? p.meta.artist ? `${p.meta.artist} · ${s.name}` : s.name
-          : p.isLive
-            ? timeShifted
-              ? `Запись эфира · −${Math.round(p.delay!.ahead)} с`
-              : p.delay && p.delay.windowSec >= 3
-                ? `Прямой эфир · буфер ${Math.round(p.delay.windowSec)} с`
-                : "Прямой эфир"
-            : p.rate !== 1
-              ? `Выпуск · ${p.rate}×`
-              : "Выпуск";
+    : loading
+      ? "Подключаемся…"
+      : p.meta?.title
+        ? p.meta.artist ? `${p.meta.artist} · ${s.name}` : s.name
+        : p.isLive
+          ? timeShifted
+            ? `Запись эфира · −${Math.round(p.delay!.behind)} с`
+            : "Прямой эфир"
+          : p.rate !== 1
+            ? `Выпуск · ${p.rate}×`
+            : "Выпуск";
 
   const cycleSpeed = () => {
     const idx = MINI_SPEEDS.findIndex((v) => Math.abs(v - p.rate) < 0.03);
@@ -305,7 +300,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <div key={title} className="fade-in truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
             <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
               <Eq active={playing} className="!h-2.5 text-accent" />
-              <span className="truncate">{error ? p.error || "Сбой" : delayPriming ? `Буфер ${Math.round(p.delay!.ahead)}с` : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}{sleepLeft > 0 ? ` · 🌙 ${fmtClock(sleepLeft)}` : ""}</span>
+              <span className="truncate">{error ? p.error || "Сбой" : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}{sleepLeft > 0 ? ` · 🌙 ${fmtClock(sleepLeft)}` : ""}</span>
             </div>
           </div>
         </button>

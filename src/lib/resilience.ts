@@ -128,7 +128,7 @@ async function needsInternet(st: Station): Promise<boolean> {
 function delayCovers(): boolean {
   const s = player.getState();
   const d = player.getDelay();
-  return !s.fallback && s.status === "playing" && !!d && !d.priming && d.ahead > 1;
+  return !s.fallback && s.status === "playing" && !!d && d.ahead > 1;
 }
 
 function pseudoStation(scene: SceneId): Station {

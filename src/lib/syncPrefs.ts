@@ -13,7 +13,7 @@ import { safeStorage } from "./safeStorage";
  *
  * Синхронизирует между профилями на устройстве и облаком четыре документа:
  *  - appearance (тема, акцент, радиусы, шрифт, движение)
- *  - app        (wake, autoplay, startTab, dataSaver, delaySec)
+ *  - app        (wake, autoplay, startTab, dataSaver)
  *  - resilience (эмбиент-сцена, громкость эмбиента, возврат в эфир)
  *  - equalizer  (10-полосный эквалайзер и пользовательские пресеты)
  */
@@ -22,7 +22,6 @@ export type PrefDocName = "appearance" | "app" | "resilience" | "equalizer";
 
 export interface AppSyncData extends AppPrefs {
   dataSaver: boolean;
-  delaySec: number;
 }
 
 export interface ProfilePrefsSnapshot {
@@ -49,7 +48,6 @@ function normalizeAppData(value: unknown, fallback: AppSyncData): AppSyncData {
     autoplay: bool(value.autoplay, fallback.autoplay),
     startTab: TABS.includes(value.startTab as Tab) ? (value.startTab as Tab) : fallback.startTab,
     dataSaver: bool(value.dataSaver, fallback.dataSaver),
-    delaySec: typeof value.delaySec === "number" && Number.isFinite(value.delaySec) ? clamp(Math.round(value.delaySec), 0, 600) : fallback.delaySec,
   };
 }
 
@@ -67,7 +65,7 @@ export function defaultProfilePrefs(): ProfilePrefsSnapshot {
   return {
     version: 2,
     appearance: { ...DEFAULT_APPEARANCE },
-    app: { ...DEFAULT_APP_PREFS, dataSaver: false, delaySec: 0 },
+    app: { ...DEFAULT_APP_PREFS, dataSaver: false },
     resilience: { scene: "auto", volume: 0.6, recovery: "return" },
     equalizer: defaultEqualizerSettings(),
   };
@@ -78,7 +76,7 @@ export function captureProfilePrefs(): ProfilePrefsSnapshot {
   return {
     version: 2,
     appearance: { ...getAppearance() },
-    app: { ...getAppPrefs(), dataSaver: playerState.dataSaver, delaySec: playerState.delaySec },
+    app: { ...getAppPrefs(), dataSaver: playerState.dataSaver },
     resilience: getResilienceSettings(),
     equalizer: normalizeEqualizerSettings(playerState.equalizer),
   };
@@ -141,7 +139,6 @@ export function applyProfilePrefs(snapshot: ProfilePrefsSnapshot) {
     setAppearance(snapshot.appearance, { sync: false });
     setAppPrefs({ wake: snapshot.app.wake, autoplay: snapshot.app.autoplay, startTab: snapshot.app.startTab });
     player.setDataSaver(snapshot.app.dataSaver);
-    player.setDelay(snapshot.app.delaySec);
     setResilience(snapshot.resilience);
     player.updateEqualizer(snapshot.equalizer);
   });
@@ -211,7 +208,6 @@ export function applyPrefDoc(name: string, data: unknown): boolean {
         const next = normalizeAppData(data, cur);
         setAppPrefs({ wake: next.wake, autoplay: next.autoplay, startTab: next.startTab });
         player.setDataSaver(next.dataSaver);
-        player.setDelay(next.delaySec);
         applied = true;
         break;
       }

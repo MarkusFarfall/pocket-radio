@@ -72,8 +72,8 @@ export interface PlayerSnapshot {
     ahead: number;
     rewindable: number;
     windowSec: number;
-    target: number;
-    priming: boolean;
+    /** отставание от края эфира в секундах (0 — прямо в эфире) */
+    behind: number;
     atLiveEdge: boolean;
     /** слушатель сам отмотал эфир — только тогда показываем «Запись эфира · −N с» */
     detached?: boolean;
