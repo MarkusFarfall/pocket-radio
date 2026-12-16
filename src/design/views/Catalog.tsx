@@ -88,6 +88,15 @@ export function Catalog(p: CatalogProps) {
   const [favOnly, setFavOnly] = useState(false);
   /** Скрыть станции, которые при последней проверке не ответили. */
   const [hideDead, setHideDead] = useState(false);
+  /** Сколько фильтров сейчас включено (для бейджа «Фильтры» и строки сброса). */
+  const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead].filter(Boolean).length;
+  const favCount = stations.filter((s) => s.favorite).length;
+  const resetFilters = () => {
+    setFavOnly(false);
+    setVal(null);
+    setFolderFilter(null);
+    setHideDead(false);
+  };
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   // Аудит №16: когда локальный поиск пуст — автоматически ищем в мировом каталоге Radio Browser
   const [web, setWeb] = useState<{ phase: WebPhase; items: Found[]; error?: string }>({ phase: "idle", items: [] });
@@ -365,7 +374,20 @@ export function Catalog(p: CatalogProps) {
       <PageHeader
         eyebrow="Ваша коллекция"
         title="Каталог"
-        subtitle={`${stations.length} ${plural(stations.length, "станция", "станции", "станций")} · ${stations.filter((s) => s.favorite).length} в избранном`}
+        subtitle={
+          <>
+            {stations.length} {plural(stations.length, "станция", "станции", "станций")} ·{" "}
+            <button
+              type="button"
+              className={cn("font-semibold underline decoration-dotted underline-offset-2 transition hover:text-accent", favOnly ? "text-accent" : "text-ink/80")}
+              onClick={() => setFavOnly((v) => !v)}
+              aria-pressed={favOnly}
+              aria-label={favOnly ? "Показать все станции" : "Показать только избранное"}
+            >
+              {favCount} в избранном
+            </button>
+          </>
+        }
         actions={
           <>
             {list.length > 1 && (
@@ -412,9 +434,9 @@ export function Catalog(p: CatalogProps) {
           <div className="sticky-bar space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
-              <button className={cn("btn btn-ghost shrink-0 px-3", (open || val) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Фильтры каталога">
+              <button className={cn("btn btn-ghost shrink-0 px-3", (open || activeFilterCount > 0) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Фильтры каталога">
                 <Filter size={16} /> <span className="hidden sm:inline">Фильтры</span>
-                {val && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">1</span>}
+                {activeFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">{activeFilterCount}</span>}
               </button>
               <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="min-w-0 flex-1 sm:w-[9.5rem] sm:flex-none">
                 <option value="smart">Умная</option>
@@ -437,17 +459,12 @@ export function Catalog(p: CatalogProps) {
             </div>
             {/* быстрые фильтры: избранные и частые жанры — один тап, без раскрытия панели */}
             <div className="no-scrollbar -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&>*]:shrink-0">
-              <Chip
-                active={!favOnly && !val}
-                onClick={() => {
-                  setFavOnly(false);
-                  setVal(null);
-                }}
-              >
+              <Chip active={activeFilterCount === 0} onClick={resetFilters}>
                 Все станции
               </Chip>
               <Chip active={favOnly} onClick={() => setFavOnly((v) => !v)} tint>
                 <Heart size={12} fill={favOnly ? "currentColor" : "none"} /> Избранное
+                {favCount > 0 && <span className="opacity-70">{favCount}</span>}
               </Chip>
               {folders.map((f) => (
                 <Chip
@@ -501,6 +518,18 @@ export function Catalog(p: CatalogProps) {
               </div>
             </div>
           </div>
+
+          {(activeFilterCount > 0 || q.trim()) && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1 text-xs font-semibold text-muted">
+              <span role="status">
+                Показано <span className="text-ink">{list.length}</span> из {stations.length}
+                {q.trim() ? ` · поиск «${q.trim()}»` : ""}
+              </span>
+              <button type="button" className="pill-link" onClick={() => { setQ(""); resetFilters(); }}>
+                <X size={12} /> Сбросить всё
+              </button>
+            </div>
+          )}
 
           {q.trim() && (
             <div className="mb-2">
@@ -571,7 +600,7 @@ export function Catalog(p: CatalogProps) {
           )}
           {list.length === 0 ? (
             <EmptyState icon={SearchX} title={q.trim() ? "В каталоге ничего нет" : "Ничего не найдено"} text="Попробуйте другое слово, сбросьте фильтры или добавьте станцию из мирового каталога выше.">
-              <button className="btn btn-ghost" onClick={() => { setQ(""); setVal(null); }}>Сбросить</button>
+              <button className="btn btn-ghost" onClick={() => { setQ(""); resetFilters(); }}>Сбросить всё</button>
             </EmptyState>
           ) : view === "grid" ? (
             <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
@@ -597,6 +626,13 @@ export function Catalog(p: CatalogProps) {
       >
         <div className={cn("island flex max-w-full items-center gap-1 overflow-x-auto p-2 pl-4 no-scrollbar", selecting ? "pointer-events-auto" : "pointer-events-none")}>
           <span className="mr-2 whitespace-nowrap text-sm font-bold tnum">Выбрано: {picked.size}</span>
+          <button
+            className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold"
+            aria-label={picked.size >= list.length && list.length > 0 ? "Снять выбор со всех" : "Выбрать все станции из списка"}
+            onClick={() => setPicked(picked.size >= list.length ? new Set() : new Set(list.map((s) => s.id)))}
+          >
+            <CheckSquare size={16} /> <span className="hidden sm:inline">{picked.size >= list.length && list.length > 0 ? "Снять все" : "Выбрать все"}</span>
+          </button>
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
             disabled={!picked.size}

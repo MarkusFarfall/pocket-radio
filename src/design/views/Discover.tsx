@@ -38,7 +38,7 @@ import {
   loadLanguages,
   onCatalogVia,
   registerClick,
-  searchStations,
+  searchStationsPage,
   type CountryInfo,
   type Found,
   type LangInfo,
@@ -172,7 +172,7 @@ export function Discover(p: DiscoverProps) {
               type="button"
               role="tab"
               aria-selected={sub === id}
-              className="seg-btn !px-2.5 md:!text-[0.78rem] lg:!px-4.5 lg:!text-[0.85rem]"
+              className="seg-btn !px-2.5 md:!text-[0.78rem] lg:!px-4.5 lg:!text-[0.85rem] xl:!px-3 xl:!text-[0.8rem]"
               onClick={() => {
                 if (id === "feed") setFeedPreset("all");
                 setSub(id);
@@ -748,6 +748,16 @@ function WebSearch(p: DiscoverProps) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  /** Дозагрузка следующей порции Radio Browser (`offset` belongs to the upstream query). */
+  const [more, setMore] = useState<{ busy: boolean; hasMore: boolean; offset: number }>({ busy: false, hasMore: false, offset: 0 });
+  /** Сколько фильтров включено — бейдж на кнопке «Фильтры». */
+  const activeFilters = (country !== "all" ? 1 : 0) + (lang !== "all" ? 1 : 0) + (codec !== "all" ? 1 : 0) + (bitrate !== "0" ? 1 : 0);
+  const resetFilters = () => {
+    setCountry("all");
+    setLang("all");
+    setCodec("all");
+    setBitrate("0");
+  };
   /** E6: первая станция из поиска — одноразовая подсказка закрепления в каталоге. */
   const previewFromSearch = (d: Draft, list?: Draft[], title?: string) => {
     if (!p.isAdded(d) && !safeStorage.getItem("radio.findPinHint")) {
@@ -794,6 +804,7 @@ function WebSearch(p: DiscoverProps) {
     const delay = q.trim() ? 320 : 40;
     setLoading(true);
     setErr(null);
+    setMore({ busy: false, hasMore: false, offset: 0 });
     const timer = window.setTimeout(async () => {
       try {
         if (src === "soma") {
@@ -816,7 +827,7 @@ function WebSearch(p: DiscoverProps) {
           const items = await gardenSearch(term, ctl.signal);
           if (!ctl.signal.aborted) setRes(items);
         } else {
-          const items = await searchStations({
+          const page = await searchStationsPage({
             name: q.trim() || undefined,
             tag: tag || undefined,
             country: country === "all" ? undefined : country,
@@ -828,9 +839,10 @@ function WebSearch(p: DiscoverProps) {
             signal: ctl.signal,
           });
           if (!ctl.signal.aborted) {
-            setRes(items);
+            setRes(page.items);
+            setMore({ busy: false, hasMore: page.hasMore, offset: page.nextOffset });
             const rawQuery = q.trim();
-            if (items.length > 0 && rawQuery) rememberRecent(rawQuery);
+            if (page.items.length > 0 && rawQuery) rememberRecent(rawQuery);
           }
         }
       } catch (e) {
@@ -858,6 +870,32 @@ function WebSearch(p: DiscoverProps) {
   }, [p.online, src, q, tag, country, lang, codec, bitrate, order, nonce]);
 
   if (!p.online) return <EmptyState icon={WifiOff} title="Поиск недоступен без сети" text="Готовые паки, шаблоны и ваш каталог работают офлайн." />;
+
+  const loadMore = async () => {
+    if (src !== "rb" || more.busy || !more.hasMore) return;
+    setMore((m) => ({ ...m, busy: true }));
+    try {
+      const page = await searchStationsPage({
+        name: q.trim() || undefined,
+        tag: tag || undefined,
+        country: country === "all" ? undefined : country,
+        language: lang === "all" ? undefined : lang,
+        codec: codec === "all" ? undefined : codec,
+        bitrateMin: Number(bitrate) || undefined,
+        order,
+        limit: 40,
+        offset: more.offset,
+      });
+      setRes((prev) => {
+        const seen = new Set(prev.map((x) => normDraftUrl(x.url)));
+        return [...prev, ...page.items.filter((x) => !seen.has(normDraftUrl(x.url)))];
+      });
+      setMore({ busy: false, hasMore: page.hasMore, offset: page.nextOffset });
+    } catch {
+      setMore((m) => ({ ...m, busy: false }));
+      toast("Не удалось догрузить ещё станции", "error");
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -899,8 +937,9 @@ function WebSearch(p: DiscoverProps) {
             </button>
           )}
           {src === "rb" && (
-            <button type="button" aria-label="Фильтры" aria-expanded={filters} className={cn("btn btn-ghost shrink-0 !px-3.5", filters && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
+            <button type="button" aria-label="Фильтры" aria-expanded={filters} className={cn("btn btn-ghost shrink-0 !px-3.5", (filters || activeFilters > 0) && "!border-accent bg-tint-soft")} onClick={() => setFilters(!filters)}>
               <SlidersHorizontal size={16} /> <span className="hidden sm:inline">Фильтры</span>
+              {activeFilters > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">{activeFilters}</span>}
             </button>
           )}
         </div>
@@ -987,10 +1026,19 @@ function WebSearch(p: DiscoverProps) {
       <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1">
         <span className="eyebrow">
           {q.trim() ? `Результаты: «${q.trim()}»` : tag ? `Подборка: ${tag}` : "Популярные в мировом каталоге"}
+          {!loading && !err && res.length > 0 && <span className="ml-2 font-semibold normal-case tracking-normal text-ink/70">· {res.length}</span>}
         </span>
         {/* Нормальный прокси не кричит о себе: статус появляется только на запасных слоях или при задержке */}
         {src === "rb" && via && (via.via !== "прокси" || via.ms > 2500) && (
           <span className="text-[0.7rem] text-muted">Каталог: {catalogViaLabel(via)}</span>
+        )}
+        {src === "rb" && activeFilters > 0 && (
+          <span className="inline-flex items-center gap-2 text-[0.75rem] font-semibold text-muted">
+            Активных фильтров: {activeFilters}
+            <button type="button" className="pill-link !h-6 !px-2 !text-[0.72rem]" onClick={resetFilters}>
+              <X size={11} /> Сбросить
+            </button>
+          </span>
         )}
       </div>
 
@@ -1044,7 +1092,28 @@ function WebSearch(p: DiscoverProps) {
             />
           ))
         ) : (
-          <div className="p-8 text-center text-sm text-muted">Ничего не нашлось. Попробуйте другой запрос или источник.</div>
+          <div className="p-8 text-center text-sm text-muted">
+            <span>Ничего не нашлось. Попробуйте другой запрос или источник.</span>
+            {(q.trim() || tag || activeFilters > 0) && src === "rb" && (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => { setQ(""); setTag(null); resetFilters(); }}
+                >
+                  <X size={14} /> Сбросить запрос
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {!loading && !err && res.length > 0 && src === "rb" && more.hasMore && order !== "random" && (
+          <div className="border-t border-line/60 p-3 text-center">
+            <button type="button" className="btn btn-soft btn-sm" disabled={more.busy} onClick={() => void loadMore()}>
+              {more.busy ? <Loader2 size={14} className="animate-spin" /> : <ChevronDown size={14} />}
+              Показать ещё
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -1903,6 +1972,11 @@ function M3U(p: DiscoverProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [importingUrl, setImportingUrl] = useState(false);
   const [opened, setOpened] = useState<{ info: PlaylistInfo; items: Draft[] } | null>(null);
+  /** Сколько каталогов показываем сразу; «Показать ещё» добавляет по 60. */
+  const [limit, setLimit] = useState(60);
+  useEffect(() => {
+    setLimit(60);
+  }, [type, q]);
 
   useEffect(() => {
     if (!p.online) return;
@@ -1923,9 +1997,10 @@ function M3U(p: DiscoverProps) {
 
   if (!p.online) return <EmptyState icon={WifiOff} title="Плейлисты недоступны без сети" text="Импортированные ранее станции остаются в каталоге." />;
 
-  const filtered = catalogs
-    .filter((c) => (type === "all" || c.type === type) && (!q || c.name.toLowerCase().includes(q.toLowerCase())))
-    .slice(0, 60);
+  const matching = catalogs.filter(
+    (c) => (type === "all" || c.type === type) && (!q || c.name.toLowerCase().includes(q.toLowerCase()))
+  );
+  const filtered = matching.slice(0, limit);
 
   const openCatalog = async (c: PlaylistInfo) => {
     setBusyId(c.id);
@@ -1969,6 +2044,13 @@ function M3U(p: DiscoverProps) {
         <SearchInput className="min-w-[14rem] flex-1" value={q} onChange={setQ} placeholder="Найти каталог" />
       </div>
 
+      {!loading && matching.length > 0 && (
+        <div className="px-1 text-xs font-semibold text-muted" role="status">
+          Показано <span className="text-ink">{filtered.length}</span> из {matching.length}
+          {q.trim() ? ` · поиск «${q.trim()}»` : ""}
+        </div>
+      )}
+
       <div className="card divide-y divide-line/60 p-1.5">
         {loading ? (
           Array.from({ length: 5 }, (_, i) => (
@@ -2000,6 +2082,14 @@ function M3U(p: DiscoverProps) {
           ))
         )}
       </div>
+
+      {!loading && matching.length > limit && (
+        <div className="flex justify-center">
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => setLimit((n) => n + 60)}>
+            <ChevronDown size={14} /> Показать ещё {Math.min(60, matching.length - limit)}
+          </button>
+        </div>
+      )}
 
       <div className="card p-4 md:p-5">
         <div className="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
@@ -2107,6 +2197,9 @@ function M3U(p: DiscoverProps) {
                     }}
                   >
                     <ListPlus size={15} /> Добавить все
+                    {opened.items.some((x) => p.isAdded(x)) && (
+                      <span className="opacity-70">· новых {opened.items.filter((x) => !p.isAdded(x)).length}</span>
+                    )}
                   </button>
                 </div>
               </div>
