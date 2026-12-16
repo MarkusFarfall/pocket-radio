@@ -62,13 +62,12 @@ const INDEX: [Section, string, string][] = [
   ["profile", "Аккаунт", "профиль имя логин войти выйти гость аватар пароль"],
   ["profile", "Полная синхронизация", "облако устройства плейлисты история"],
   ["appearance", "Светлая или тёмная", "тема режим ночной тёмная светлая"],
-  ["appearance", "Динамический фон", "живой фон шейдер аврора пульсар частицы космос визуализация полный экран"],
-  ["appearance", "Качество и оптимизация фона", "фпс fps качество эко батарея оптимизация заморозка вкладка фон"],
+  ["appearance", "Динамический фон", "живой фон шейдер аврора пульсар частицы космос визуализация полный экран качество энергосбережение энергия фпс fps эко батарея оптимизация заморозка вкладка фон"],
   ["appearance", "Палитра динамического фона", "переход цветов палитра киберпанк винил аврора стекло синхронизация темы"],
   ["appearance", "Цвет интерфейса", "палитра акцент оттенок цвет"],
   ["appearance", "Скругления", "форма углы радиус"],
   ["appearance", "Размер интерфейса", "масштаб крупный мелкий текст"],
-  ["appearance", "Движение обложки", "анимация кольца дрейф сияние"],
+  ["appearance", "Движение обложки", "анимация кольца кольца дрейф тишина сияние без движения"],
   ["appearance", "Окрашивать по станции", "подсветка цвет станции"],
   ["appearance", "Меньше анимаций", "движение батарея эффекты"],
   ["playback", "Экономия трафика", "мобильный интернет качество hls"],
@@ -76,9 +75,9 @@ const INDEX: [Section, string, string][] = [
   ["playback", "Автозапуск последней станции", "автоплей старт"],
   ["playback", "Таймер сна", "сон уснуть остановить"],
   ["playback", "Эквалайзер", "бас высокие частоты полосы пресеты"],
-  ["playback", "Машина времени", "перемотка эфира буфер"],
+  ["playback", "Машина времени прямого эфира", "перемотка эфира буфер отмотка назад"],
   ["playback", "Стартовый раздел", "главная каталог начальный"],
-  ["offline", "Когда интернет вернётся", "связь вернулась возврат в эфир"],
+  ["offline", "Когда интернет вернётся", "связь вернулась возврат в эфир спросить остаться офлайн"],
   ["offline", "Сцены эмбиента", "дождь пианино джаз lo-fi прибой"],
   ["data", "Скачать резервную копию", "экспорт json m3u бэкап"],
   ["data", "Импорт", "m3u pls json файл ссылка текст"],
@@ -135,14 +134,26 @@ export function Settings(p: SettingsProps) {
     setSection(s);
     setMobileOpen(true);
     setQ("");
-    if (title) {
-      setTimeout(() => {
-        const el = document.querySelector(`[data-setting="${title}"]`);
-        el?.scrollIntoView({ block: "center", behavior: "smooth" });
-        el?.classList.add("flash");
-        setTimeout(() => el?.classList.remove("flash"), 1800);
-      }, 350);
-    }
+    if (!title) return;
+    // Строка может оказаться в свёрнутом блоке «Тонкая настройка» — тогда в DOM её ещё нет.
+    // Раскрываем блоки секции и пробуем ещё раз, прежде чем сдаться.
+    const attempt = (tries: number) => {
+      const matches = [...document.querySelectorAll(`[data-setting="${CSS.escape(title)}"]`)];
+      // Если название совпадает у группы и у строки (например, «Динамический фон») — целимся в строку.
+      const el = matches.find((m) => m.tagName !== "SECTION") ?? matches[0];
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.remove("flash");
+        void (el as HTMLElement).offsetWidth; // перезапуск анимации при повторном клике
+        el.classList.add("flash");
+        setTimeout(() => el.classList.remove("flash"), 1800);
+        return;
+      }
+      if (tries <= 0) return;
+      revealAdvanced();
+      setTimeout(() => attempt(tries - 1), 150);
+    };
+    setTimeout(() => attempt(2), 350);
   };
   const cur = SECTIONS.find((s) => s.id === section)!;
   // Аудит №121: на телефоне смена секции прокручивает страницу к заголовку — секция видна сразу
@@ -395,9 +406,22 @@ function Profile({ user, online, onAccount, onAuth }: SettingsProps) {
 }
 
 /* ----------------------------- Оформление ----------------------------- */
+/** Свёрнутые блоки «Тонкая настройка» текущей секции: поиск настроек раскрывает их, чтобы доскроллить до строки. */
+const advancedRevealers = new Set<() => void>();
+function revealAdvanced() {
+  advancedRevealers.forEach((f) => f());
+}
+
 /** Нишевые регуляторы, спрятанные за «Тонкая настройка»: основные — сразу на виду. */
 function Advanced({ children, label = "Тонкая настройка" }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const reveal = () => setOpen(true);
+    advancedRevealers.add(reveal);
+    return () => {
+      advancedRevealers.delete(reveal);
+    };
+  }, []);
   return (
     <div>
       <button
@@ -445,7 +469,11 @@ function Appearance() {
 
         <SettingRow
           title="Сцена визуализации"
-          desc="Живые превью работают в реальном времени. Архитектура поддерживает расширение новыми сценами."
+          desc={
+            ap.dynamicBg
+              ? "Превью живые: наведите на карточку, чтобы посмотреть сцену в движении. Нажмите, чтобы выбрать."
+              : "Фон сейчас выключен, поэтому превью статичны. Нажмите на сцену — динамический фон включится с ней."
+          }
           stack
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1208,7 +1236,7 @@ function Device({ onShortcuts }: SettingsProps) {
     if (navigator.storage?.persisted) {
       void navigator.storage.persisted().then(setPersist).catch(() => undefined);
     }
-    void import("hls.js").then((m) => setHlsJsOk(m.default.isSupported())).catch(() => undefined);
+    void import("hls.js/light").then((m) => setHlsJsOk(m.default.isSupported())).catch(() => undefined);
   }, []);
 
   const togglePersist = async (want: boolean) => {

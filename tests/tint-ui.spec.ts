@@ -159,8 +159,8 @@ test("Site logo (/icon-512.jpg), 15 custom dual-theme avatars, and random statio
 
   await page.goto("/");
 
-  // Verify original /icon-512.jpg logo
-  const logoImg = page.locator('img[src="/icon-512.jpg"]').first();
+  // Аудит v34: в шапке лёгкий логотип (logo-160.jpg + srcset logo-96.jpg) вместо 53-КБ icon-512.jpg
+  const logoImg = page.locator('img[src="/logo-160.jpg"]').first();
   await expect(logoImg).toBeVisible();
   const logoNatural = await logoImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
   expect(logoNatural).toBeGreaterThan(0);

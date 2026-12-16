@@ -12,3 +12,7 @@
   Cache-Control: public, max-age=300
 /sw.js
   Cache-Control: no-cache
+
+# Лёгкие логотипы (не хешируются): неделя.
+/logo-*.jpg
+  Cache-Control: public, max-age=604800

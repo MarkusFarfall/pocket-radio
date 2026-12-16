@@ -233,6 +233,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       void Promise.allSettled([
         loadCatalog(),
         loadPlaylists(),
+        loadTracks(),
         loadDiscover(),
         loadSettings(),
         loadStats(),

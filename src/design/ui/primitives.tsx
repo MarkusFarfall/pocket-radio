@@ -28,7 +28,9 @@ export const useIsDesktop = () => useMedia("(min-width: 1024px)");
 export function Logo({ size = 36, className }: { size?: number; className?: string }) {
   return (
     <img
-      src="/icon-512.jpg"
+      src="/logo-160.jpg"
+      srcSet="/logo-96.jpg 96w, /logo-160.jpg 160w"
+      sizes={`${size}px`}
       alt="Pocket Radio"
       width={size}
       height={size}
@@ -245,7 +247,7 @@ export function EmptyState({ icon: Icon, title, text, children, className }: { i
 /** Группа настроек: подпись + карточка со строками. */
 export function SettingGroup({ title, hint, children, className }: { title?: string; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={className}>
+    <section className={className} data-setting={title}>
       {title && <div className="eyebrow mb-2 px-1">{title}</div>}
       <div className="card divide-y divide-line overflow-hidden">{children}</div>
       {hint && <p className="mt-2 px-1 text-xs leading-relaxed text-muted">{hint}</p>}

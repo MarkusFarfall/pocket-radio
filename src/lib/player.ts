@@ -2056,7 +2056,7 @@ class Engine {
       }
 
       if (isHlsSource && !a.canPlayType("application/vnd.apple.mpegurl")) {
-        const { default: HlsLib } = await import("hls.js");
+        const { default: HlsLib } = await import("hls.js/light");
         if (my !== this.token) return;
         if (!HlsLib.isSupported()) throw new Error("HLS не поддерживается в этом браузере");
         const ds = this.state.dataSaver;

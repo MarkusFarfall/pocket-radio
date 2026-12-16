@@ -46,7 +46,7 @@ export function probeStream(url: string, kind: StreamKind, timeoutMs = 9000): Pr
 
     const isHls = kind === "hls" || /\.m3u8(\?|$)/i.test(url);
     if (isHls && !a.canPlayType("application/vnd.apple.mpegurl")) {
-      import("hls.js")
+      import("hls.js/light")
         .then(({ default: H }) => {
           if (done) return;
           if (!H.isSupported()) return finish(false, "HLS не поддерживается в этом браузере");

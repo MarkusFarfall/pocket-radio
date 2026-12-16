@@ -13,8 +13,6 @@
     "lint": "eslint src tests"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^5.3.2",
-    "@fontsource-variable/unbounded": "^5.3.1",
     "clsx": "2.1.1",
     "dexie": "^4.4.6",
     "dexie-react-hooks": "^4.4.0",

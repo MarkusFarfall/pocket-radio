@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v33"; // машина времени: честный край эфира, пауза отпускает поток, без «запаса эфира»
+const VERSION = "v34"; // аудит v34: hls.light, поиск настроек, лёгкий логотип
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
@@ -33,7 +33,8 @@ async function imageStrategy(req) {
     .catch(() => usableHit || Response.error());
   return usableHit || net;
 }
-const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon-512.jpg"];
+// v34: тяжёлые иконки для установки PWA (512 png) в precache не кладём — манифест тянет их сам при установке.
+const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "logo-160.jpg"];
 
 // Список хешированных ассетов сборки инжектится билд-скриптом в dist/manifest-assets.json (аудит №3):
 // без него офлайн-перезагрузка после УСТАНОВКИ показывала белый экран — /assets/* попадали в кэш
