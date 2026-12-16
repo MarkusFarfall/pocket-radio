@@ -17,12 +17,16 @@ export const eventDocKey = (fingerprint: string) => `event:${hashString(fingerpr
 export const eventFingerprint = (e: { stationId: string; type: string; ts: number; ms?: number; message?: string }) =>
   JSON.stringify([e.stationId, e.type, e.ts, e.ms ?? null, e.message ?? ""]);
 export const prefDocKey = (name: string) => `pref:${name}`;
+/** settings-ключ реестра папок каталога — общий для db, hooks и синхронизации. */
+export const STATION_FOLDERS_SETTING = "stationFolders";
+/** Реестр папок каталога — один документ на весь список. */
+export const foldersDocKey = () => "folders:registry";
 
-export type DocKind = "station" | "playlist" | "progress" | "track" | "session" | "event" | "pref";
+export type DocKind = "station" | "playlist" | "progress" | "track" | "session" | "event" | "pref" | "folders";
 
 export function docKind(key: string): DocKind | null {
   const kind = key.slice(0, key.indexOf(":"));
-  return ["station", "playlist", "progress", "track", "session", "event", "pref"].includes(kind) ? (kind as DocKind) : null;
+  return ["station", "playlist", "progress", "track", "session", "event", "pref", "folders"].includes(kind) ? (kind as DocKind) : null;
 }
 
 export function docKeyValue(key: string): string {

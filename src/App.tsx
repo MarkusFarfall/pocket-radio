@@ -19,7 +19,7 @@ import { initBackNav, useBackNav, useOverlayStep, useTabNav } from "./lib/appHis
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
-  addMany, db, deleteStation, deleteStations, deleteStationsReturn, draftToStation, removeTrack, restoreStation, restoreStations, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
+  addMany, setFavoriteMany, db, deleteStation, deleteStations, deleteStationsReturn, draftToStation, removeTrack, restoreStation, restoreStations, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
   animateDelete,
@@ -44,6 +44,8 @@ import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
 import { safeStorage } from "./lib/safeStorage";
+import { markSyncKey } from "./lib/syncBus";
+import { stationDocKey } from "./lib/syncKeys";
 
 const loadCatalog = () => import("./design/views/Catalog").then((m) => ({ default: m.Catalog }));
 const loadPlaylists = () => import("./design/views/Playlists").then((m) => ({ default: m.Playlists }));
@@ -324,12 +326,18 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     enrichedRef.current = true;
     window.setTimeout(() => {
       void import("./lib/radiobrowser").then((m) => m.enrichStationMeta(want)).then((updates) => {
+        const now = Date.now();
+        const syncIds = new Map(want.map((s) => [s.id, s.syncId ?? s.id] as const));
         void Promise.all(
           updates.map((u) => {
-            const patch: { logo?: string; homepage?: string } = {};
+            const patch: { logo?: string; homepage?: string; updatedAt: number } = { updatedAt: now };
             if (u.logo) patch.logo = u.logo;
             if (u.homepage) patch.homepage = u.homepage;
-            return db.stations.update(u.id, patch);
+            return db.stations.update(u.id, patch).then((updated) => {
+              // Логотип и сайт, найденные в мировом каталоге, — часть документа станции:
+              // помечаем синк, чтобы они уехали в облако и на другие устройства.
+              if (updated) markSyncKey(stationDocKey(syncIds.get(u.id) ?? u.id));
+            });
           })
         );
       });
@@ -850,7 +858,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   }, [stations]);
 
   const handleFavMany = useCallback(async (ids: string[], fav: boolean) => {
-    await Promise.all(ids.map((id) => db.stations.update(id, { favorite: fav })));
+    await setFavoriteMany(ids, fav);
     toast(fav ? `В избранное: ${ids.length}` : `Убрано из избранного: ${ids.length}`, "ok");
   }, []);
 

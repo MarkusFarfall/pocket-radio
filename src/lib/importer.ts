@@ -1,4 +1,5 @@
 import { addMany, importJSON } from "./db";
+import { markSyncAll } from "./syncBus";
 import { parseM3U } from "./m3u";
 import { validUrl } from "./templates";
 import { toast } from "./toast";
@@ -46,6 +47,8 @@ export async function importText(text: string, filename = ""): Promise<boolean> 
   try {
     if (filename.endsWith(".json") || t.startsWith("{") || t.startsWith("[")) {
       const r = await importJSON(t);
+      // Импорт из файла — локальное изменение: отдаём его облаку следующей же синхронизацией.
+      markSyncAll();
       const parts = [`станций: ${r.added}`];
       if (r.sessions) parts.push(`сессий: ${r.sessions}`);
       if (r.events) parts.push(`событий: ${r.events}`);

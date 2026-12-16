@@ -119,8 +119,13 @@ export class PlayStats {
   logEvent(st: Station | null, type: "error" | "buffer", message?: string, ms?: number) {
     if (!st) return;
     const ts = Date.now();
-    void db.events.add({ stationId: st.id, stationName: st.name, type, ts, message, ms });
-    markSyncKey(eventDocKey(eventFingerprint({ stationId: st.id, type, ts, ms, message })));
+    const key = eventDocKey(eventFingerprint({ stationId: st.id, type, ts, ms, message }));
+    // Сигнал — после записи: иначе синк успевает собрать документ до неё, не находит
+    // событие и принимает его за удаление (шлёт надгробие на только что созданное).
+    void db.events
+      .add({ stationId: st.id, stationName: st.name, type, ts, message, ms })
+      .then(() => markSyncKey(key))
+      .catch(() => undefined);
   }
 
   recordPlay(station: Station) {
@@ -135,6 +140,12 @@ export class PlayStats {
     void db.stations.where("id").equals(station.id).modify((s) => {
       s.plays = (s.plays || 0) + 1;
       s.lastPlayedAt = now;
+    }).then((updated) => {
+      // Счётчик запусков и «недавние» — часть документа станции: без сигнала
+      // облако узнало бы о них только при следующей полной сверке.
+      if (updated > 0 && !station.id.startsWith("pli:") && !station.id.startsWith("ambient:")) {
+        markSyncKey(stationDocKey(station.syncId ?? station.id));
+      }
     });
   }
 }

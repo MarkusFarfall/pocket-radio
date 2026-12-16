@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "./db";
+import { db, normalizeStationFolders } from "./db";
 import { connectivity } from "./connectivity";
 import { setAppearance, useAppearance, useResolvedTheme, type ThemeMode } from "../design/theme";
 import type { OfflineItem, PlayEvent, SavedTrack, Session, Station, StationFolder } from "./types";
@@ -25,12 +25,13 @@ const EMPTY_EVENTS: PlayEvent[] = [];
 const EMPTY_TRACKS: SavedTrack[] = [];
 
 const EMPTY_FOLDERS: StationFolder[] = [];
-/** Реестр папок каталога (settings-ключ stationFolders). */
+/** Реестр папок каталога (settings-ключ stationFolders, новый формат { folders, updatedAt } и старый массив). */
 export function useStationFolders(): StationFolder[] {
   const res = useLiveQuery(async () => {
     const row = await db.settings.get("stationFolders");
-    const list = row?.value as StationFolder[] | undefined;
-    return Array.isArray(list) ? list.filter((f) => f && typeof f.id === "string" && typeof f.name === "string") : EMPTY_FOLDERS;
+    if (!row) return EMPTY_FOLDERS;
+    const { folders } = normalizeStationFolders(row.value);
+    return folders.length ? folders : EMPTY_FOLDERS;
   });
   return res ?? EMPTY_FOLDERS;
 }

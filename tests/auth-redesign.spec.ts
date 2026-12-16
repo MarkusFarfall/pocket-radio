@@ -144,3 +144,24 @@ test.describe("Личный профиль: контролы, создание �
     expect(errors).toEqual([]);
   });
 });
+
+test("weak password in the signup form explains the requirement before submit", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const heading = page.getByRole("heading", { name: "Личный профиль" });
+  if (!(await heading.isVisible())) await page.getByRole("button", { name: "Аккаунт", exact: true }).click();
+  await expect(heading).toBeVisible();
+  const dlg = page.locator('[role="dialog"]').last();
+  await dlg.getByRole("button", { name: "Создать", exact: true }).first().click();
+  await dlg.getByLabel("Логин").fill("weak_pw_probe");
+  const pw = dlg.locator('input[type="password"]');
+  await pw.nth(0).fill("qwerty");
+  await pw.nth(1).fill("qwerty");
+  // Короткий пароль: кнопка заблокирована, но рядом есть объяснение и подсказка по требованиям.
+  await expect(dlg.locator('button[type="submit"]')).toBeDisabled();
+  await expect(dlg.getByRole("status")).toContainText("Пароль — минимум 8 символов");
+  await expect(dlg.getByText(/станет активной, когда пароль пройдёт/)).toBeVisible();
+  await pw.nth(0).fill("abcdefgh");
+  await pw.nth(1).fill("abcdefgh");
+  await expect(dlg.getByRole("status")).toContainText("Пароль слишком простой");
+});

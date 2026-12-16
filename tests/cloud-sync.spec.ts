@@ -317,14 +317,17 @@ test("local deletion after a successful sync is sent as a tombstone", async ({ p
   }, USER);
   await expect.poll(() => posts.some((doc) => doc.key === `station:${station.syncId ?? station.id}` && !doc.deleted), { timeout: 20_000 }).toBe(true);
 
+  // Даём троттлу циклов (2 с) истечь: тогда сигнал об удалении запускает цикл сразу.
+  // Раньше сигнал ставился ДО удаления из базы — цикл успевал собрать ещё живую станцию,
+  // увидеть «изменений нет», очистить очередь, и надгробие терялось до полной сверки.
+  await page.waitForTimeout(2600);
   await page.evaluate(async (id) => {
     const { deleteStation } = await import("/src/lib/db.ts");
     await deleteStation(id);
-    const { markSyncAll } = await import("/src/lib/syncBus.ts");
-    markSyncAll();
   }, station.id);
 
   await expect
     .poll(() => posts.some((doc) => doc.key === `station:${station.syncId ?? station.id}` && doc.deleted === true), { timeout: 20_000 })
     .toBe(true);
 });
+

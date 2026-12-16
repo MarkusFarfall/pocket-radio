@@ -1,10 +1,11 @@
-import { db, deleteStations, importJSON, setSetting, type Setting, type SyncMeta } from "./db";
+import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, importJSON, setSetting, type Setting, type SyncMeta } from "./db";
 import { applyPrefDoc, buildPrefDoc, buildPrefDocs } from "./syncPrefs";
 import {
   docKeyValue,
   docKind,
   eventDocKey,
   eventFingerprint,
+  foldersDocKey,
   hashDoc,
   hashString,
   playlistDocKey,
@@ -120,6 +121,9 @@ export async function buildAllDocs(): Promise<Map<string, BuiltDoc>> {
 
   for (const pref of buildPrefDocs()) put(prefDocKey(pref.name), plain(pref.data));
 
+  const folders = await getStationFoldersValue();
+  if (folders.folders.length || folders.updatedAt) put(foldersDocKey(), plain(folders));
+
   return docs;
 }
 
@@ -161,6 +165,10 @@ export async function buildDoc(key: string): Promise<BuiltDoc | null> {
   if (kind === "pref") {
     const data = buildPrefDoc(value);
     return data === undefined ? null : { key, data: plain(data) };
+  }
+  if (kind === "folders") {
+    const value2 = await getStationFoldersValue();
+    return value2.folders.length || value2.updatedAt ? { key, data: plain(value2) } : null;
   }
   return null;
 }
@@ -225,6 +233,10 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
         keys.push(doc.key);
       }
       continue;
+    } else if (kind === "folders") {
+      await applyStationFoldersDoc(doc.data);
+      keys.push(doc.key);
+      continue;
     }
     keys.push(doc.key);
   }
@@ -259,6 +271,9 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
     } else if (kind === "event") {
       const event = (await db.events.toArray()).find((item) => eventDocKey(eventFingerprint(item)) === doc.key);
       if (event?.id !== undefined) await db.events.delete(event.id);
+    } else if (kind === "folders") {
+      // Надгробие реестра = папок больше нет (станции остаются в каталоге).
+      await applyStationFoldersDoc({ folders: [], updatedAt: Date.now() });
     }
     keys.push(doc.key);
   }

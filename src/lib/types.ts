@@ -185,4 +185,6 @@ export interface Draft {
   logo?: string;
   /** Сайт станции — источник иконки, если логотипа нет. */
   homepage?: string;
+  /** Папки каталога (членство переносится синхронизацией и JSON-копией). */
+  groupIds?: string[];
 }

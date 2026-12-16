@@ -48,6 +48,8 @@ const AT_KEY = "pr.sync.at";
 const LEGACY_KEY = "pr.sync.legacy";
 const PAGE = 500;
 const PUSH_BYTES = 320_000;
+/** Как часто фоновая сверка тянет изменения, пока окно открыто (мс). */
+const PULL_EVERY_MS = 10_000;
 
 interface PullCursor {
   stamp: string;
@@ -240,17 +242,26 @@ export function startSync(userId: string, force = false): () => void {
     if (document.visibilityState !== "visible") return;
     const now = Date.now();
     if (engine.pending.size && prefOn(AUTO_KEY)) void queueCycle("pending");
-    else if (now - engine.lastPullCheck > 25_000 && prefOn(AUTO_KEY)) void queueCycle("timer");
-  }, 6000);
+    // Окно на переднем плане сверяется чаще (было 25 c): правка с другого устройства
+    // должна доезжать за считанные секунды, а не «когда-нибудь».
+    else if (now - engine.lastPullCheck > PULL_EVERY_MS && prefOn(AUTO_KEY)) void queueCycle("timer");
+  }, 5000);
   created.timers.push(timer);
 
   const onVisible = () => {
     if (document.visibilityState === "visible") void queueCycle("timer");
   };
+  // Возврат к окну без смены вкладки (два окна рядом) — тоже повод свериться сразу.
+  const onFocus = () => {
+    if (!engine || engine.stopped) return;
+    if (Date.now() - engine.lastPullCheck > PULL_EVERY_MS) void queueCycle("timer");
+  };
   const onOnline = () => void queueCycle("manual");
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", onFocus);
   window.addEventListener("online", onOnline);
   created.cleanups.push(() => document.removeEventListener("visibilitychange", onVisible));
+  created.cleanups.push(() => window.removeEventListener("focus", onFocus));
   created.cleanups.push(() => window.removeEventListener("online", onOnline));
 
   void queueCycle("start");
@@ -327,7 +338,7 @@ async function runCycle(reason: CycleReason) {
     if (!current.stopped) await migrateLegacy(current);
     // На каждое локальное изменение не нужно тянуть весь список: пуш идёт сразу,
     // а встречная проверка — не чаще раза в 15 секунд.
-    const pullDue = manual || reason === "timer" || Date.now() - current.lastPullCheck > 15_000;
+    const pullDue = manual || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS;
     const pulled = pullDue ? await pullDocs(current, manual) : 0;
     const fullScan = manual || Date.now() - current.lastFull > 10 * 60_000;
     if (!current.stopped && (fullScan || current.pending.size)) {

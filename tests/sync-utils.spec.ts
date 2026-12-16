@@ -111,3 +111,121 @@ test("unknown or broken pref payloads are rejected instead of corrupting local s
   });
   expect(result).toEqual({ missing: false, nonObject: false });
 });
+
+test("folder registry round-trips through cloud docs and station membership survives import", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db, saveStation, createStationFolder, foldStations } = await import("/src/lib/db.ts");
+    const { buildAllDocs, applyDocs } = await import("/src/lib/syncDocs.ts");
+    await Promise.all([db.stations.clear(), db.settings.clear(), db.syncMeta.clear()]);
+
+    const station = await saveStation({ name: "Папочная", url: "https://example.test/folder.mp3", kind: "http" });
+    const folder = await createStationFolder("Джаз для вечера");
+    await foldStations([station.id], folder.id, true);
+
+    const docs = await buildAllDocs();
+    const folderDoc = docs.get("folders:registry");
+    const stationDoc = docs.get(`station:${station.syncId ?? station.id}`);
+
+    // «Другое устройство»: пустые базы, применяем документы из облака.
+    await Promise.all([db.stations.clear(), db.settings.clear()]);
+    await applyDocs([...docs.values()].filter((d) => d.key === "folders:registry" || d.key.startsWith("station:")));
+
+    const foldersRow = await db.settings.get("stationFolders");
+    const restoredFolder = foldersRow?.value as { folders?: { id: string; name: string }[] } | undefined;
+    const restoredStation = (await db.stations.toArray())[0];
+    return {
+      hasFolderDoc: !!folderDoc,
+      folderName: folder.name,
+      folderDocName: (folderDoc?.data as { folders?: { name: string }[] } | undefined)?.folders?.[0]?.name,
+      stationGroupIds: (stationDoc?.data as { groupIds?: string[] } | undefined)?.groupIds,
+      restoredFolders: restoredFolder?.folders?.map((f) => f.name) ?? [],
+      restoredGroupIds: restoredStation?.groupIds ?? [],
+      restoredFolderId: folder.id,
+    };
+  });
+
+  expect(result.hasFolderDoc).toBe(true);
+  expect(result.folderDocName).toBe("Джаз для вечера");
+  expect(result.stationGroupIds).toContain(result.restoredFolderId);
+  expect(result.restoredFolders).toContain("Джаз для вечера");
+  expect(result.restoredGroupIds).toContain(result.restoredFolderId);
+});
+
+test("a stale folder registry from the cloud never overwrites a fresher local one", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db, createStationFolder, getStationFolders } = await import("/src/lib/db.ts");
+    const { applyStationFoldersDoc } = await import("/src/lib/db.ts");
+    await Promise.all([db.stations.clear(), db.settings.clear()]);
+    await createStationFolder("Свежая папка");
+    const applied = await applyStationFoldersDoc({ folders: [{ id: "old", name: "Старая", createdAt: 1 }], updatedAt: 1000 });
+    const folders = await getStationFolders();
+    return { applied, names: folders.map((f) => f.name) };
+  });
+  expect(result.applied).toBe(false);
+  expect(result.names).toEqual(["Свежая папка"]);
+});
+
+test("bulk favorite toggle bumps updatedAt and signals sync for every station", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db, saveStation, setFavoriteMany } = await import("/src/lib/db.ts");
+    const { pendingSyncKeys, clearPendingSyncKeys } = await import("/src/lib/syncBus.ts");
+    const { stationDocKey } = await import("/src/lib/syncKeys.ts");
+    await Promise.all([db.stations.clear(), db.settings.clear(), db.syncMeta.clear()]);
+    clearPendingSyncKeys();
+    const a = await saveStation({ name: "Один", url: "https://example.test/fav-a.mp3", kind: "http" });
+    const b = await saveStation({ name: "Два", url: "https://example.test/fav-b.mp3", kind: "http" });
+    const before = { a: a.updatedAt, b: b.updatedAt };
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    clearPendingSyncKeys();
+    await setFavoriteMany([a.id, b.id], true);
+    const after = await db.stations.bulkGet([a.id, b.id]);
+    return {
+      favorites: after.map((s) => s.favorite),
+      bumped: after.every((s) => (s.updatedAt ?? 0) > before.a),
+      keys: pendingSyncKeys().sort(),
+      expected: [stationDocKey(a.syncId ?? a.id), stationDocKey(b.syncId ?? b.id)].sort(),
+    };
+  });
+  expect(result.favorites).toEqual([true, true]);
+  expect(result.bumped).toBe(true);
+  expect(result.keys).toEqual(result.expected);
+});
+
+test("folder creation, deletion and membership changes signal the sync bus", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db, saveStation, createStationFolder, deleteStationFolder, foldStations } = await import("/src/lib/db.ts");
+    const { pendingSyncKeys, clearPendingSyncKeys } = await import("/src/lib/syncBus.ts");
+    const { stationDocKey } = await import("/src/lib/syncKeys.ts");
+    await Promise.all([db.stations.clear(), db.settings.clear(), db.syncMeta.clear()]);
+    clearPendingSyncKeys();
+
+    const folder = await createStationFolder("Синк-папка");
+    await new Promise((r) => setTimeout(r, 0));
+    const afterCreate = pendingSyncKeys();
+    clearPendingSyncKeys();
+
+    const station = await saveStation({ name: "В папке", url: "https://example.test/in-folder.mp3", kind: "http" });
+    await new Promise((r) => setTimeout(r, 0));
+    clearPendingSyncKeys();
+    await foldStations([station.id], folder.id, true);
+    const afterFold = pendingSyncKeys();
+    clearPendingSyncKeys();
+
+    await deleteStationFolder(folder.id);
+    const afterDelete = pendingSyncKeys();
+    return {
+      afterCreate,
+      afterFold,
+      afterDelete,
+      stationKey: stationDocKey(station.syncId ?? station.id),
+    };
+  });
+  expect(result.afterCreate).toContain("folders:registry");
+  expect(result.afterFold).toContain(result.stationKey);
+  expect(result.afterDelete).toContain("folders:registry");
+  expect(result.afterDelete).toContain(result.stationKey);
+});

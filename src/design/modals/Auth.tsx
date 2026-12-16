@@ -8,6 +8,7 @@ import { useAuth } from "../../lib/auth/AuthContext";
 import { guestSummary } from "../../lib/db";
 import { getStockAvatar, randomAvatarId } from "../../lib/avatars";
 import { AvatarGridPicker, Pass, strength } from "./accountBits";
+import { validatePassword } from "../../lib/auth/validation";
 
 export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone?: (u: AuthUser) => void }) {
   const auth = useAuth();
@@ -41,6 +42,10 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
 
   const st = strength(pw);
   const hasRecovery = auth.provider.capabilities.recoveryCode && !!auth.provider.resetPassword;
+  // Пока человек печатает пароль при регистрации/смене, объясняем, чего не хватает:
+  // раньше при коротком пароле кнопка просто серая, без единого слова почему.
+  const pwProblem = mode !== "in" && pw ? validatePassword(pw, login.trim()) : null;
+  const pwTooShort = mode !== "in" && pw.length > 0 && pw.length < 8;
 
   const closeAsGuest = () => {
     if (auth.phase === "auth") auth.continueAsGuest();
@@ -182,6 +187,14 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
                     <i key={i} className="h-1.5 flex-1 rounded-full transition-colors duration-500" style={{ background: i < st ? (st < 3 ? "var(--warn)" : "var(--ok)") : "var(--surface-2)" }} />
                   ))}
                 </div>
+              )}
+              {pwProblem && (
+                <p className="-mt-1 text-xs leading-snug text-muted" role="status">{pwProblem}</p>
+              )}
+              {pwTooShort && pwProblem && (
+                <p className="-mt-1 text-xs leading-snug text-muted">
+                  Кнопка {mode === "rec" ? "«Сменить пароль и войти»" : "«Создать профиль»"} станет активной, когда пароль пройдёт все требования.
+                </p>
               )}
               {mode !== "in" && <Pass label="Повторите пароль" value={pw2} onChange={setPw2} placeholder="Ещё раз" />}
               {mode === "in" && (

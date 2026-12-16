@@ -4,7 +4,7 @@ import { TEMPLATES, guessKind, normalizeUrl, uid, validUrl } from "./templates";
 import { fixText } from "./text";
 import { artworkUrl, isPlaceholderArtwork } from "./artwork";
 import { markSyncAll, markSyncKey, markSyncKeys } from "./syncBus";
-import { eventFingerprint, playlistDocKey, progressDocKey, stationDocKey, trackDocKey } from "./syncKeys";
+import { eventFingerprint, foldersDocKey, playlistDocKey, progressDocKey, stationDocKey, STATION_FOLDERS_SETTING, trackDocKey } from "./syncKeys";
 
 export interface Setting {
   key: string;
@@ -152,6 +152,7 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 export function setSetting(key: string, value: unknown) {
   if (key.startsWith("pl:")) markSyncKey(playlistDocKey(key.slice(3)));
   else if (key.startsWith("pp:")) markSyncKey(progressDocKey(key));
+  else if (key === STATION_FOLDERS_SETTING) markSyncKey(foldersDocKey());
   return db.settings.put({ key, value });
 }
 export function setSettingsBulk(entries: ReadonlyArray<readonly [string, unknown]>) {
@@ -160,6 +161,7 @@ export function setSettingsBulk(entries: ReadonlyArray<readonly [string, unknown
   const rows = entries.map(([key, value]) => {
     if (key.startsWith("pl:")) syncKeys.push(playlistDocKey(key.slice(3)));
     else if (key.startsWith("pp:")) syncKeys.push(progressDocKey(key));
+    else if (key === STATION_FOLDERS_SETTING) syncKeys.push(foldersDocKey());
     return { key, value };
   });
   if (syncKeys.length) markSyncKeys(syncKeys);
@@ -216,7 +218,10 @@ export function draftToStation(d: Draft, existing?: Station): Station {
     resumeUpdatedAt: existing?.resumeUpdatedAt,
     demo: existing?.demo,
     health: existing?.health,
-    groupIds: existing?.groupIds,
+    groupIds: (() => {
+      const ids = d.groupIds ?? existing?.groupIds;
+      return ids && ids.length ? ids : undefined;
+    })(),
   };
 }
 
@@ -286,13 +291,91 @@ export async function deleteStationsReturn(ids: string[]): Promise<Station[]> {
 
 /* ------------------------------ Папки каталога ------------------------------ */
 
-const FOLDERS_KEY = "stationFolders";
+const FOLDERS_KEY = STATION_FOLDERS_SETTING;
 
-/** Реестр папок каталога (settings-ключ stationFolders, синхронизируется как настройки). */
+export interface StationFoldersValue {
+  folders: StationFolder[];
+  updatedAt: number;
+}
+
+/**
+ * Читает реестр папок в любом формате: старый массив `StationFolder[]`
+ * или `{ folders, updatedAt }` (в этом виде реестр хранится и синхронизируется).
+ */
+export function normalizeStationFolders(value: unknown): StationFoldersValue {
+  const source = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && Array.isArray((value as { folders?: unknown }).folders)
+      ? (value as { folders: unknown[] }).folders
+      : [];
+  const seen = new Set<string>();
+  const folders: StationFolder[] = [];
+  for (const item of source) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<StationFolder>;
+    if (typeof raw.id !== "string" || typeof raw.name !== "string") continue;
+    const id = raw.id.trim().slice(0, 80);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    folders.push({
+      id,
+      name: fixText(raw.name).trim().slice(0, 40) || "Папка",
+      createdAt: typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
+    });
+  }
+  const stamp = value && typeof value === "object" && !Array.isArray(value) ? (value as { updatedAt?: unknown }).updatedAt : undefined;
+  return { folders, updatedAt: typeof stamp === "number" && Number.isFinite(stamp) ? stamp : 0 };
+}
+
+/** Реестр папок каталога (settings-ключ stationFolders, синхронизируется документом folders:registry). */
 export async function getStationFolders(): Promise<StationFolder[]> {
-  const list = await getSetting<StationFolder[]>(FOLDERS_KEY, []);
-  if (!Array.isArray(list)) return [];
-  return list.filter((f) => f && typeof f.id === "string" && typeof f.name === "string");
+  return normalizeStationFolders(await getSetting<unknown>(FOLDERS_KEY, [])).folders;
+}
+
+/** Реестр папок вместе с временем изменения — для синхронизации и резервной копии. */
+export async function getStationFoldersValue(): Promise<StationFoldersValue> {
+  return normalizeStationFolders(await getSetting<unknown>(FOLDERS_KEY, []));
+}
+
+/** Сохраняет реестр папок; setSetting сам помечает документ folders:registry для синхронизации. */
+async function saveStationFolders(folders: StationFolder[], updatedAt = Date.now()): Promise<void> {
+  await setSetting(FOLDERS_KEY, { folders, updatedAt });
+}
+
+/**
+ * Применяет реестр папок из облака: побеждает более свежая версия (updatedAt).
+ * Пишет мимо сигналов синка, чтобы не отправить только что полученное обратно.
+ * opts.merge — объединить со своими (для импорта файла): папки с теми же id не дублируются.
+ */
+export async function applyStationFoldersDoc(data: unknown, opts: { merge?: boolean } = {}): Promise<boolean> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const incoming = normalizeStationFolders(data);
+  const current = await getStationFoldersValue();
+  if (opts.merge) {
+    const byId = new Map(current.folders.map((f) => [f.id, f] as const));
+    for (const folder of incoming.folders) {
+      const existing = byId.get(folder.id);
+      if (!existing) byId.set(folder.id, folder);
+      else if (folder.createdAt && folder.createdAt < existing.createdAt) byId.set(folder.id, folder);
+    }
+    const folders = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
+    const updatedAt = Math.max(current.updatedAt, incoming.updatedAt, Date.now());
+    if (JSON.stringify(folders) === JSON.stringify(current.folders)) return true;
+    await setSetting(FOLDERS_KEY, { folders, updatedAt });
+    return true;
+  }
+  if (incoming.updatedAt < current.updatedAt) return false;
+  const sameTime = incoming.updatedAt === current.updatedAt;
+  if (sameTime) {
+    const a = JSON.stringify(incoming.folders);
+    const b = JSON.stringify(current.folders);
+    if (a === b) return true;
+    // Равное время при разных данных (часы устройств) — берём детерминированно
+    // большее значение, чтобы оба устройства сошлись к одной версии.
+    if (a < b) return false;
+  }
+  await db.settings.put({ key: FOLDERS_KEY, value: { folders: incoming.folders, updatedAt: incoming.updatedAt } });
+  return true;
 }
 
 export async function createStationFolder(name: string): Promise<StationFolder> {
@@ -300,20 +383,21 @@ export async function createStationFolder(name: string): Promise<StationFolder> 
   if (!clean) throw new Error("Пустое имя папки");
   const folders = await getStationFolders();
   const folder: StationFolder = { id: uid(), name: clean, createdAt: Date.now() };
-  await setSetting(FOLDERS_KEY, [...folders, folder]);
+  await saveStationFolders([...folders, folder]);
   return folder;
 }
 
 /** Удалить папку и снять её id со всех станций (членство чистится, станции остаются). */
 export async function deleteStationFolder(id: string): Promise<void> {
   const folders = await getStationFolders();
-  await setSetting(FOLDERS_KEY, folders.filter((f) => f.id !== id));
+  await saveStationFolders(folders.filter((f) => f.id !== id));
   const members = await db.stations.filter((s) => !!s.groupIds?.includes(id)).toArray();
   if (members.length) {
+    const now = Date.now();
     await db.stations.bulkPut(members.map((s) => {
       const { groupIds: _g, ...rest } = s;
       const next = (s.groupIds ?? []).filter((g) => g !== id);
-      return next.length ? { ...rest, groupIds: next } : (rest as Station);
+      return next.length ? { ...rest, groupIds: next, updatedAt: now } : ({ ...rest, updatedAt: now } as Station);
     }));
     markSyncKeys(members.map((s) => stationDocKey(s.syncId ?? s.id)));
   }
@@ -323,12 +407,14 @@ export async function deleteStationFolder(id: string): Promise<void> {
 export async function foldStations(ids: string[], folderId: string, into = true): Promise<void> {
   const list = (await db.stations.bulkGet(ids)).filter((s): s is Station => !!s);
   if (!list.length) return;
+  const now = Date.now();
   await db.stations.bulkPut(list.map((s) => {
     const cur = new Set(s.groupIds ?? []);
     if (into) cur.add(folderId);
     else cur.delete(folderId);
     const next = [...cur];
-    const copy = { ...s };
+    // updatedAt поднимаем, чтобы членство в папке выиграло встречное слияние станции.
+    const copy = { ...s, updatedAt: now };
     if (next.length) copy.groupIds = next;
     else delete copy.groupIds;
     return copy;
@@ -340,6 +426,15 @@ export async function toggleFavorite(s: Station) {
   const changed = await db.stations.update(s.id, { favorite: !s.favorite, updatedAt: Date.now(), syncId: s.syncId ?? s.id });
   markSyncKey(stationDocKey(s.syncId ?? s.id));
   return changed;
+}
+
+/** Массовое добавление/удаление из избранного: одна метка времени и сигнал синка на все станции. */
+export async function setFavoriteMany(ids: string[], fav: boolean): Promise<void> {
+  const list = (await db.stations.bulkGet(ids)).filter((s): s is Station => !!s);
+  if (!list.length) return;
+  const now = Date.now();
+  await db.stations.bulkPut(list.map((s) => ({ ...s, favorite: fav, updatedAt: now, syncId: s.syncId ?? s.id })));
+  markSyncKeys(list.map((s) => stationDocKey(s.syncId ?? s.id)));
 }
 
 /** Работает и для станций, которых ещё нет в каталоге (предпросмотр из «Обзора»). */
@@ -373,12 +468,15 @@ export async function deleteStation(id: string) {
 
 export async function deleteStations(ids: string[]) {
   const doomed = (await db.stations.bulkGet(ids)).filter((s): s is Station => !!s);
-  markSyncKeys(doomed.map((s) => stationDocKey(s.syncId ?? s.id)));
   const cached = new Set((await db.offline.bulkGet(ids)).filter((o) => !!o).map((o) => o!.stationId));
   await db.transaction("rw", [db.stations, db.offline], async () => {
     await db.stations.bulkDelete(ids);
     await db.offline.bulkDelete(ids);
   });
+  // Сигнал — только после удаления из базы: иначе цикл синка успевает собрать документ
+  // ещё живой станции, видит «изменений нет» и гасит очередь — надгробие терялось до
+  // следующей полной сверки (раз в 10 минут), и станция «воскресала» на других устройствах.
+  markSyncKeys(doomed.map((s) => stationDocKey(s.syncId ?? s.id)));
   try {
     // кэш аудио общий для всех аккаунтов на устройстве — чистим только файлы удалённых станций
     const cache = await caches.open("radio-audio-v1");
@@ -393,8 +491,6 @@ export async function deleteStations(ids: string[]) {
 }
 
 export async function clearHistory() {
-  // Удаление истории уносит и удалённые записи из облака: полная сверка разошлёт надгробия.
-  markSyncAll();
   await db.transaction("rw", [db.sessions, db.events, db.stations, db.settings], async () => {
     await db.sessions.clear();
     await db.events.clear();
@@ -409,6 +505,9 @@ export async function clearHistory() {
     await db.settings.delete("lastPlayedStation");
     await db.settings.delete("lastStationSnapshot");
   });
+  // Удаление истории уносит и удалённые записи из облака: полная сверка разошлёт надгробия.
+  // Сигнал — после транзакции, иначе цикл синка может прочитать ещё старую историю (см. deleteStations).
+  markSyncAll();
 }
 
 /* ------------------------------- треки ------------------------------- */
@@ -457,6 +556,9 @@ export async function exportJSON(withStats: boolean): Promise<string> {
   // плейлисты лежат в таблице настроек (ключи «pl:…»)
   out.playlists = (await db.settings.where(":id").startsWith("pl:").toArray()).map((r) => r.value);
   out.playlistProgress = await db.settings.where(":id").startsWith("pp:").toArray();
+  // Папки каталога — реестр (names/id) и членство станций (groupIds уже внутри stations).
+  const folders = await getStationFoldersValue();
+  if (folders.folders.length || folders.updatedAt) out.folders = folders;
   if (withStats) {
     out.sessions = await db.sessions.toArray();
     out.events = await db.events.toArray();
@@ -631,6 +733,12 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
       logo: typeof value.logo === "string" ? value.logo : undefined,
       note: typeof value.note === "string" ? value.note : undefined,
       bitrate: finiteNumber(value.bitrate) ? value.bitrate : undefined,
+      // Для облака отсутствие groupIds у более новой копии = «станция ни в одной папке».
+      groupIds: Array.isArray(value.groupIds)
+        ? [...new Set(value.groupIds.filter((g): g is string => typeof g === "string" && !!g.trim()))]
+        : options.updateExisting
+          ? []
+          : undefined,
     };
 
     const matchByUrl = have.get(url);
@@ -871,6 +979,16 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
         progressImported++;
       }
     }
+  }
+
+  // Папки каталога: реестр в JSON-копии (новый формат { folders, updatedAt } или старый массив).
+  // Файл импортируем слиянием, облачную копию (updateExisting) — по времени изменения.
+  const foldersImport = { merge: !options.updateExisting };
+  if (data && data.folders !== undefined) {
+    await applyStationFoldersDoc(Array.isArray(data.folders) ? { folders: data.folders, updatedAt: 0 } : data.folders, foldersImport);
+  }
+  if (data && Array.isArray(data.stationFolders)) {
+    await applyStationFoldersDoc({ folders: data.stationFolders, updatedAt: 0 }, foldersImport);
   }
 
   return { added: list.length, sessions, events, tracks, playlists, progress: progressImported };

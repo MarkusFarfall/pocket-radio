@@ -133,7 +133,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (login: string, password: string, remember: boolean, opts?: SignInOpts) => {
       const u = await provider.signIn({ login, password, remember });
-      enter(u);
+      // Настройки устройства (тема, эквалайзер) переходят в профиль, если у профиля
+      // на этом устройстве ещё нет своего снимка; облачные документы применятся следом.
+      enter(u, true);
       if (!opts?.deferCommit) {
         setPhase("ready");
       }
@@ -152,7 +154,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         hue: o.hue,
         remember: o.remember,
       });
-      enter(r.user, o.importGuest);
+      // Новый профиль всегда наследует текущие настройки устройства: иначе регистрация
+      // из гостя сбрасывала бы тему и эквалайзер к значениям по умолчанию.
+      enter(r.user, true);
       if (o.importGuest) {
         try {
           await copyGuestIntoCurrent();
