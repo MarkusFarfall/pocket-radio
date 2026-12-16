@@ -9,11 +9,11 @@ import { onceAllowed } from "../../lib/net/onceGuard";
  */
 /** Старая вкладка после нового деплоя: хэши lazy-чанков сменились, импорт падает.
  *  Вместо экрана краша — один тихий reload (guard против цикла перезагрузок). */
-function isStaleChunkError(error: Error): boolean {
+export function isStaleChunkError(error: Error): boolean {
   return /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script|preload failed|chunkloaderror/i.test(error.message ?? "");
 }
 
-function reloadOnceForStaleChunk(): boolean {
+export function reloadOnceForStaleChunk(): boolean {
   if (!onceAllowed("chunkReload", 20_000)) return false;
   location.reload();
   return true;

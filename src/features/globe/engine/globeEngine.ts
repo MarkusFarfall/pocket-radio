@@ -169,6 +169,11 @@ export class GlobeEngine {
   private detailPpd = 0;
   private detailTimer = 0;
   private detailReady = false;
+  // 50m-геометрия (739 КБ raw / 228 КБ gz) грузится не на старте, а когда пользователь
+  // реально приблизился: до ppd ≈ 26 она всё равно не видна (detail-слой включается с 24–36).
+  private topo50Loading = false;
+  private topo50Ready = false;
+  private topo50Wanted = false;
 
   private labelW = new Map<string, number>();
   private disposed = false;
@@ -358,16 +363,40 @@ export class GlobeEngine {
       if (this.disposed) return;
       const p110 = new PreparedMap(t110);
       this.setMap(p110.renderWorld(Math.min(4096, this.mapWidth())), p110, false);
-      // детализация 50m — лениво, без мерцания
+      // 50m — по приближению (ensureTopo50), а не сразу: до ppd≈26 слой детализации
+      // всё равно не рисуется, а это 228 КБ gz на каждое открытие глобуса.
+      if (this.topo50Wanted) void this.loadTopo50Map();
+    } catch (e) {
+      console.warn("[globe] geometry", e);
+    }
+  }
+
+  /** Просит подгрузить 50m-геометрию (вызывается, когда пользователь приблизился). */
+  private ensureTopo50() {
+    this.topo50Wanted = true;
+    if (this.topo50Ready || this.topo50Loading || !this.mapCanvas) return;
+    void this.loadTopo50Map();
+  }
+
+  private async loadTopo50Map() {
+    if (this.topo50Loading || this.topo50Ready || this.disposed) return;
+    this.topo50Loading = true;
+    try {
       const t50 = await loadTopo50();
       if (this.disposed) return;
       await new Promise((r) => setTimeout(r, 50));
       const p50 = new PreparedMap(t50);
       this.setMap(p50.renderWorld(this.mapWidth()), p50, true);
+      this.topo50Ready = true;
     } catch (e) {
-      console.warn("[globe] geometry", e);
+      console.warn("[globe] geometry 50m", e);
+    } finally {
+      this.topo50Loading = false;
     }
   }
+
+  /** Порог приближения, с которого нужна 50m-геометрия (detail-слой включается на 24–36). */
+  private static readonly TOPO50_PPD = 20;
 
   private setMap(c: Canvas2D, prep: PreparedMap, is50: boolean) {
     this.mapCanvas = c;
@@ -958,6 +987,7 @@ export class GlobeEngine {
     this.lastRender = now;
     this.step(dt, now);
     this.project();
+    if (!this.topo50Wanted && this.ppd >= GlobeEngine.TOPO50_PPD) this.ensureTopo50();
     this.updateHover();
     this.render(now / 1000);
     this.drawOverlay(now, dt);
@@ -995,7 +1025,7 @@ export class GlobeEngine {
       this.dist = clamp(lerp(f.d0, f.d1, e) + f.hump * Math.sin(Math.PI * t), this.minDist, this.maxDist);
       if (t >= 1) {
         this.fly = null;
-        this.scheduleDetail();
+        this.scheduleDetailSoon();
       }
       this.hoverDirty = true;
     } else if (this.omega && !this.drag) {
@@ -1017,6 +1047,7 @@ export class GlobeEngine {
   }
 
   private scheduleDetailSoon() {
+    if (this.ppd >= GlobeEngine.TOPO50_PPD) this.ensureTopo50();
     if (this.ppd > 24) this.scheduleDetail();
   }
 

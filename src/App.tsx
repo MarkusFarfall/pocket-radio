@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Draft, PlayStatus, Playlist, PlaylistItem, Station } from "./design/types";
 import { toPlayStatus } from "./design/types";
 import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contracts";
@@ -13,6 +13,7 @@ const StageLazy = lazy(() => import("./design/player/Stage").then((m) => ({ defa
 import { Home, HomeEmpty } from "./design/views/Home";
 import { AuthModal } from "./design/modals/Auth";
 import { Toasts, toast } from "./design/ui/Modal";
+import { isStaleChunkError, reloadOnceForStaleChunk } from "./design/ui/ErrorBoundary";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
 import { initBackNav, useBackNav, useOverlayStep, useTabNav } from "./lib/appHistory";
@@ -46,6 +47,39 @@ import { useHotkeys } from "./lib/useHotkeys";
 import { safeStorage } from "./lib/safeStorage";
 import { markSyncKey } from "./lib/syncBus";
 import { stationDocKey } from "./lib/syncKeys";
+
+/** Локальная страховка ленивой вкладки: её чанк не приехал.
+ *  - сеть есть (старая вкладка после деплоя, хэши сменились) — прежнее поведение: один тихий reload;
+ *  - сети нет (раздел ещё не открывался на устройстве и не попал в precache) — карточка
+ *    «Раздел не загрузился» с «Повторить»: остальной интерфейс и плеер продолжают работать,
+ *    вместо того чтобы перезагружать всё приложение в никуда. */
+class TabBoundary extends Component<{ children: ReactNode; online: boolean }, { error: Error | null; retry: number }> {
+  state = { error: null as Error | null, retry: 0 };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    if (this.props.online && isStaleChunkError(error)) reloadOnceForStaleChunk();
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="py-16 text-center text-sm" role="alert">
+          <p className="font-semibold">Раздел не загрузился</p>
+          <p className="mt-1 text-muted">
+            {this.props.online
+              ? "Не удалось скачать часть приложения. Нажмите «Повторить» — обычно помогает."
+              : "Похоже, нет связи, а этот раздел ещё не открывался на устройстве. Он подгрузится, когда интернет вернётся."}
+          </p>
+          <button type="button" className="btn btn-tint btn-sm mt-4" onClick={() => this.setState({ error: null, retry: this.state.retry + 1 })}>
+            Повторить
+          </button>
+        </div>
+      );
+    }
+    return <Fragment key={this.state.retry}>{this.props.children}</Fragment>;
+  }
+}
 
 const loadCatalog = () => import("./design/views/Catalog").then((m) => ({ default: m.Catalog }));
 const loadPlaylists = () => import("./design/views/Playlists").then((m) => ({ default: m.Playlists }));
@@ -1033,6 +1067,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                 />
               ))}
             {tab !== "home" && (
+              <TabBoundary key={tab} online={online}>
               <Suspense fallback={<div className="py-16 text-center text-sm text-muted fade-in">Загрузка…</div>}>
                 {tab === "catalog" && (
                   <Catalog
@@ -1126,6 +1161,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   />
                 )}
               </Suspense>
+              </TabBoundary>
             )}
           </div>
         )}
