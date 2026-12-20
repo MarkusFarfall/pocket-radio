@@ -57,7 +57,7 @@ export function PlaylistPicker({
           {adding ? (
             <div className="flex gap-2 px-1" style={{ animation: "pop-in .3s var(--spring) both" }}>
               <input
-                autoFocus
+                aria-label="Название нового плейлиста"
                 className="input"
                 placeholder="Например, «Дорога» или «Хиты шансона»"
                 value={name}

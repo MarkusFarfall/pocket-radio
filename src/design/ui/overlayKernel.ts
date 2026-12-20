@@ -46,14 +46,10 @@ export function useOverlayFocus(panelRef: RefObject<HTMLElement | null>, active:
   useEffect(() => {
     if (!active) return;
     prevFocusRef.current = document.activeElement as HTMLElement | null;
-    const t = window.setTimeout(() => {
-      const panel = panelRef.current;
-      if (!panel) return;
-      const target = [...panel.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].find((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
-      (target ?? panel).focus();
-    }, 60);
+    const panel = panelRef.current;
+    // Фокус на самом диалоге сохраняет Tab-навигацию и не открывает клавиатуру.
+    if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     return () => {
-      window.clearTimeout(t);
       if (restore) {
         const prev = prevFocusRef.current;
         if (prev && prev.isConnected) prev.focus();
@@ -72,7 +68,7 @@ export function useOverlayFocus(panelRef: RefObject<HTMLElement | null>, active:
       const last = nodes[nodes.length - 1];
       const current = document.activeElement;
       if (e.shiftKey) {
-        if (current === first || !panelRef.current.contains(current)) {
+        if (current === panelRef.current || current === first || !panelRef.current.contains(current)) {
           e.preventDefault();
           last.focus();
         }

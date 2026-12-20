@@ -161,6 +161,7 @@ async function selectAllAndDownload(page: Page) {
   await page.getByRole("button", { name: "Скачать офлайн" }).click();
   const picker = page.locator('[role="dialog"]').last();
   await picker.getByRole("button", { name: "Новый плейлист" }).click();
+  await expect(picker.getByLabel("Название нового плейлиста")).not.toBeFocused();
   await picker.getByRole("button", { name: "Создать", exact: true }).click();
 }
 
@@ -420,6 +421,15 @@ test("downloaded collection tracks play from cache offline and advance in queue"
   await releaseSheet.getByRole("button", { name: "Закрыть" }).click({ force: true });
   await expect(releaseSheet).not.toBeAttached({ timeout: 10_000 });
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
+  const sections = page.getByRole("group", { name: "Раздел плейлистов" });
+  await sections.getByRole("button", { name: /Музыка офлайн/ }).click();
+  const search = page.getByPlaceholder("Найти в офлайн-музыке…");
+  await expect(search).toBeVisible();
+  await expect(search).not.toBeFocused();
+  await expect(page.getByRole("button", { name: /Удалить из кэша/ })).toHaveCount(2);
+  await search.fill("Track Two");
+  await expect(page.getByRole("button", { name: /Удалить из кэша/ })).toHaveCount(1);
+  await sections.getByRole("button", { name: /Плейлисты/ }).click();
   const albumCard = page.getByRole("button", { name: "Открыть плейлист Fixture jazz album" });
   await expect(albumCard.locator("img")).toHaveCount(1);
   await expect(albumCard.locator("img")).toHaveAttribute("src", /^data:image\/jpeg/);
@@ -448,6 +458,7 @@ test("stale download metadata is repaired and deleting a playlist frees its unus
   await page.getByRole("button", { name: "Добавить альбом", exact: true }).click();
   const picker = page.getByRole("dialog").last();
   await picker.getByRole("button", { name: "Новый плейлист" }).click();
+  await expect(picker.getByLabel("Название нового плейлиста")).not.toBeFocused();
   await picker.getByPlaceholder("Например, «Дорога» или «Хиты шансона»").fill("Second use");
   await picker.getByRole("button", { name: "Создать", exact: true }).click();
   await expect(page.getByText(/Создан плейлист «Second use»/)).toBeVisible();
@@ -714,4 +725,30 @@ test("local and online search modes remain distinct and usable", async ({ page }
   // бегущая строка мини-плеера делает кнопку «не стабильна» — шлём click напрямую
   await page.getByRole("button", { name: "Открыть плеер", exact: true }).dispatchEvent("click");
   await expect(page.getByRole("button", { name: "Вернуться к плейлисту" })).toHaveCount(0);
+});
+
+test("one offline track is accessible before storage and the playlist editor waits for input", async ({ page }) => {
+  await openAsGuest(page);
+  await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
+  await page.locator("main").getByRole("button", { name: "Создать плейлист" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeFocused();
+  const name = dialog.getByLabel("Название");
+  await name.click();
+  await expect(name).toBeFocused();
+  await name.fill("Длинное название плейлиста для проверки узкого экрана");
+  await dialog.getByRole("button", { name: "Создать", exact: true }).click();
+  await page.getByTestId("playlist-local-upload").setInputFiles([
+    { name: "01 - Alpha.wav", mimeType: "audio/wav", buffer: wav(8, 440) },
+  ]);
+  await page.getByRole("button", { name: /В памяти: 1/ }).click();
+  const track = page.locator("main").getByRole("button", { name: /Alpha/ }).first();
+  await expect(track).toBeInViewport();
+  const storage = page.locator("details").filter({ hasText: "Распределение памяти" });
+  await expect(storage).not.toHaveAttribute("open");
+  await storage.locator("summary").click();
+  await expect(storage.getByText("Распределение памяти")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expect(track).toBeVisible();
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });

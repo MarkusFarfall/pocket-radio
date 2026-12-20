@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  ChevronDown,
   Clock,
   Compass,
   Database,
@@ -202,6 +203,7 @@ export function Playlists(p: PlaylistsProps) {
 
   useEffect(() => {
     if (section !== "offline") return;
+    document.querySelector("main")?.scrollTo({ top: 0, behavior: "instant" });
     const stepId = pushStep(() => setSectionRef.current("playlists"));
     return () => dropStep(stepId);
   }, [section]);
@@ -403,7 +405,6 @@ export function Playlists(p: PlaylistsProps) {
           <Field label="Название">
             <input
               className="input"
-              autoFocus
               value={editor.name}
               onChange={(e) => setEditor({ ...editor, name: e.target.value })}
               placeholder="Например, «Дорога» или «Хиты шансона»"
@@ -449,16 +450,17 @@ export function Playlists(p: PlaylistsProps) {
       {fileInput}
 
       <PageHeader
-        eyebrow={section === "offline" ? "Скачанная фонотека и хранилище" : "Музыка, подкасты, свои файлы"}
+        eyebrow={section === "offline" ? "На этом устройстве" : "Музыка, подкасты, свои файлы"}
         title={section === "offline" ? "Музыка офлайн" : "Плейлисты"}
         subtitle={
           section === "offline"
-            ? `${offlineTracks.length} ${plural(offlineTracks.length, "трек", "трека", "треков")} в памяти · ${fmtBytes(totalOfflineBytes)} без интернета`
+            ? `${offlineTracks.length} ${plural(offlineTracks.length, "трек", "трека", "треков")} · ${fmtBytes(totalOfflineBytes)}`
             : `Подкасты, песни и свои файлы. ${playlists.length} ${plural(playlists.length, "плейлист", "плейлиста", "плейлистов")}`
         }
         actions={
           <>
             <Segmented
+              className="max-sm:w-full"
               value={section}
               onChange={setSection}
               ariaLabel="Раздел плейлистов"
@@ -467,14 +469,16 @@ export function Playlists(p: PlaylistsProps) {
                 { id: "offline", label: `Музыка офлайн (${offlineTracks.length})` },
               ]}
             />
-            <button className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={() => audioInputRef.current?.click()} aria-label="Добавить свои файлы">
-              {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}{" "}
-              <span className="hidden sm:inline">Свои файлы</span>
-            </button>
             {section === "playlists" && (
-              <button className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
-                <Plus size={17} strokeWidth={2.4} /> Новый
-              </button>
+              <>
+                <button className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={() => audioInputRef.current?.click()} aria-label="Добавить свои файлы">
+                  {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  Свои файлы
+                </button>
+                <button className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
+                  <Plus size={17} strokeWidth={2.4} /> Новый
+                </button>
+              </>
             )}
           </>
         }
@@ -498,7 +502,6 @@ export function Playlists(p: PlaylistsProps) {
           }}
           onPlayPlaylist={(pl) => p.onPlayItem(pl)}
           onGoDiscover={() => go("discover")}
-          onBackToPlaylists={() => setSection("playlists")}
         />
       ) : (
         <>
@@ -861,7 +864,6 @@ function OfflineHub({
   onOpenPlaylist,
   onPlayPlaylist,
   onGoDiscover,
-  onBackToPlaylists,
 }: {
   playlists: Playlist[];
   offlineTracks: OfflineTrack[];
@@ -876,7 +878,6 @@ function OfflineHub({
   onOpenPlaylist: (plId: string) => void;
   onPlayPlaylist: (pl: Playlist) => void;
   onGoDiscover: () => void;
-  onBackToPlaylists: () => void;
 }) {
   const [q, setQ] = useState("");
   const [sourceFilter, setSourceFilter] = useState<OfflineSourceChip>("all");
@@ -1028,7 +1029,7 @@ function OfflineHub({
   }, [offlineTracks, q, sourceFilter, playlistFilter, sort, playlists]);
 
   const playOfflineQueue = async (startTrack?: OfflineTrack, shuffleQueue = false) => {
-    const pool = filteredTracks.length > 0 ? filteredTracks : offlineTracks;
+    const pool = filteredTracks;
     if (!pool.length) return;
     const ordered = [...pool];
     if (shuffleQueue) {
@@ -1080,33 +1081,24 @@ function OfflineHub({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBackToPlaylists}
-          className="btn-back"
-        >
-          <ArrowLeft size={17} /> Ко всем плейлистам
-        </button>
-
+      {offlineTracks.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          {offlineTracks.length > 0 && (
-            <>
-              <button type="button" className="btn btn-tint btn-sm" onClick={() => void playOfflineQueue(undefined, false)}>
-                <Play size={15} fill="currentColor" strokeWidth={0} /> Слушать всё офлайн
-              </button>
-              {offlineTracks.length > 1 && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void playOfflineQueue(undefined, true)}>
-                  <Shuffle size={15} /> Перемешать
-                </button>
-              )}
-            </>
+          <button type="button" className="btn btn-tint btn-sm" disabled={!filteredTracks.length} onClick={() => void playOfflineQueue()}>
+            <Play size={15} fill="currentColor" strokeWidth={0} /> Слушать
+          </button>
+          {filteredTracks.length > 1 && (
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="Перемешать" onClick={() => void playOfflineQueue(undefined, true)}>
+              <Shuffle size={16} /> <span className="hidden sm:inline">Перемешать</span>
+            </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onGoDiscover}>
-            <Compass size={15} /> Найти ещё для скачивания
+          <button type="button" className="btn btn-ghost btn-sm" disabled={importingLocal} onClick={onPickLocal} aria-label="Добавить свои файлы">
+            {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Файлы
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onGoDiscover} aria-label="Найти музыку">
+            <Compass size={16} /> <span className="hidden sm:inline">Найти музыку</span>
           </button>
         </div>
-      </div>
+      )}
 
       {/* Активная очередь загрузки, если прямо сейчас что-то качается */}
       {dl.running && (
@@ -1133,127 +1125,139 @@ function OfflineHub({
         </div>
       )}
 
-      {/* Сводная статистика офлайн-фонотеки */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card rise p-4" style={{ ["--i" as string]: 0 }}>
-          <div className="flex items-center justify-between text-muted">
-            <span className="eyebrow">Файлов в памяти</span>
-            <Download size={16} className="text-ok" />
+      {/* Полный список всех скачанных и локальных треков */}
+      <section className="space-y-3.5">
+        {offlineTracks.length > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold tracking-tight">Треки</h2>
+            <span className="text-xs font-semibold text-muted tnum">
+              {filteredTracks.length !== offlineTracks.length
+                ? `Показано ${filteredTracks.length} из ${offlineTracks.length}`
+                : totalDuration > 0 ? fmtDuration(totalDuration, true) : null}
+            </span>
           </div>
-          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{offlineTracks.length}</div>
-          <p className="mt-1 text-xs text-muted">
-            Скачано из сети: <b className="text-ink tnum">{downloadedCount}</b> · С устройства: <b className="text-ink tnum">{localCount}</b>
-          </p>
-        </div>
+        )}
 
-        <div className="card rise p-4" style={{ ["--i" as string]: 1 }}>
-          <div className="flex items-center justify-between text-muted">
-            <span className="eyebrow">Объём аудио</span>
-            <HardDrive size={16} className="text-accent" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{fmtBytes(totalBytes)}</div>
-          <p className="mt-1 truncate text-xs text-muted">
-            {offlineTracks.length > 0
-              ? `Средний файл: ${fmtBytes(Math.round(totalBytes / offlineTracks.length))}`
-              : "Память свободна"}
-          </p>
-        </div>
-
-        <div className="card rise p-4" style={{ ["--i" as string]: 2 }}>
-          <div className="flex items-center justify-between text-muted">
-            <span className="eyebrow">Запас звучания</span>
-            <Clock size={16} className="text-accent" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
-            {totalDuration > 0 ? fmtDuration(totalDuration, true) : offlineTracks.length ? `${offlineTracks.length} тр.` : "0 м"}
-          </div>
-          <p className="mt-1 truncate text-xs text-muted">
-            {largestTrack ? `Крупнейший: ${fmtBytes(largestTrack.size)}` : "Готово к прослушиванию без сети"}
-          </p>
-        </div>
-
-        <div className="card rise p-4" style={{ ["--i" as string]: 3 }}>
-          <div className="flex items-center justify-between text-muted">
-            <span className="eyebrow">Плейлисты офлайн</span>
-            <WifiOff size={16} className="text-ok" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
-            {fullOfflinePlaylists + partialOfflinePlaylists}
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Полностью: <b className="text-ink tnum">{fullOfflinePlaylists}</b> · Частично:{" "}
-            <b className="text-ink tnum">{partialOfflinePlaylists}</b>
-          </p>
-        </div>
-      </div>
-
-      {/* Детализация хранилища браузера и структуры памяти */}
-      <section className="card rise space-y-4 p-4 md:p-5" style={{ ["--i" as string]: 4 }}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="eyebrow flex items-center gap-1.5">
-              <Database size={13} /> Хранилище устройства и Cache API
-            </div>
-            <h3 className="mt-1 font-display text-lg font-bold tracking-tight">Распределение памяти</h3>
-            <p className="mt-0.5 text-xs text-muted">
-              Все скачанные выпуски и загруженные файлы лежат локально в изолированном кэше браузера и работают в авиарежиме.
-            </p>
-          </div>
-          {downloadedCount > 0 && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm text-bad hover:bg-bad/10"
-              onClick={() => setConfirmClearAll(true)}
-            >
-              <Trash2 size={15} /> Очистить сетевой кэш ({fmtBytes(downloadedBytes)})
+        {offlineTracks.length === 0 ? (
+          <EmptyState
+            icon={Disc3}
+            title="В офлайн-памяти пока нет файлов"
+            text="Загрузите свои аудиофайлы с устройства или скачайте серии подкастов и музыкальные коллекции в плейлистах — здесь появится подробная статистика и каждый сохранённый трек."
+          >
+            <button type="button" className="btn btn-tint" disabled={importingLocal} onClick={onPickLocal}>
+              <Upload size={17} /> Загрузить свои файлы
             </button>
-          )}
-        </div>
+            <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
+              <Compass size={17} /> Найти коллекции в разделе «Найти»
+            </button>
+          </EmptyState>
+        ) : (
+          <>
+            {(offlineTracks.length > 1 || q || playlistFilter !== "all" || sourceFilter !== "all") && (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <SearchInput
+                    className="min-w-full flex-1 sm:min-w-[14rem]"
+                    value={q}
+                    onChange={setQ}
+                    placeholder="Найти в офлайн-музыке…"
+                  />
+                  <Select
+                    label="Сортировка офлайн-треков"
+                    value={sort}
+                    onChange={(v) => setSort(v as OfflineTrackSort)}
+                    className="min-w-0 flex-1 sm:w-[12.5rem] sm:flex-none"
+                  >
+                    <option value="recent">Недавно скачанные</option>
+                    <option value="size">По размеру (крупные)</option>
+                    <option value="duration">По длительности</option>
+                    <option value="title">По названию (А–Я)</option>
+                    <option value="artist">По автору / шоу</option>
+                  </Select>
+                </div>
 
-        <div className="space-y-2">
-          <div className="flex h-3 overflow-hidden rounded-full bg-surface-2">
-            {totalBytes > 0 && (
-              <i
-                className="block h-full bg-tint-strong transition-[width]"
-                style={{ width: `${ quotaTotal > 0 ? Math.max(2, audioQuotaPct) : 45 }%` }}
-                title={`Офлайн-аудио: ${fmtBytes(totalBytes)}`}
-              />
-            )}
-            {otherBrowserBytes > 0 && quotaTotal > 0 && (
-              <i
-                className="block h-full bg-ink/25 transition-[width]"
-                style={{ width: `${Math.max(1, otherQuotaPct)}%` }}
-                title={`Обложки и база данных: ${fmtBytes(otherBrowserBytes)}`}
-              />
-            )}
-          </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["all", "Все", offlineTracks.length],
+                      ["downloaded", "Из интернета", downloadedCount],
+                      ["local", "С устройства", localCount],
+                      ["music", "Музыка", offlineTracks.filter((t) => !isPodcastTrack(t)).length],
+                      ["podcast", "Подкасты", offlineTracks.filter((t) => isPodcastTrack(t)).length],
+                    ] as [OfflineSourceChip, string, number][]
+                  )
+                    .filter(([id, , cnt]) => id === "all" || cnt > 0 || sourceFilter === id)
+                    .map(([id, label, cnt]) => (
+                      <Chip key={id} active={sourceFilter === id} onClick={() => setSourceFilter(id)}>
+                        {label} <span className="opacity-60">{cnt}</span>
+                      </Chip>
+                    ))}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-muted">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5">
-                <i className="h-2.5 w-2.5 rounded-sm bg-tint-strong" />
-                Аудио офлайн: <b className="text-ink tnum">{fmtBytes(totalBytes)}</b>
-                {totalBytes > 0 && (
-                  <span>
-                    (кэш {fmtBytes(downloadedBytes)} · свои {fmtBytes(localBytes)})
-                  </span>
-                )}
-              </span>
-              {quota && (
-                <span className="inline-flex items-center gap-1.5">
-                  <i className="h-2.5 w-2.5 rounded-sm bg-ink/25" />
-                  База и обложки: <b className="text-ink tnum">{fmtBytes(otherBrowserBytes)}</b>
-                </span>
-              )}
-            </div>
-            {quota && quota.quota > 0 && (
-              <span className="tnum">
-                Доступно в квоте браузера: <b className="text-ink">{fmtBytes(Math.max(0, quota.quota - browserUsage))}</b> из{" "}
-                {fmtBytes(quota.quota)}
-              </span>
+                  {playlistStats.filter((x) => x.offCount > 0).length > 1 &&
+                    playlistStats
+                      .filter((x) => x.offCount > 0)
+                      .slice(0, 6)
+                      .map(({ pl, offCount }) => (
+                        <Chip
+                          key={pl.id}
+                          tint
+                          active={playlistFilter === pl.id}
+                          onClick={() => setPlaylistFilter(playlistFilter === pl.id ? "all" : pl.id)}
+                        >
+                          <span className="max-w-[10rem] truncate">{pl.name}</span> <span className="opacity-60">{offCount}</span>
+                        </Chip>
+                      ))}
+
+                  {(sourceFilter !== "all" || playlistFilter !== "all" || q.trim().length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQ("");
+                        setSourceFilter("all");
+                        setPlaylistFilter("all");
+                      }}
+                      className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                    >
+                      <X size={13} /> Сбросить
+                    </button>
+                  )}
+                </div>
+
+              </>
             )}
-          </div>
-        </div>
+            {filteredTracks.length === 0 ? (
+              <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте изменить запрос или фильтр источника.">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setQ("");
+                    setSourceFilter("all");
+                    setPlaylistFilter("all");
+                  }}
+                >
+                  Сбросить фильтр
+                </button>
+              </EmptyState>
+            ) : (
+              <ul className="card divide-y divide-line/60 p-1.5">
+                {filteredTracks.map((t, idx) => (
+                  <OfflineTrackRowItem
+                    key={t.station.id}
+                    t={t}
+                    idx={idx}
+                    current={nowId === t.station.id}
+                    playing={nowId === t.station.id && nowPlaying}
+                    isPodcast={isPodcastTrack(t)}
+                    onPlay={() => void playOfflineQueue(t, false)}
+                    onOpenPlaylist={onOpenPlaylist}
+                    onRemove={() => void handleRemoveSingleCached(t)}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
       </section>
 
       {/* Секция треков, добавленных на других устройствах и ожидающих локальной привязки */}
@@ -1350,7 +1354,7 @@ function OfflineHub({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-lg font-bold tracking-tight">По плейлистам</h3>
-              <p className="text-xs text-muted">Где именно хранятся скачанные треки и что ещё можно докачать в дорогу</p>
+              <p className="text-xs text-muted">Скачанные треки и доступные загрузки</p>
             </div>
           </div>
 
@@ -1363,7 +1367,7 @@ function OfflineHub({
                   <button
                     type="button"
                     onClick={() => onOpenPlaylist(pl.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 basis-full items-center gap-3 text-left md:flex-1"
                   >
                     <PlCover pl={pl} size={48} className="shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -1388,7 +1392,7 @@ function OfflineHub({
                     </div>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {offCount > 0 && (
                       <button
                         type="button"
@@ -1432,139 +1436,138 @@ function OfflineHub({
         </section>
       )}
 
-      {/* Полный список всех скачанных и локальных треков */}
-      <section className="space-y-3.5">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h3 className="font-display text-lg font-bold tracking-tight">Все скачанные файлы и треки</h3>
-            <p className="text-xs text-muted">
-              Полный реестр аудио в офлайн-памяти с размером каждого файла, источником и быстрым поиском
-            </p>
-          </div>
-          {offlineTracks.length > 0 && (
-            <span className="text-xs font-semibold text-muted tnum">
-              Показано {filteredTracks.length} из {offlineTracks.length}
-            </span>
-          )}
-        </div>
-
-        {offlineTracks.length === 0 ? (
-          <EmptyState
-            icon={Disc3}
-            title="В офлайн-памяти пока нет файлов"
-            text="Загрузите свои аудиофайлы с устройства или скачайте серии подкастов и музыкальные коллекции в плейлистах — здесь появится подробная статистика и каждый сохранённый трек."
-          >
-            <button type="button" className="btn btn-tint" disabled={importingLocal} onClick={onPickLocal}>
-              <Upload size={17} /> Загрузить свои файлы
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onGoDiscover}>
-              <Compass size={17} /> Найти коллекции в разделе «Найти»
-            </button>
-          </EmptyState>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <SearchInput
-                className="min-w-full flex-1 sm:min-w-[14rem]"
-                value={q}
-                onChange={setQ}
-                placeholder="Найти в офлайн-музыке…"
-              />
-              <Select
-                label="Сортировка офлайн-треков"
-                value={sort}
-                onChange={(v) => setSort(v as OfflineTrackSort)}
-                className="min-w-0 flex-1 sm:w-[12.5rem] sm:flex-none"
-              >
-                <option value="recent">Недавно скачанные</option>
-                <option value="size">По размеру (крупные)</option>
-                <option value="duration">По длительности</option>
-                <option value="title">По названию (А–Я)</option>
-                <option value="artist">По автору / шоу</option>
-              </Select>
+      <details className="group rounded-2xl border border-line">
+        <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold">
+          <HardDrive size={18} className="text-muted" /> Хранилище
+          <span className="ml-auto text-muted tnum">{fmtBytes(totalBytes)}</span>
+          <ChevronDown size={17} className="transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-3 p-2 pt-0">
+          {/* Сводная статистика офлайн-фонотеки */}
+          <div className="grid grid-cols-2 [&>div]:min-w-0 [&>div]:p-3 sm:[&>div]:p-4 gap-3 lg:grid-cols-4">
+            <div className="card rise p-4" style={{ ["--i" as string]: 0 }}>
+              <div className="flex items-center justify-between text-muted">
+                <span className="eyebrow">Файлов в памяти</span>
+                <Download size={16} className="text-ok" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{offlineTracks.length}</div>
+              <p className="mt-1 text-xs text-muted">
+                Скачано из сети: <b className="text-ink tnum">{downloadedCount}</b> · С устройства: <b className="text-ink tnum">{localCount}</b>
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ["all", "Все", offlineTracks.length],
-                  ["downloaded", "Из интернета", downloadedCount],
-                  ["local", "С устройства", localCount],
-                  ["music", "Музыка", offlineTracks.filter((t) => !isPodcastTrack(t)).length],
-                  ["podcast", "Подкасты", offlineTracks.filter((t) => isPodcastTrack(t)).length],
-                ] as [OfflineSourceChip, string, number][]
-              )
-                .filter(([id, , cnt]) => id === "all" || cnt > 0 || sourceFilter === id)
-                .map(([id, label, cnt]) => (
-                  <Chip key={id} active={sourceFilter === id} onClick={() => setSourceFilter(id)}>
-                    {label} <span className="opacity-60">{cnt}</span>
-                  </Chip>
-                ))}
+            <div className="card rise p-4" style={{ ["--i" as string]: 1 }}>
+              <div className="flex items-center justify-between text-muted">
+                <span className="eyebrow">Объём аудио</span>
+                <HardDrive size={16} className="text-accent" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">{fmtBytes(totalBytes)}</div>
+              <p className="mt-1 truncate text-xs text-muted">
+                {offlineTracks.length > 0
+                  ? `Средний файл: ${fmtBytes(Math.round(totalBytes / offlineTracks.length))}`
+                  : "Память свободна"}
+              </p>
+            </div>
 
-              {playlistStats.filter((x) => x.offCount > 0).length > 1 &&
-                playlistStats
-                  .filter((x) => x.offCount > 0)
-                  .slice(0, 6)
-                  .map(({ pl, offCount }) => (
-                    <Chip
-                      key={pl.id}
-                      tint
-                      active={playlistFilter === pl.id}
-                      onClick={() => setPlaylistFilter(playlistFilter === pl.id ? "all" : pl.id)}
-                    >
-                      {pl.name} <span className="opacity-60">{offCount}</span>
-                    </Chip>
-                  ))}
+            <div className="card rise p-4" style={{ ["--i" as string]: 2 }}>
+              <div className="flex items-center justify-between text-muted">
+                <span className="eyebrow">Запас звучания</span>
+                <Clock size={16} className="text-accent" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
+                {totalDuration > 0 ? fmtDuration(totalDuration, true) : offlineTracks.length ? `${offlineTracks.length} тр.` : "0 м"}
+              </div>
+              <p className="mt-1 truncate text-xs text-muted">
+                {largestTrack ? `Крупнейший: ${fmtBytes(largestTrack.size)}` : "Готово к прослушиванию без сети"}
+              </p>
+            </div>
 
-              {(sourceFilter !== "all" || playlistFilter !== "all" || q.trim().length > 0) && (
+            <div className="card rise p-4" style={{ ["--i" as string]: 3 }}>
+              <div className="flex items-center justify-between text-muted">
+                <span className="eyebrow">Плейлисты офлайн</span>
+                <WifiOff size={16} className="text-ok" />
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold tracking-tight tnum sm:text-3xl">
+                {fullOfflinePlaylists + partialOfflinePlaylists}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Полностью: <b className="text-ink tnum">{fullOfflinePlaylists}</b> · Частично:{" "}
+                <b className="text-ink tnum">{partialOfflinePlaylists}</b>
+              </p>
+            </div>
+          </div>
+
+          {/* Детализация хранилища браузера и структуры памяти */}
+          <section className="card rise space-y-4 p-4 md:p-5" style={{ ["--i" as string]: 4 }}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="eyebrow flex items-center gap-1.5">
+                  <Database size={13} /> На этом устройстве
+                </div>
+                <h3 className="mt-1 font-display text-lg font-bold tracking-tight">Распределение памяти</h3>
+                <p className="mt-0.5 text-xs text-muted">
+                  Скачанные треки и свои файлы доступны без интернета в этом браузере.
+                </p>
+              </div>
+              {downloadedCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setQ("");
-                    setSourceFilter("all");
-                    setPlaylistFilter("all");
-                  }}
-                  className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                  className="btn btn-ghost btn-sm text-bad hover:bg-bad/10"
+                  onClick={() => setConfirmClearAll(true)}
                 >
-                  <X size={13} /> Сбросить
+                  <Trash2 size={15} /> Очистить сетевой кэш ({fmtBytes(downloadedBytes)})
                 </button>
               )}
             </div>
 
-            {filteredTracks.length === 0 ? (
-              <EmptyState icon={SearchX} title="Ничего не найдено" text="Попробуйте изменить запрос или фильтр источника.">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setQ("");
-                    setSourceFilter("all");
-                    setPlaylistFilter("all");
-                  }}
-                >
-                  Сбросить фильтр
-                </button>
-              </EmptyState>
-            ) : (
-              <ul className="card divide-y divide-line/60 p-1.5">
-                {filteredTracks.map((t, idx) => (
-                  <OfflineTrackRowItem
-                    key={t.station.id}
-                    t={t}
-                    idx={idx}
-                    current={nowId === t.station.id}
-                    playing={nowId === t.station.id && nowPlaying}
-                    isPodcast={isPodcastTrack(t)}
-                    onPlay={() => void playOfflineQueue(t, false)}
-                    onOpenPlaylist={onOpenPlaylist}
-                    onRemove={() => void handleRemoveSingleCached(t)}
+            <div className="space-y-2">
+              <div className="flex h-3 overflow-hidden rounded-full bg-surface-2">
+                {totalBytes > 0 && (
+                  <i
+                    className="block h-full bg-tint-strong transition-[width]"
+                    style={{ width: `${ quotaTotal > 0 ? Math.max(2, audioQuotaPct) : 45 }%` }}
+                    title={`Офлайн-аудио: ${fmtBytes(totalBytes)}`}
                   />
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </section>
+                )}
+                {otherBrowserBytes > 0 && quotaTotal > 0 && (
+                  <i
+                    className="block h-full bg-ink/25 transition-[width]"
+                    style={{ width: `${Math.max(1, otherQuotaPct)}%` }}
+                    title={`Обложки и база данных: ${fmtBytes(otherBrowserBytes)}`}
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs text-muted">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <i className="h-2.5 w-2.5 rounded-sm bg-tint-strong" />
+                    Аудио офлайн: <b className="text-ink tnum">{fmtBytes(totalBytes)}</b>
+                    {totalBytes > 0 && (
+                      <span>
+                        (кэш {fmtBytes(downloadedBytes)} · свои {fmtBytes(localBytes)})
+                      </span>
+                    )}
+                  </span>
+                  {quota && (
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <i className="h-2.5 w-2.5 rounded-sm bg-ink/25" />
+                      База и обложки: <b className="text-ink tnum">{fmtBytes(otherBrowserBytes)}</b>
+                    </span>
+                  )}
+                </div>
+                {quota && quota.quota > 0 && (
+                  <span className="tnum">
+                    Доступно в квоте браузера: <b className="text-ink">{fmtBytes(Math.max(0, quota.quota - browserUsage))}</b> из{" "}
+                    {fmtBytes(quota.quota)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </details>
 
       <ConfirmDialog
         open={confirmClearAll}
