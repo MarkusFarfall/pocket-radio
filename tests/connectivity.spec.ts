@@ -185,3 +185,31 @@ test("a live stream still retries when navigator.onLine is false but the app hea
   await expect.poll(() => page.evaluate(() => (window as Window & { __radioPlayCount?: number }).__radioPlayCount ?? 0), { timeout: 5000 }).toBeGreaterThan(1);
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
 });
+
+test("network switch cancels a stale heartbeat and checks the new route once", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const { connectivity } = await import("/src/lib/connectivity.ts");
+    await connectivity.probe();
+    const fetch = window.fetch.bind(window);
+    let requests = 0;
+    window.fetch = (input, init) => {
+      if (!String(input).includes("connectivity.txt")) return fetch(input, init);
+      if (++requests === 1) return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          document.documentElement.dataset.aborted = "yes";
+          reject(new DOMException("route changed", "AbortError"));
+        });
+      });
+      return Promise.resolve(new Response("pocket-radio-online"));
+    };
+    connectivity.onRouteChange(() => { document.documentElement.dataset.routeChecks = String(requests); });
+    void connectivity.probe();
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await page.clock.fastForward(450);
+  await expect(page.locator("html")).toHaveAttribute("data-aborted", "yes", { timeout: 500 });
+  await expect(page.locator("html")).toHaveAttribute("data-route-checks", "2");
+});

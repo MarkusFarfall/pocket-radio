@@ -127,8 +127,8 @@ async function needsInternet(st: Station): Promise<boolean> {
 /** true — отложенный поток играет и в буфере ещё есть запас звука. */
 function delayCovers(): boolean {
   const s = player.getState();
-  const d = player.getDelay();
-  return !s.fallback && s.status === "playing" && !!d && d.ahead > 1;
+  const ahead = player.bufferedAhead();
+  return !s.fallback && s.status === "playing" && ahead > 1;
 }
 
 function pseudoStation(scene: SceneId): Station {
@@ -180,8 +180,8 @@ class Resilience {
         this.stopBufferWatch();
         return;
       }
-      const d = player.getDelay();
-      if (!d || d.ahead <= 1 || s.status !== "playing") {
+      const ahead = player.bufferedAhead();
+      if (ahead <= 1 || s.status !== "playing") {
         this.stopBufferWatch();
         if (!s.fallback && s.station?.id === st.id) void this.trouble("stall");
       }

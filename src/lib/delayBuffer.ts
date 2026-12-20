@@ -1,3 +1,5 @@
+import { LiveBuffer } from "./player/liveBuffer";
+
 /**
  * «Машина времени» прямого эфира (Live Radio DVR / Time-Shift Engine).
  *
@@ -42,6 +44,7 @@ export interface DelayProgress {
 
 export interface DelayEvents {
   signal?: AbortSignal;
+  onDisconnect?(): void;
   onProgress?(p: DelayProgress): void;
 }
 
@@ -52,6 +55,10 @@ export interface StreamAudioSlice {
 
 export interface DelayHandle {
   stop(): void;
+  readonly disconnected: boolean;
+  reconnect(): Promise<void>;
+  cancelReconnect(): void;
+  networkChanged(): void;
   /** Сдвинуть позицию в живом буфере (например, -30, -15, +15). Возвращает true, если буфер сдвинут. */
   seekBy(deltaSec: number): boolean;
   /** Перейти на заданное отставание позади живого края (0 = LIVE, 30 = -30 с). */
@@ -71,7 +78,6 @@ export type DelaySetup =
 /** Глубина истории «Машины времени» позади живого края (в секундах). */
 export const TIME_MACHINE_HISTORY_SEC = 90;
 const MAX_RAW_RING_BYTES = 3_200_000;
-const WRITE_RETRY = [1200, 2500, 4500, 7500, 10000];
 const POLL_MS = 350;
 
 /** Естественный запас буфера впереди на краю эфира, если он ещё не измерен. */
@@ -180,7 +186,26 @@ async function run(
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let sb: SourceBuffer | null = null;
   let monitor = 0;
-  let retryIdx = 0;
+  let disconnected = false;
+  let lastDataAt = performance.now();
+  let routeChangedAt = -Infinity;
+  let reconnecting: AbortController | null = null;
+  const protection = new LiveBuffer();
+  let played = false;
+  let holdMs = 0;
+  let releaseHold: (() => void) | null = null;
+  const clearHold = () => {
+    holdMs = 0;
+    releaseHold?.();
+  };
+  const onPlaying = () => {
+    played = true;
+    clearHold();
+  };
+  const onWaiting = () => {
+    if (!played || el.paused || el.seeking || userDetachedFromLive || releaseHold || holdMs) return;
+    if (getBounds().end - el.currentTime < 0.4) holdMs = protection.underrun(performance.now());
+  };
   let urlIndex = 0;
   /** Если пользователь сам отмотал эфир назад, не притягиваем его к живому краю (atLiveEdge=false). */
   let userDetachedFromLive = false;
@@ -277,6 +302,7 @@ async function run(
     });
   };
 
+  let monitorVisibility: (() => void) | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -285,6 +311,12 @@ async function run(
     rawRingBytes = 0;
     initHeaderBytes = null;
     ctl.abort();
+    reconnecting?.abort();
+    clearHold();
+    el.removeEventListener("playing", onPlaying);
+    el.removeEventListener("waiting", onWaiting);
+    el.removeEventListener("seeking", clearHold);
+    if (monitorVisibility) document.removeEventListener("visibilitychange", monitorVisibility);
     try {
       void reader?.cancel().catch(() => undefined);
     } catch {
@@ -447,6 +479,18 @@ async function run(
 
   const append = async (data: Uint8Array) => {
     if (stopped || !sb) return;
+    // Во время короткой паузы fetch продолжает накапливать данные в потоке.
+    if (holdMs) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(clearHold, holdMs);
+        releaseHold = () => {
+          clearTimeout(timer);
+          releaseHold = null;
+          resolve();
+        };
+      });
+      if (stopped) return;
+    }
     pushRawChunk(data);
     const { start, end, hasBuffer } = getBounds();
     if (hasBuffer && end - start > TIME_MACHINE_HISTORY_SEC + 14) {
@@ -551,47 +595,74 @@ async function run(
       }
     }
 
-    void (async () => {
-      if (pending) {
-        try {
-          await append(pending);
-        } catch {
-          return;
-        }
-        pending = null;
-      }
-      while (!stopped) {
-        try {
-          const { done, value } = await reader!.read();
-          if (stopped) return;
+    el.addEventListener("playing", onPlaying);
+    el.addEventListener("waiting", onWaiting);
+    el.addEventListener("seeking", clearHold);
+
+    // Таймер и лимит повторов принадлежат плееру. При обрыве сохраняем
+    // SourceBuffer, позицию и историю, меняем только сетевой reader.
+    const disconnect = () => {
+      if (stopped || disconnected) return;
+      disconnected = true;
+      void reader?.cancel().catch(() => undefined);
+      reader = null;
+      events.onDisconnect?.();
+    };
+    const pump = async (input: ReadableStreamDefaultReader<Uint8Array>) => {
+      try {
+        while (!stopped && reader === input) {
+          const { done, value } = await input.read();
+          if (stopped || reader !== input) return;
           if (done || !value?.length) throw new TypeError("stream ended");
-          retryIdx = 0;
+          lastDataAt = performance.now();
           await append(value);
-        } catch {
-          if (stopped) return;
-          await new Promise((r) => setTimeout(r, WRITE_RETRY[Math.min(retryIdx++, WRITE_RETRY.length - 1)]));
-          if (stopped) return;
-          try {
-            reader = null;
-            const res = await fetch(urls[urlIndex], { cache: "no-store", credentials: "omit", signal: ctl.signal });
-            if (!res.ok || !res.body) throw new TypeError(String(res.status));
-            reader = res.body.getReader();
-          } catch {
-            /* повторим по лестнице бэкоффа */
-          }
         }
+      } catch {
+        if (reader === input) disconnect();
       }
-    })();
+    };
+    const reconnect = async () => {
+      if (stopped || !disconnected || reconnecting) throw new Error("Поток уже переключён");
+      const request = new AbortController();
+      reconnecting = request;
+      try {
+        const res = await fetch(urls[urlIndex], { cache: "no-store", credentials: "omit", signal: request.signal });
+        if (!res.ok || !res.body) throw new Error(String(res.status));
+        const input = res.body.getReader();
+        const { done, value } = await input.read();
+        if (done || !value?.length || stopped) throw new Error("Поток завершён");
+        await append(value);
+        if (stopped || request.signal.aborted) return;
+        reader = input;
+        lastDataAt = performance.now();
+        disconnected = false;
+        void pump(input);
+      } catch (error) {
+        if (request.signal.aborted) return;
+        request.abort();
+        throw error;
+      } finally {
+        reconnecting = null;
+      }
+    };
+    await append(pending);
+    pending = null;
+    if (stopped || !reader) return { ok: false, reason: "unsupported" };
+    lastDataAt = performance.now();
+    void pump(reader);
 
     // --- Фаза 3: слежение за окном «Машины времени» ---
-    monitor = window.setInterval(() => {
-      if (stopped || !el.buffered.length) return;
+    const tick = () => {
+      if (stopped) return;
+      const silenceLimit = lastDataAt <= routeChangedAt ? 2000 : 8000;
+      if (!disconnected && performance.now() - lastDataAt > silenceLimit && getBounds().end - el.currentTime < 3) disconnect();
+      if (!el.buffered.length) return;
       const start = el.buffered.start(0);
       const end = el.buffered.end(el.buffered.length - 1);
       const ahead = end - el.currentTime;
 
       if (el.paused) {
-        emitSnapshot();
+        if (!document.hidden) emitSnapshot();
         return;
       }
 
@@ -613,22 +684,37 @@ async function run(
         }
         // Буфер раздулся сверх обычного запаса (устройство спало, вкладка тормозила) —
         // подтягиваем к краю. Ручную перемотку назад не трогаем: там userDetachedFromLive.
-        if (lagSamples > 20 && ahead > naturalLag + CATCHUP_EXTRA && end - 0.4 > start) {
+        const reserve = protection.reserve(performance.now());
+        if (lagSamples > 20 && ahead > Math.max(naturalLag, reserve) + CATCHUP_EXTRA && end - reserve > start) {
           try {
-            el.currentTime = edgePos(end, start);
+            el.currentTime = end - reserve;
           } catch {
             /* ignore */
           }
         }
       }
 
-      emitSnapshot();
-    }, POLL_MS);
+      if (!document.hidden) emitSnapshot();
+    };
+    monitorVisibility = () => {
+      clearInterval(monitor);
+      monitor = window.setInterval(tick, document.hidden ? 2000 : POLL_MS);
+      if (!document.hidden) emitSnapshot(true);
+    };
+    document.addEventListener("visibilitychange", monitorVisibility);
+    monitorVisibility();
 
     return {
       ok: true,
       handle: {
         stop,
+        get disconnected() { return disconnected; },
+        reconnect,
+        cancelReconnect() { reconnecting?.abort(); },
+        networkChanged() {
+          routeChangedAt = performance.now();
+          if (routeChangedAt - lastDataAt > 2000 && getBounds().end - el.currentTime < 3) disconnect();
+        },
         seekBy,
         seekBehindLive,
         jumpToLive,

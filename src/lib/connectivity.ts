@@ -59,21 +59,49 @@ class Connectivity {
   private online = false;
   private fast = false;
   private listeners = new Set<() => void>();
+  private routes = new Set<() => void>();
+  private routeTimer: number | null = null;
+  private routeVersion = 0;
+  private pollTimer: number | null = null;
+  private activeRequest: AbortController | null = null;
   private inflight: Promise<boolean> | null = null;
 
   constructor() {
     if (typeof window === "undefined") return;
-    // VPN может кратко вызвать offline даже при работающем обычном подключении — перепроверяем, не сбрасываем статус сразу.
-    window.addEventListener("offline", () => void this.probe());
-    window.addEventListener("online", () => void this.probe());
+    window.addEventListener("offline", this.routeChanged);
+    window.addEventListener("online", this.routeChanged);
+    const connection = (navigator as Navigator & { connection?: EventTarget }).connection;
+    connection?.addEventListener?.("change", this.routeChanged);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && !this.online) void this.probe();
+      if (!document.hidden && !this.online) void this.probe();
     });
-    // пока связи нет (или идёт режим ожидания возврата) — проверяем раз в несколько секунд
-    window.setInterval(() => {
-      if (!this.online || this.fast) void this.probe();
-    }, 6000);
     void this.probe();
+  }
+
+  /** На Android один переход между сетями часто даёт несколько событий подряд. */
+  private routeChanged = () => {
+    const version = ++this.routeVersion;
+    this.activeRequest?.abort();
+    if (this.routeTimer !== null) clearTimeout(this.routeTimer);
+    this.routeTimer = window.setTimeout(async () => {
+      this.routeTimer = null;
+      if (this.inflight) await this.inflight;
+      if (version !== this.routeVersion) return;
+      if (await this.probe() && version === this.routeVersion) this.routes.forEach((f) => f());
+    }, 350);
+  };
+
+  onRouteChange(fn: () => void) {
+    this.routes.add(fn);
+    return () => this.routes.delete(fn);
+  }
+
+  private schedulePoll() {
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    if (!this.online || this.fast) {
+      this.pollTimer = window.setTimeout(() => void this.probe(), 6000);
+    }
   }
 
   subscribe = (fn: () => void) => {
@@ -93,6 +121,7 @@ class Connectivity {
   /** Ускоренная проверка (каждые 6 с) — пока ждём возвращения интернета. */
   setFast(v: boolean) {
     this.fast = v;
+    this.schedulePoll();
   }
 
   /** Проверка реального доступа к сети; navigator.onLine намеренно не определяет результат. */
@@ -100,25 +129,31 @@ class Connectivity {
     if (this.inflight) return this.inflight;
     // Жёсткий потолок: проба обязана завершиться, иначе resilience может навсегда
     // зависнуть между «офлайн» и «офлайн» (наблюдалось на живых MSE-потоках).
+    const version = this.routeVersion;
     let timer: number;
     this.inflight = Promise.race([
-      this.run(),
+      this.run(version),
       new Promise<boolean>((resolve) => {
         timer = window.setTimeout(() => resolve(false), 8000);
       }),
     ]).then((online) => {
       // Только победившая проверка меняет статус, включая тайм-аут.
+      if (version !== this.routeVersion) return this.online;
       this.set(online);
       return online;
     }).finally(() => {
       clearTimeout(timer);
+      this.activeRequest?.abort();
+      this.activeRequest = null;
       this.inflight = null;
+      this.schedulePoll();
     });
     return this.inflight;
   }
 
   private async probeAppOrigin(): Promise<boolean> {
     const ctl = new AbortController();
+    this.activeRequest = ctl;
     const timer = setTimeout(() => ctl.abort(), APP_TIMEOUT);
     try {
       const url = withCacheBuster(new URL(PROBE_PATH, location.origin).href);
@@ -160,6 +195,7 @@ class Connectivity {
 
   private async probeExternalHosts(): Promise<boolean> {
     const ctl = new AbortController();
+    this.activeRequest = ctl;
     const timer = setTimeout(() => ctl.abort(), EXTERNAL_TIMEOUT);
     const probes = EXTERNAL_PROBES.map((url) => this.probeExternal(url, ctl.signal));
     try {
@@ -187,8 +223,10 @@ class Connectivity {
     }
   }
 
-  private async run(): Promise<boolean> {
-    return (await this.probeAppOrigin()) || this.probeExternalHosts();
+  private async run(version: number): Promise<boolean> {
+    if (await this.probeAppOrigin()) return true;
+    if (version !== this.routeVersion) return this.online;
+    return this.probeExternalHosts();
   }
 }
 

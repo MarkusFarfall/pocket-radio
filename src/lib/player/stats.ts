@@ -75,6 +75,7 @@ export class PlayStats {
     this.chain = this.chain.then(async () => {
       if (total < 3000) return;
       const delta = total - t.savedMs;
+      if (delta <= 0 && t.id !== undefined) return;
       t.savedMs = total;
       const rec: Session = {
         syncId: t.syncId,
