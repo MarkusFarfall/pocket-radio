@@ -111,6 +111,9 @@ class Engine {
   private ephemeral = new Map<string, Station>();
   private token = 0;
   private retries = 0;
+  private recoveryDeadline = 0;
+  private playingSince = 0;
+  private playedDirectly = false;
   /** Терпеливая лестница переподключений live-потока (мс): суммарно ~27 с ожидания вместо 3 быстрых ретраев за 9 с. */
   private liveBackoff: readonly number[] = RETRY_BACKOFF_MS;
   /** Отложенное переподключение уже запланировано — чтобы error-ивент и reject play() не удваивали попытки. */
@@ -972,24 +975,29 @@ class Engine {
     return undefined;
   }
 
-  /** Жёсткий дедлайн первичного подключения: если за 10–12 с поток так и не заиграл, обрываем ожидание. */
-  private armConnectWatchdog(station: Station, my: number) {
+  /** Первый запуск ограничен целиком. После обрыва ограничиваем и попытку, и всю серию. */
+  private armConnectWatchdog(station: Station, my: number, wait = 0) {
     this.clearConnectTimer();
     if (station.kind === "vod" || station.id.startsWith("ambient:")) return;
-    const timeoutMs = this.state.sourceContext?.kind === "surprise" ? 10_000 : 12_000;
-    const schedule = (ms: number) => {
-      this.connectTimer = window.setTimeout(() => {
-        this.connectTimer = null;
-        if (my !== this.token || this.state.station?.id !== station.id || this.wasPlaying || this.state.fallback) return;
-        if (this.state.status !== "loading" && this.state.status !== "buffering") return;
-        this.clearLiveRetry();
-        this.loadAbort?.abort();
-        this.audio.pause();
-        this.teardownSource();
-        this.fail("Станция не ответила за 10 секунд", my);
-      }, ms);
-    };
-    schedule(timeoutMs);
+    const recovering = this.wasPlaying;
+    if (recovering && !this.recoveryDeadline) this.recoveryDeadline = Date.now() + 35_000;
+    const timeoutMs = recovering
+      ? Math.min(wait + 10_000, this.recoveryDeadline - Date.now())
+      : this.state.sourceContext?.kind === "surprise" ? 10_000 : 12_000;
+    this.connectTimer = window.setTimeout(() => {
+      this.connectTimer = null;
+      if (my !== this.token || !this.wantsPlayback || this.state.fallback || this.state.station?.id !== station.id) return;
+      if (this.state.status !== "loading" && this.state.status !== "buffering") return;
+      // Поздние результаты attach/play не должны менять следующую попытку.
+      const next = ++this.token;
+      this.clearLiveRetry();
+      this.switching = true;
+      this.audio.pause();
+      this.teardownSource();
+      this.switching = false;
+      if (recovering && this.retryLive(station, next)) return;
+      this.fail(recovering ? "Не удалось восстановить эфир" : `Станция не ответила за ${timeoutMs / 1000} секунд`, next);
+    }, timeoutMs);
   }
 
   /* ------------------------------ управление ------------------------------ */
@@ -1016,6 +1024,8 @@ class Engine {
     this.wantsPlayback = true;
     this.interruptedWhilePlaying = false;
     this.wasPlaying = false;
+    this.playedDirectly = false;
+    this.recoveryDeadline = 0;
     this.hlsDetachedFromLive = false;
     if (!opts?.autoSkipped) {
       this.skipStreak = 0;
@@ -1104,8 +1114,8 @@ class Engine {
       this.switching = false;
       await this.playAudio();
     } catch (e) {
-      this.switching = false;
       if (my !== this.token) return;
+      this.switching = false;
       const err = e as DOMException;
       if (err?.name === "AbortError") return;
       if (err?.name === "NotAllowedError") {
@@ -1128,6 +1138,7 @@ class Engine {
       this.fail(describeMediaError(err?.message, station.url) || "Не удалось запустить поток", my);
       return;
     }
+    if (my !== this.token) return;
     this.switching = false;
     this.recordPlay(station);
   }
@@ -1145,9 +1156,10 @@ class Engine {
     this.switching = true;
     this.eqAudio.pause();
     await this.closeTrack();
+    if (my !== this.token) return false;
     this.teardownSource();
     this.useAudioElement(this.nativeAudio);
-    this.retries = 0;
+    if (!this.wasPlaying) this.retries = 0;
     this.clearLiveRetry();
     this.bufferSince = null;
     this.notifyEqualizerUnavailable(station.url);
@@ -1159,6 +1171,7 @@ class Engine {
       error: null,
     });
     this.setTime({ position: !this.state.isLive && Number.isFinite(resumePosition) ? resumePosition! : 0, duration: 0 });
+    if (resume && this.wasPlaying && this.connectTimer === null) this.armConnectWatchdog(station, my);
     try {
       await this.attach(station, my, resumePosition);
       if (my !== this.token) return false;
@@ -1225,6 +1238,8 @@ class Engine {
     const position = !this.state.isLive && Number.isFinite(this.nativeAudio.currentTime) ? this.nativeAudio.currentTime : station.resumePos;
     this.switching = true;
     await this.closeTrack();
+    if (my !== this.token) return;
+    this.clearLiveRetry();
     this.nativeAudio.pause();
     this.teardownSource();
     this.useAudioElement(this.eqAudio);
@@ -1235,6 +1250,7 @@ class Engine {
       equalizerBypass: false,
     });
     this.setTime({ position: !this.state.isLive && Number.isFinite(position) ? position! : 0, duration: 0 });
+    if (resume) this.armConnectWatchdog(station, my);
     try {
       await this.attach(station, my, position);
       if (my !== this.token) return;
@@ -1242,8 +1258,8 @@ class Engine {
       if (resume) await this.playAudio();
       this.updateMediaSession();
     } catch (error) {
-      this.switching = false;
       if (my !== this.token) return;
+      this.switching = false;
       const err = error as DOMException;
       if (err?.name === "AbortError") return;
       if (err?.name === "NotAllowedError") {
@@ -1677,7 +1693,9 @@ class Engine {
   /** Запуск воспроизведения активного элемента. */
   private async playAudio(): Promise<void> {
     if (this.audio === this.eqAudio && this.eqContext && this.eqContext.state !== "running") {
+      const my = this.token;
       await this.eqContext.resume().catch(() => undefined);
+      if (my !== this.token || !this.wantsPlayback) return;
     }
     await this.audio.play();
   }
@@ -1688,7 +1706,8 @@ class Engine {
    * автоматически подключая /api/stream при отсутствии CORS у радиосервера.
    */
   private async maybeAttachDelayed(a: HTMLAudioElement, st: Station, url: string, my: number): Promise<boolean> {
-    if (!this.state.timeMachine || this.state.dataSaver) return false;
+    // После обрыва используем уже работавший прямой путь без повторной пробы MSE.
+    if (this.playedDirectly || !this.state.timeMachine || this.state.dataSaver) return false;
     if (st.kind !== "http" && st.kind !== "icecast" && st.kind !== "shoutcast" && st.kind !== "lan") return false;
 
     const candidates: string[] = [];
@@ -1710,12 +1729,17 @@ class Engine {
     }
 
     const { startDelayed } = await import("./delayBuffer");
+    if (my !== this.token) return false;
+    const controller = new AbortController();
+    this.loadAbort = controller;
     const result = await startDelayed(a, candidates, {
+      signal: controller.signal,
       onProgress: (p) => {
         if (my !== this.token) return;
         this.setDelayState(p);
       },
     });
+    if (this.loadAbort === controller) this.loadAbort = null;
     if (my !== this.token) {
       if (result.ok) result.handle.stop();
       return false;
@@ -2077,6 +2101,10 @@ class Engine {
             void this.fallbackEqToNative(this.state.station, my, position);
             return;
           }
+          if (this.state.isLive && d.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
+            if (!this.retryLive(st, my)) this.fail(describeHlsDetails(d.details), my);
+            return;
+          }
           const hlsMaxRetries = this.wasPlaying
             ? this.liveBackoff.length
             : this.state.sourceContext?.kind === "surprise"
@@ -2120,7 +2148,7 @@ class Engine {
   /* ------------------------------ события audio ------------------------------ */
   private onPlaying = () => {
     const st = this.state.station;
-    if (!st) return;
+    if (!st || !this.wantsPlayback || this.state.fallback?.kind === "ambient") return;
     this.clearConnectTimer();
     this.clearAutoSkip();
     this.runCrossfadeEnvelope();
@@ -2129,11 +2157,14 @@ class Engine {
       if (ms > 400) this.logEvent("buffer", undefined, ms);
       this.bufferSince = null;
     }
+    this.clearLiveRetry();
+    if (!this.wasPlaying || !this.state.isLive) this.retries = 0;
+    this.playingSince = Date.now();
     this.wasPlaying = true;
-    this.retries = 0;
+    this.playedDirectly = !this.delayHandle;
     this.skipStreak = 0;
     this.failedIds.clear();
-    this.eqProxyRetries = 0;
+    if (!this.state.isLive) this.eqProxyRetries = 0;
     this.involuntaryPauseCount = 0;
     this.interruptedWhilePlaying = false;
     this.clearInvoluntaryPauseTimer();
@@ -2226,7 +2257,7 @@ class Engine {
 
   private onPause = () => {
     this.pauseTrack();
-    if (this.switching || this.audio.ended || this.state.fallback) return;
+    if (this.switching || this.audio.ended || this.state.fallback || this.state.status === "error") return;
     // Если пользователь сам паузу НЕ нажимал (wantsPlayback === true), а браузер или ОС
     // приостановили элемент (свёрнутый браузер, вкладка на втором мониторе, переключение аудиоустройства,
     // фоновый троттлинг сокета) — автоматически поднимаем воспроизведение с защитой от зацикливания.
@@ -2358,8 +2389,8 @@ class Engine {
       if (this.audio.error) throw new Error("Не удалось запустить аудиофайл");
       if (my === this.token) this.recordPlay(station);
     } catch (error) {
-      this.switching = false;
       if (my !== this.token) return;
+      this.switching = false;
       const err = error as DOMException;
       if (err?.name === "AbortError") return;
       if (!this.wantsPlayback || err?.name === "NotAllowedError") {
@@ -2396,8 +2427,11 @@ class Engine {
         : hasAltInQueue
           ? 1
           : 2;
+    if (my !== this.token) return false;
+    if (this.liveRetryTimer !== null) return true;
     if (this.retries >= maxRetries) return false;
-    if (this.liveRetryTimer !== null) return true; // попытка уже запланирована
+    if (this.recoveryDeadline && Date.now() >= this.recoveryDeadline) return false;
+    this.clearInvoluntaryPauseTimer();
     this.retries++;
     this.handledEndedToken = null;
     this.set({ status: "loading" });
@@ -2406,6 +2440,7 @@ class Engine {
     const wait = this.wasPlaying
       ? (fastFirst && this.retries === 1 ? 400 : this.liveBackoff[this.retries - 1])
       : 1200 * this.retries;
+    if (this.wasPlaying) this.armConnectWatchdog(st, my, wait);
     this.liveRetryTimer = window.setTimeout(() => {
       this.liveRetryTimer = null;
       if (my !== this.token || this.state.fallback || this.state.station?.id !== st.id || !this.wantsPlayback) return;
@@ -2418,8 +2453,8 @@ class Engine {
           this.switching = false;
           await this.playAudio();
         } catch (error) {
-          this.switching = false;
           if (my !== this.token || !this.wantsPlayback) return;
+          this.switching = false;
           const err = error as DOMException;
           if (err?.name === "AbortError") return;
           if (this.audio === this.eqAudio) {
@@ -2489,6 +2524,12 @@ class Engine {
             }
           }
         } else {
+          // Краткий playing между обрывами не обнуляет лимит попыток.
+          if (Date.now() - this.playingSince >= 10_000) {
+            this.retries = 0;
+            this.recoveryDeadline = 0;
+            this.eqProxyRetries = 0;
+          }
           this.lastPlayheadTime = curTime;
           this.stalledPlayheadChecks = 0;
         }
@@ -2498,7 +2539,7 @@ class Engine {
 
   private onError = () => {
     const my = this.token;
-    if (!this.audio.getAttribute("src")) return;
+    if (!this.audio.getAttribute("src") || this.liveRetryTimer !== null) return;
     if (this.audio === this.eqAudio && this.state.station) {
       const st = this.state.station;
       const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : st.resumePos;
@@ -2507,6 +2548,10 @@ class Engine {
       // через прокси, а при неудаче откатываем на нативный элемент вместо тишины.
       if (this.eqProxyNeeded.has(st.url) && (code === 2 || code === 4) && this.eqProxyRetries < 3) {
         this.eqProxyRetries++;
+        if (this.state.isLive) {
+          if (!this.retryLive(st, my)) void this.fallbackEqToNative(st, my, position);
+          return;
+        }
         this.handledEndedToken = null;
         this.set({ status: "loading" });
         setTimeout(async () => {

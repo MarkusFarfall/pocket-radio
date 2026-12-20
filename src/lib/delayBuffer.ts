@@ -41,6 +41,7 @@ export interface DelayProgress {
 }
 
 export interface DelayEvents {
+  signal?: AbortSignal;
   onProgress?(p: DelayProgress): void;
 }
 
@@ -279,6 +280,7 @@ async function run(
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    events.signal?.removeEventListener("abort", stop);
     rawRing.length = 0;
     rawRingBytes = 0;
     initHeaderBytes = null;
@@ -290,8 +292,10 @@ async function run(
     }
     if (monitor) clearInterval(monitor);
     try {
-      el.removeAttribute("src");
-      el.load();
+      if (el.getAttribute("src") === realObjectUrl) {
+        el.removeAttribute("src");
+        el.load();
+      }
     } catch {
       /* элемент уже разобран */
     }
@@ -475,6 +479,8 @@ async function run(
   };
 
   try {
+    events.signal?.addEventListener("abort", stop, { once: true });
+    if (events.signal?.aborted) stop();
     // --- Фаза 1: первый кусок → определение контейнера ---
     let pending: Uint8Array | null = null;
     let mime: SupportedStreamMime | null = null;
@@ -487,8 +493,7 @@ async function run(
       try {
         const res = await fetch(urls[attempt], { cache: "no-store", credentials: "omit", signal: probeAbort.signal });
         if (!res.ok || !res.body) throw new TypeError(String(res.status));
-        clearTimeout(probeTimer);
-        ctl.signal.removeEventListener("abort", onMainAbort);
+        // Дедлайн охватывает и чтение первых байтов после HTTP-заголовков.
         urlIndex = attempt;
         connected = true;
         reader = res.body.getReader();
@@ -506,13 +511,17 @@ async function run(
           reader = null;
         }
       } catch {
+        probeAbort.abort();
+      } finally {
         clearTimeout(probeTimer);
         ctl.signal.removeEventListener("abort", onMainAbort);
-        /* пробуем следующий адрес (например, /api/stream релей) */
       }
     }
     if (stopped) return { ok: false, reason: "unsupported" };
-    if (!mime || !pending) return { ok: false, reason: connected ? "codec" : "cors" };
+    if (!mime || !pending) {
+      stop();
+      return { ok: false, reason: connected ? "codec" : "cors" };
+    }
     detectedMime = mime;
 
     // --- Фаза 2: MediaSource → SourceBuffer → непрерывная запись ---

@@ -190,7 +190,6 @@ class Resilience {
   private recoverTimer: number | null = null;
   private lastKey = "";
   private busy = false;
-  private leaving = false;
   private slowHinted = false;
   private declinedSince = 0;
 
@@ -274,20 +273,13 @@ class Resilience {
   /* --------------------------------- вход и выход --------------------------------- */
 
   private async trouble(reason: Reason): Promise<void> {
-    if (this.busy) return;
     const s = player.getState();
     const st = s.station;
     if (!st || s.fallback) return;
-    if (!(await needsInternet(st))) return;
+    if (!(await needsInternet(st)) || this.busy) return;
     this.busy = true;
     try {
-      // Проба обязана завершиться: гоним с таймером, иначе resilience может
-      // зависнуть между «офлайн» и «офлайн» (наблюдалось в окружениях с
-      // Service Worker + перехватом запросов на живых MSE-потоках).
-      const online = await Promise.race([
-        connectivity.probe(),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 5000)),
-      ]);
+      const online = await connectivity.probe();
       const now = player.getState();
       if (now.station?.id !== st.id || now.fallback) return;
       if (online) {
@@ -295,7 +287,7 @@ class Resilience {
         if (reason === "stall" && (now.status === "loading" || now.status === "buffering")) this.arm(10000);
         return;
       }
-      if (reason !== "offline" && (now.status === "playing" || now.status === "paused" || now.status === "idle")) return;
+      if (now.status === "paused" || now.status === "idle") return;
       // Буфер задержки — первая линия защиты: пока в нём есть звук, обрыв сети
       // вообще не слышен, а запись в буфер восстановится сама при возврате связи.
       // Амбиент включаем только когда буфер иссяк.
@@ -315,6 +307,9 @@ class Resilience {
     setRecovery(null);
     const since = Date.now();
     const choices = await this.offlinePlaylists();
+    const current = player.getState();
+    if (connectivity.isOnline() || current.station !== orig || current.fallback ||
+        current.status === "paused" || current.status === "idle") return;
     if (choices.length) {
       const info: FallbackInfo = { kind: "library", title: "Выберите офлайн-плейлист", original: orig, since, manual: false };
       player.enterFallback(info, orig, "paused");
@@ -398,21 +393,17 @@ class Resilience {
 
   /** Выйти из режима без сети. resume — сразу включить исходную станцию. */
   async leave(resume: boolean): Promise<void> {
-    if (this.leaving) return;
-    this.leaving = true;
-    try {
-      const state = player.getState();
-      const fb = state.fallback;
-      setOffer(null);
-      setRecovery(null);
-      connectivity.setFast(false);
-      if (fb?.kind === "ambient") ambient.stop(1.2);
-      player.leaveFallback("paused");
-      if (fb?.manual) player.stop();
-      else if (resume && fb?.original) await player.play(fb.original, state.queue, { sourcePlaylistId: state.sourcePlaylistId, sourceContext: state.sourceContext });
-    } finally {
-      this.leaving = false;
-    }
+    const state = player.getState();
+    const fb = state.fallback;
+    if (!fb) return;
+    setOffer(null);
+    setRecovery(null);
+    connectivity.setFast(false);
+    if (fb.kind === "ambient") ambient.stop(1.2);
+    // Снимаем fallback синхронно. Зависший play() не должен блокировать следующий обрыв.
+    player.leaveFallback("paused");
+    if (fb.manual) player.stop();
+    else if (resume && fb.original) await player.play(fb.original, state.queue, { sourcePlaylistId: state.sourcePlaylistId, sourceContext: state.sourceContext });
   }
 
   /* ----------------------------- действия из интерфейса ----------------------------- */

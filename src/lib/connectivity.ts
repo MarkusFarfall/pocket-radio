@@ -100,10 +100,18 @@ class Connectivity {
     if (this.inflight) return this.inflight;
     // Жёсткий потолок: проба обязана завершиться, иначе resilience может навсегда
     // зависнуть между «офлайн» и «офлайн» (наблюдалось на живых MSE-потоках).
+    let timer: number;
     this.inflight = Promise.race([
       this.run(),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8000)),
-    ]).finally(() => {
+      new Promise<boolean>((resolve) => {
+        timer = window.setTimeout(() => resolve(false), 8000);
+      }),
+    ]).then((online) => {
+      // Только победившая проверка меняет статус, включая тайм-аут.
+      this.set(online);
+      return online;
+    }).finally(() => {
+      clearTimeout(timer);
       this.inflight = null;
     });
     return this.inflight;
@@ -180,9 +188,7 @@ class Connectivity {
   }
 
   private async run(): Promise<boolean> {
-    const online = (await this.probeAppOrigin()) || (await this.probeExternalHosts());
-    this.set(online);
-    return online;
+    return (await this.probeAppOrigin()) || this.probeExternalHosts();
   }
 }
 
