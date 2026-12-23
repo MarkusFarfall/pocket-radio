@@ -19,6 +19,7 @@ import {
   type InputFrame,
   type QualityTier,
 } from "../../lib/dynamicBg";
+import { FramePacer } from "../../lib/dynamicBg/framePacer";
 import { toast } from "./Modal";
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -50,7 +51,7 @@ export interface DynamicBgTelemetry {
 let currentTelemetry: DynamicBgTelemetry = {
   tier: 3,
   tierLabel: QUALITY_TIER_LABELS[3],
-  fps: 60,
+  fps: 30,
   state: "active",
   reason: "active",
 };
@@ -221,19 +222,19 @@ export function DynamicBackground({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const latestRef = useRef({
-    palette,
     pulsarShape,
     reactivity,
     qualityMode,
+    fps: ap.dynamicBgFps,
     reduceMotion: ap.reduceMotion,
     demoPulse,
     paused,
   });
   latestRef.current = {
-    palette,
     pulsarShape,
     reactivity,
     qualityMode,
+    fps: ap.dynamicBgFps,
     reduceMotion: ap.reduceMotion,
     demoPulse,
     paused,
@@ -262,17 +263,19 @@ export function DynamicBackground({
     if (!paused) wakeLoopRef.current?.();
   }, [variant, paused]);
 
-  useEffect(() => {
-    syncQualityModeRef.current?.(qualityMode);
-    wakeLoopRef.current?.();
-  }, [qualityMode, palette, ap.reduceMotion]);
-
   const smoothPalRef = useRef<SmoothPalette | null>(null);
   if (!smoothPalRef.current) {
     smoothPalRef.current = new SmoothPalette(palette);
-  } else {
-    smoothPalRef.current.setTarget(palette);
   }
+  useEffect(() => {
+    smoothPalRef.current?.setTarget(palette);
+    wakeLoopRef.current?.();
+  }, [palette]);
+
+  useEffect(() => {
+    syncQualityModeRef.current?.(qualityMode);
+    wakeLoopRef.current?.();
+  }, [qualityMode, ap.dynamicBgFps, ap.reduceMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -300,9 +303,11 @@ export function DynamicBackground({
     let cachedRectTop = 0;
     let warmupUntil = performance.now() + 500;
 
+    let fineQuality = 1;
     const applyTierAndSize = () => {
       const spec = resolveTierRenderSpec(scene, variant, tier);
-      engine.setQuality?.(spec.fineQuality, tier);
+      fineQuality = spec.fineQuality;
+      engine.setQuality?.(fineQuality, tier);
       const rect = wrap.getBoundingClientRect();
       cachedRectLeft = rect.left;
       cachedRectTop = rect.top;
@@ -577,6 +582,8 @@ export function DynamicBackground({
 
     let rafId = 0;
     let lastRenderTs = performance.now();
+    const pacer = new FramePacer();
+    let lastSampleTs = lastRenderTs;
     let lastTelemetryTs = 0;
     let elapsed = Math.random() * 12;
     let fpsWindowElapsed = 0;
@@ -670,32 +677,23 @@ export function DynamicBackground({
       const isEcoBackgroundWindow = variant !== "preview" && blurredForMs > 2500;
       const playingNow = isAudioActive() || demo;
 
-      // Синхронизированный с VSync пейсинг кадров без микрофризов (28.5 мс даёт ровный делитель 1/2 от 60 Гц = 30 FPS
-      // с запасом под джиттер таймера браузера, исключая рваный ритм 33–50–33 мс и ложные срабатывания Auto-FPS):
-      // - Неактивное окно на втором плане: ~12 FPS (экономия ~80% GPU)
-      // - Preview в настройках, Ультра-Эко (tier 0) и Shell в Эко (tier 1): ровные 30 FPS
-      // - Спокойный Shell на паузе без мыши (> 2.5 с): ровные 30 FPS (при играющей музыке держим честные 60 FPS!)
-      // - Stage (tier 1–3) и активный/играющий Shell (tier 2–3): полные аппаратные 60+ FPS (minFrameMs = 0)
-      let minFrameMs = 0;
-      let targetFps = 60;
-      if (isEcoBackgroundWindow) {
-        minFrameMs = 78;
-        targetFps = 12;
-      } else if (variant === "preview" || tier === 0 || (variant === "shell" && tier === 1)) {
-        minFrameMs = 28.5;
-        targetFps = 30;
-      } else if (variant === "shell" && !playingNow && !smoothPal.transitioning && idleSec > 2.5) {
-        minFrameMs = 28.5;
-        targetFps = 30;
-      }
+      const idleShell = variant === "shell" && !playingNow && !smoothPal.transitioning && idleSec > 2.5;
+      const activeFps = latestRef.current.fps;
+      let targetFps: number = variant === "preview" || idleShell ? 30 : activeFps;
+      if (isEcoBackgroundWindow) targetFps = 12;
       if (sustainedLowPerf && !lowPerfProbing && qMode === "auto" && now - lowPerfCapSince >= 12_000) lowPerfProbing = true;
-      if (sustainedLowPerf && !lowPerfProbing) {
-        minFrameMs = 100;
-        targetFps = 10;
-      }
+      if (sustainedLowPerf && !lowPerfProbing) targetFps = 10;
 
       const sinceLastMs = now - lastRenderTs;
-      if (minFrameMs > 0 && sinceLastMs < minFrameMs) return;
+      if (!pacer.ready(now, targetFps)) {
+        // Между двумя кадрами 30 FPS читаем короткие атаки без второго прохода WebGL.
+        if (targetFps === 30 && playingNow && !demo && !reduceMotion && variant !== "preview"
+          && lastSampleTs === lastRenderTs && sinceLastMs >= 14) {
+          sampler.sample(sinceLastMs / 1000, elapsed + sinceLastMs / 1000, sens, "capture");
+          lastSampleTs = now;
+        }
+        return;
+      }
 
       const frameElapsedSec = Math.max(0.001, sinceLastMs / 1000);
       const rawDt = Math.min(0.065, frameElapsedSec);
@@ -730,13 +728,13 @@ export function DynamicBackground({
       ptrState.accOrbitY = 0;
       inputFrame.zoom = ptrState.zoom;
 
-      const audio = sampler.sample(dt, elapsed, sens, demo);
+      const audio = sampler.sample((now - lastSampleTs) / 1000, elapsed, sens, demo ? "demo" : "draw");
+      lastSampleTs = now;
       if (!audio.playing && !demo) idleSettledFrames++;
       else idleSettledFrames = 0;
 
-      const spec = resolveTierRenderSpec(scene, variant, tier);
       engine.render(dt, elapsed, audio, inputFrame, palState, {
-        quality: spec.fineQuality,
+        quality: fineQuality,
         tier,
         variant,
         pulsarShape: pShape,
@@ -755,7 +753,7 @@ export function DynamicBackground({
           fpsWindowFrames = 0;
 
           // Аварийный ограничитель: на tier 0 всё ещё < 10 FPS — переходим в щадящий режим 10 FPS
-          // с периодической пробой (раз в ~12 с), чтобы умеющие быстрее устройства сами возвращали 60 FPS.
+          // с периодической пробой (раз в ~12 с), чтобы умеющие быстрее устройства возвращались к выбранной частоте.
           if (qMode === "auto" && !reduceMotion) {
             if (lowPerfProbing) {
               lowPerfProbing = false;
@@ -819,7 +817,7 @@ export function DynamicBackground({
                 lagStreak = 0;
                 publishTelemetry({ tier, fps: Math.round(measuredFps) });
               }
-            } else if (ratio >= 0.94 && minFrameMs === 0 && tier < ceilingTier) {
+            } else if (ratio >= 0.94 && targetFps === activeFps && !idleShell && tier < ceilingTier) {
               lagStreak = 0;
               // Повышаем качество только после ~12 секунд абсолютно стабильной работы и не выше зафиксированного потолка
               if (++solidStreak >= 14) {

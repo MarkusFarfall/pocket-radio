@@ -920,9 +920,9 @@ export function createTerrainEngine(
       sunTime = (sunTime + safeDt * (0.85 + audio.energy * 0.55)) % 1000;
 
       // Новая ударная волна запускается по биту только после того, как предыдущая полностью ушла за горизонт (> 134)
-      if (audio.beat && audio.pulse > 0.62 && waveDist > 134) {
+      if (audio.beatPower > 0.62 && waveDist > 134) {
         waveDist = 0;
-        waveAmp = 2.0 + audio.pulse * 2.0;
+        waveAmp = 2.0 + audio.beatPower * 2.0;
       }
       if (waveDist <= 135) {
         waveDist += safeDt * 48;

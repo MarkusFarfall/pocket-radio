@@ -66,6 +66,7 @@ export interface Appearance {
   dynamicBgReactivity: number;
   /** Режим качества рендера: автооптимизация по FPS или ручной уровень */
   dynamicBgQuality: DynamicBgQuality;
+  dynamicBgFps: 30 | 60;
   /** Форма 3D-облака в сцене «Пульсар» */
   dynamicBgPulsarShape: PulsarShapeMode;
 }
@@ -234,6 +235,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   dynamicBgBlur: 70,
   dynamicBgReactivity: 1.15,
   dynamicBgQuality: "auto",
+  dynamicBgFps: 30,
   dynamicBgPulsarShape: "auto",
 };
 
@@ -354,6 +356,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
     dynamicBgBlur,
     dynamicBgReactivity,
     dynamicBgQuality,
+    dynamicBgFps: v.dynamicBgFps === 60 ? 60 : 30,
     dynamicBgPulsarShape,
   };
 }

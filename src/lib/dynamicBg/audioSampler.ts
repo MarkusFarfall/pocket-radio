@@ -47,7 +47,7 @@ function makeBandAgc(initFloor: number, initCeil: number, minSpan: number): Band
 export class AudioReactiveSampler {
   constructor(private readonly engine: Pick<typeof player, "getState" | "getAudioAnalyser"> = player) {}
 
-  private floatBuf = new Float32Array(1024);
+  private floatBuf = new Float32Array(0);
   private bins = new Float32Array(64);
   private clock = 0;
   private lastBeat = -9;
@@ -55,7 +55,9 @@ export class AudioReactiveSampler {
   private fluxMean = 1.1;
   private fluxPeak = 5.5;
   private lastStationId: string | null = null;
-  private warmupFrames = 0;
+  private warmupSec = 0;
+  private pendingBeat = 0;
+  private binIndices = new Uint16Array(64);
 
   private subAgc = makeBandAgc(-57, -33, 15);
   private bassAgc = makeBandAgc(-53, -32, 14.5);
@@ -69,6 +71,7 @@ export class AudioReactiveSampler {
     high: 0.04,
     energy: 0.06,
     beat: false,
+    beatPower: 0,
     pulse: 0,
     playing: false,
     liveFft: false,
@@ -83,7 +86,9 @@ export class AudioReactiveSampler {
     }
     this.fluxMean = 1.1;
     this.fluxPeak = 5.5;
-    this.warmupFrames = 4;
+    this.warmupSec = 4 / 60;
+    this.pendingBeat = this.pulseEnv = this.frame.pulse = 0;
+    this.lastBeat = -9;
   }
 
   /** Считает среднеквадратичную мощность полосы в дБ (10·log10 среднего линейной мощности по бинам). */
@@ -106,7 +111,7 @@ export class AudioReactiveSampler {
   /** Нормализует дБ полосы через плавающий коридор floor..ceil с защитой от шума в паузах. */
   private normalizeBand(agc: BandAgc, db: number, dt: number): { norm: number; deltaDb: number } {
     const clampedDb = clamp(db, -92, -6);
-    const deltaDb = this.warmupFrames > 0 ? 0 : Math.max(0, clampedDb - agc.prevDb);
+    const deltaDb = this.warmupSec > 0 ? 0 : Math.max(0, clampedDb - agc.prevDb);
     agc.prevDb = clampedDb;
 
     // Не даём цифровой тишине увести пол слишком низко, иначе малейший шорох даст ложный всплеск
@@ -129,7 +134,10 @@ export class AudioReactiveSampler {
     return { norm, deltaDb };
   }
 
-  sample(dt: number, elapsed: number, sensitivity: number, forceDemo = false): AudioFrame {
+  sample(dt: number, elapsed: number, sensitivity: number, mode: "draw" | "capture" | "demo" = "draw"): AudioFrame {
+    const forceDemo = mode === "demo";
+    const render = mode !== "capture";
+    if (dt > 0.1) this.pendingBeat = 0;
     const safeDt = clamp(dt, 0.002, 0.08);
     this.clock += safeDt;
 
@@ -158,6 +166,9 @@ export class AudioReactiveSampler {
       const binCount = tap.analyser.frequencyBinCount;
       if (this.floatBuf.length !== binCount) {
         this.floatBuf = new Float32Array(binCount);
+        for (let i = 0; i < 64; i++) {
+          this.binIndices[i] = Math.min(binCount - 1, 1 + Math.floor(Math.pow(i / 63, 1.85) * binCount * 0.58));
+        }
       }
       tap.analyser.getFloatFrequencyData(this.floatBuf);
 
@@ -167,6 +178,7 @@ export class AudioReactiveSampler {
       for (let i = 2; i < checkLim; i += 3) {
         const v = this.floatBuf[i];
         if (Number.isFinite(v) && v > -96) activeBins++;
+        if (activeBins >= 4) break;
       }
 
       if (activeBins >= 4) {
@@ -181,28 +193,29 @@ export class AudioReactiveSampler {
         const bassR = this.normalizeBand(this.bassAgc, bassDb, safeDt);
         const midR = this.normalizeBand(this.midAgc, midDb, safeDt);
         const highR = this.normalizeBand(this.highAgc, highDb, safeDt);
-        if (this.warmupFrames > 0) this.warmupFrames--;
+        this.warmupSec = Math.max(0, this.warmupSec - safeDt);
 
         rSub = softSaturate(Math.pow(subR.norm, gamma) * gain);
         rBass = softSaturate(Math.pow(bassR.norm, gamma) * gain * 1.03);
         rMid = softSaturate(Math.pow(midR.norm, gamma * 0.96) * gain * 0.96);
         rHigh = softSaturate(Math.pow(highR.norm, gamma * 0.94) * gain * 0.94);
 
-        // 64 логарифмических бина спектра с адаптивной привязкой к текущему коридору громкости
-        const globalFloor = this.midAgc.floorDb * 0.55 + this.highAgc.floorDb * 0.45 - 6;
-        const globalSpan = Math.max(22, this.bassAgc.ceilDb - globalFloor);
-        for (let i = 0; i < 64; i++) {
-          const idx = Math.min(binCount - 1, 1 + Math.floor(Math.pow(i / 63, 1.85) * binCount * 0.58));
-          const rawDb = this.floatBuf[idx];
-          const nBin = Number.isFinite(rawDb) ? clamp((rawDb - globalFloor) / globalSpan, 0, 1) : 0;
-          this.bins[i] = softSaturate(Math.pow(nBin, gamma) * gain);
+        if (render) {
+          // 64 логарифмических бина спектра с адаптивной привязкой к текущему коридору громкости
+          const globalFloor = this.midAgc.floorDb * 0.55 + this.highAgc.floorDb * 0.45 - 6;
+          const globalSpan = Math.max(22, this.bassAgc.ceilDb - globalFloor);
+          for (let i = 0; i < 64; i++) {
+            const rawDb = this.floatBuf[this.binIndices[i]];
+            const nBin = Number.isFinite(rawDb) ? clamp((rawDb - globalFloor) / globalSpan, 0, 1) : 0;
+            this.bins[i] = softSaturate(Math.pow(nBin, gamma) * gain);
+          }
         }
 
         // Спектральный поток (spectral flux) ударных: опираемся на фундаментальный удар бочки/том-томов
         // и плотный щелчок малого барабана, не срабатывая на каждую восьмую ноту хай-хэта (хэты сияют через uHigh).
-        const dtScale = clamp(0.01667 / Math.max(0.004, safeDt), 0.45, 2.1);
-        const lowFlux = (subR.deltaDb * 0.62 + bassR.deltaDb * 0.38) * dtScale;
-        const snareFlux = Math.min(midR.deltaDb, highR.deltaDb) * dtScale;
+        // Измеряем скачок в дБ. Деление на длительность кадра ослабляло удар вдвое при 30 Гц.
+        const lowFlux = subR.deltaDb * 0.62 + bassR.deltaDb * 0.38;
+        const snareFlux = Math.min(midR.deltaDb, highR.deltaDb);
         const onsetFlux = lowFlux + snareFlux * 0.35;
 
         this.fluxMean = damp(this.fluxMean, onsetFlux, onsetFlux > this.fluxMean ? 2.6 : 5.0, safeDt);
@@ -221,7 +234,7 @@ export class AudioReactiveSampler {
     }
 
     // Органический музыкальный грув для демо-карточек в настройках (или потоков без CORS на статике)
-    if (!liveFft && isPlaying) {
+    if (!tap && isPlaying) {
       const genreHint = `${pState.station?.genre ?? ""} ${pState.station?.mood ?? ""} ${pState.station?.name ?? ""}`.toLowerCase();
       const bpm = /techno|house|dance|dnb|electro|электрон|рок|rock|кино/.test(genreHint)
         ? 121
@@ -257,7 +270,7 @@ export class AudioReactiveSampler {
           1.15
         );
       }
-    } else if (!isPlaying) {
+    } else if (!liveFft) {
       for (let i = 0; i < 64; i++) {
         this.bins[i] = damp(this.bins[i], 0.035 + 0.02 * Math.sin(elapsed * 1.3 + i * 0.25), 4, safeDt);
       }
@@ -273,13 +286,18 @@ export class AudioReactiveSampler {
     f.playing = isPlaying;
     f.liveFft = liveFft;
 
-    f.beat = false;
+    // Короткий удар между отрисовками передаём сцене один раз. Сила удара
+    // независима от сглаженной огибающей, которая достигает пика позднее.
+    this.pulseEnv *= Math.exp(-safeDt * 5.8);
+    if (!isPlaying) this.pendingBeat = 0;
     if (isPlaying && beatTriggered) {
-      f.beat = true;
+      this.pendingBeat = beatPower;
       this.lastBeat = this.clock;
       this.pulseEnv = Math.max(this.pulseEnv, beatPower);
     }
-    this.pulseEnv *= Math.exp(-safeDt * 5.8);
+    f.beatPower = render ? this.pendingBeat : 0;
+    f.beat = f.beatPower > 0;
+    if (render) this.pendingBeat = 0;
     f.pulse = damp(f.pulse, this.pulseEnv, this.pulseEnv > f.pulse ? 44 : 11.5, safeDt);
 
     return f;

@@ -350,7 +350,7 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
         beatStep++;
         const bx = 0.5 + 0.22 * Math.sin(beatStep * 2.39996);
         const by = 0.5 + 0.16 * Math.cos(beatStep * 1.73205);
-        waves[waveIdx++ % 4] = [bx, by, 0, 0.16 + audio.pulse * 0.24];
+        waves[waveIdx++ % 4] = [bx, by, 0, 0.16 + audio.beatPower * 0.24];
       }
 
       let hasActiveRipple = 0;

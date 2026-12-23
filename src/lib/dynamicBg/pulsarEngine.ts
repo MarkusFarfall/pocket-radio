@@ -656,7 +656,7 @@ export function createPulsarEngine(
       wavePhase = (wavePhase + dt * (1.75 + audio.bass * 4.1 + audio.sub * 2.3 + audio.pulse * 2.1)) % 6283.185;
 
       if (audio.beat) {
-        waves[waveIdx++ % 4] = [0, 0, 0, 0.22 + audio.pulse * 0.36];
+        waves[waveIdx++ % 4] = [0, 0, 0, 0.22 + audio.beatPower * 0.36];
       }
       let hasActiveWaves = 0;
       for (let i = 0; i < 4; i++) {

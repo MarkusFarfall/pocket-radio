@@ -13,6 +13,7 @@ export interface AudioFrame {
   high: number;
   energy: number;
   beat: boolean;
+  beatPower: number;
   pulse: number;
   playing: boolean;
   /** true если спектр читается из реального Web Audio AnalyserNode */

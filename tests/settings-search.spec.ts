@@ -60,3 +60,21 @@ test("settings search scrolls to and highlights every found row", async ({ page 
   }
   expect(errors).toEqual([]);
 });
+
+test("background FPS can change without reducing the chosen detail level", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("radio.appearance", JSON.stringify({
+    dynamicBg: true, dynamicBgScope: "stage", dynamicBgQuality: "high",
+  })));
+  const input = await openSettings(page);
+  await input.fill("частота кадров");
+  await page.locator('[aria-label="Результаты поиска"] button').filter({ hasText: "Частота кадров фона" }).first().click();
+  const group = page.getByRole("group", { name: "Частота кадров фона" });
+  await expect(group.getByText("30 FPS")).toHaveAttribute("aria-pressed", "true");
+  for (const fps of [60, 30]) {
+    const button = group.getByText(fps + " FPS");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("radio.appearance")!));
+    expect(saved).toMatchObject({ dynamicBgQuality: "high", dynamicBgFps: fps });
+  }
+});

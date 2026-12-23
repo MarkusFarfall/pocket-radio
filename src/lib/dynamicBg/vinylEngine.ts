@@ -288,6 +288,7 @@ export function createVinylEngine(canvas: HTMLCanvasElement): DynamicSceneEngine
       const symMix = smoothSym - sym0;
 
       if (opts.tier >= 2) {
+        let specDirty = false;
         const atk = 1 - Math.exp(-safeDt * 16);
         const rel = 1 - Math.exp(-safeDt * 5.8);
         for (let i = 0; i < 64; i++) {
@@ -295,15 +296,21 @@ export function createVinylEngine(canvas: HTMLCanvasElement): DynamicSceneEngine
           const cur = smoothBins[i];
           const next = cur + (tgt - cur) * (tgt > cur ? atk : rel);
           smoothBins[i] = next;
-          specBytes[i] = Math.max(0, Math.min(255, Math.round(next * 255)));
+          const byte = Math.max(0, Math.min(255, Math.round(next * 255)));
+          if (specBytes[i] !== byte) {
+            specBytes[i] = byte;
+            specDirty = true;
+          }
         }
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, specTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 1, gl.LUMINANCE, gl.UNSIGNED_BYTE, specBytes);
+        if (specDirty) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, specTex);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 1, gl.LUMINANCE, gl.UNSIGNED_BYTE, specBytes);
+        }
       }
 
-      if (audio.beat && audio.pulse > 0.48) {
-        ripples[rippleIdx++ % 4] = [0.5, 0.5, 0, 0.16 + audio.pulse * 0.24];
+      if (audio.beatPower > 0.48) {
+        ripples[rippleIdx++ % 4] = [0.5, 0.5, 0, 0.16 + audio.beatPower * 0.24];
       }
 
       let hasActiveRipples = 0;
