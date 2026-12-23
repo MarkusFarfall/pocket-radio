@@ -216,7 +216,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const openFeedSearch = useCallback((q: string) => {
     setFeedSearch({ q, nonce: Date.now() });
     setTab("discover");
-  }, []);
+  }, [setTab]);
   const openGlobe = useCallback((query?: string) => {
     setGlobeQuery(query);
     setGlobeOpen(true);
@@ -317,9 +317,10 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   }, [tab]);
 
   // Динамический оттенок Tint по текущей станции + управление Web Audio спектром для динамического фона
+  const currentStationName = p.station?.name ?? null;
   useEffect(() => {
-    setStationHue(p.station ? hueOf(p.station.name) : null);
-  }, [p.station?.id, p.station?.name]);
+    setStationHue(currentStationName ? hueOf(currentStationName) : null);
+  }, [currentStationName]);
 
   useEffect(() => {
     player.setVisualAnalyserWanted(ap.dynamicBg);
@@ -386,19 +387,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   // Облачная синхронизация — модуль sync (с полным набором облачных доков) грузим лениво:
   // на старте он нужен только вошедшим пользователям.
+  const syncUserId = auth.user?.id ?? null;
   useEffect(() => {
-    if (!auth.user) return;
+    if (!syncUserId) return;
     let stop: (() => void) | null = null;
     let dead = false;
     void import("./lib/sync").then((m) => {
       if (dead || !m.syncAvailable()) return;
-      stop = m.startSync(auth.user!.id);
+      stop = m.startSync(syncUserId);
     });
     return () => {
       dead = true;
       stop?.();
     };
-  }, [auth.user?.id, auth.scope]);
+  }, [syncUserId, auth.scope]);
 
   /** «Добавить станцию» сначала предлагает поиск в мировом каталоге (концепт first-search). */
   const openAdd = useCallback(() => {
@@ -554,7 +556,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     } else {
       toast("Нет интернета — добавьте станции или включите эмбиент", "info");
     }
-  }, [online, p.station?.id, stations]);
+  }, [online, p.station, stations]);
 
   const onDemo = useCallback(() => {
     void import("./lib/starter").then((m) => m.installStarter()).then((added) => {
@@ -646,7 +648,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     const idx = all.findIndex((x) => x.id === p.station?.id);
     const ordered = idx < 0 ? all : [...all.slice(idx + 1), ...all.slice(0, idx)];
     return playlistLogo ? ordered.map(enrich) : ordered;
-  }, [p.station, p.queue, stations, matchedPlaylist]);
+    // p.queue triggers recomputation when the engine mutates its internal queue array
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.station, p.queue, matchedPlaylist]);
 
   const sourceLabel = useMemo(() => {
     if (p.fallback) return p.fallback.kind === "ambient" ? p.fallback.title : `Офлайн · ${p.fallback.title}`;

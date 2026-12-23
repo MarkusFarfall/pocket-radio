@@ -94,6 +94,8 @@ function toNodeWeb(res: IncomingMessage): ReadableStream<Uint8Array> {
   return Readable.toWeb(res) as unknown as ReadableStream<Uint8Array>;
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /**
  * fetch-подобный запрос с полной защитой: isProxyableUrl → резолв+проверка всех IP →
  * соединение с проверенным адресом → редиректы вручную с повторной проверкой.
@@ -108,7 +110,7 @@ export async function guardedFetch(target: URL, opts: GuardedOptions = {}): Prom
     const result = await new Promise<GuardedResponse>((resolve, reject) => {
       requestPinned(current, addr, opts, resolve, reject);
     });
-    if (result.status >= 301 && result.status <= 308) {
+    if (REDIRECT_STATUSES.has(result.status)) {
       const loc = result.headers.location;
       if (!loc) {
         // 3xx без Location — отдадим как есть (пустое тело)
@@ -129,7 +131,11 @@ export async function guardedFetch(target: URL, opts: GuardedOptions = {}): Prom
     const headerTimeout = setTimeout(() => {
       try { res.destroy(new GuardError("first_byte_timeout")); } catch { /* ignore */ }
     }, opts.headerTimeoutMs ?? 10_000);
-    res.once("data", () => clearTimeout(headerTimeout));
+    const clearHeaderTimeout = () => clearTimeout(headerTimeout);
+    res.once("data", clearHeaderTimeout);
+    res.once("end", clearHeaderTimeout);
+    res.once("error", clearHeaderTimeout);
+    res.once("close", clearHeaderTimeout);
     const headers = new Headers();
     for (const [k, v] of Object.entries(result.headers)) {
       if (typeof v === "string") headers.set(k, v);
@@ -162,7 +168,7 @@ export async function guardedFetchText(target: URL, opts: GuardedOptions = {}, m
     }
     chunks.push(value);
   }
-  const body = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  const body = Buffer.concat(chunks);
   return new Response(body, { status: res.status, headers: res.headers });
 }
 

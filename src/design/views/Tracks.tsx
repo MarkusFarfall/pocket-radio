@@ -99,7 +99,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   useEffect(() => {
     const a = modalAlbum;
     if (!a) return;
-    if (opened[a.id]?.tracks.length || opened[a.id]?.loading) return;
+    if (openedRef.current[a.id]?.tracks.length || openedRef.current[a.id]?.loading) return;
     const ctl = new AbortController();
     albumFor.current?.abort();
     albumFor.current = ctl;
@@ -171,7 +171,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
         if (!opts?.silent) setSearching(false);
       }
     },
-    [online],
+    [online, inspect],
   );
 
   /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза. */

@@ -488,7 +488,6 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
     const more = f && level === 0 ? Math.max(0, f.members0[hoverHub.idx] - 1) : 0;
     const weight = f ? f.weight[hoverHub.idx] : hoverHub.count;
     return { lt, part: dayPart(lt.h), more, weight };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hoverHub, now, level]);
 
   const playingId = host.nowPlaying?.station.id ?? null;

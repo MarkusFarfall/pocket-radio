@@ -44,7 +44,7 @@ function candidates(s: GlobeStation): string[] {
 export function StationArt({ station, letterClass }: { station: GlobeStation; letterClass?: string }) {
   const list = useMemo(
     () => candidates(station),
-    [station.id, station.favicon, station.homepage, station.url],
+    [station],
   );
   const cached = resolved.get(station.id);
   const [dead, setDead] = useState(cached === null);

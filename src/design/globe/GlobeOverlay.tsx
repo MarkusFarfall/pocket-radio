@@ -153,7 +153,7 @@ export function GlobeOverlay({
       weekHubIds: weekHubsOf(lib),
     };
     // lastGlobe — реф; stations/lib — снапшоты состояния оверлея
-  }, [p.station?.id, p.status, stations, lib]);
+  }, [p.station, p.status, stations, lib]);
 
   if (!open) return null;
 

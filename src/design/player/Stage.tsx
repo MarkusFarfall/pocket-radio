@@ -230,7 +230,7 @@ export function Stage(props: StageProps) {
       document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, vizMenuOpen, zen, ap.dynamicBg]);
+  }, [open, vizMenuOpen, zen, ap.dynamicBg, a, p.volume]);
 
   const toggleFullscreen = () => {
     const doc = document as Document & {

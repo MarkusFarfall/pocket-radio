@@ -222,9 +222,7 @@ class Engine {
           blob: (this.audio.src || "").startsWith("blob:"),
         };
       };
-      import("./connectivity").then(({ connectivity }) => {
-        (window as unknown as { __prNet: () => unknown }).__prNet = () => ({ online: connectivity.isOnline() });
-      });
+      (window as unknown as { __prNet: () => unknown }).__prNet = () => ({ online: connectivity.isOnline() });
     }
     this.setupMediaSession();
   }

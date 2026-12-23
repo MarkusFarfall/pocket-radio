@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
 import {
   ArrowDown,
@@ -993,15 +993,18 @@ function OfflineHub({
   const fullOfflinePlaylists = playlistStats.filter((x) => x.full).length;
   const partialOfflinePlaylists = playlistStats.filter((x) => !x.full && x.offCount > 0).length;
 
-  const isPodcastTrack = (t: OfflineTrack) => {
-    if (t.playlists.some((ref) => {
-      const found = playlists.find((pl) => pl.id === ref.id);
-      return found ? isPodcast(found) : false;
-    })) {
-      return true;
-    }
-    return /подкаст|podcast|выпуск|серия/i.test(`${t.station.genre} ${t.album}`);
-  };
+  const isPodcastTrack = useCallback(
+    (t: OfflineTrack) => {
+      if (t.playlists.some((ref) => {
+        const found = playlists.find((pl) => pl.id === ref.id);
+        return found ? isPodcast(found) : false;
+      })) {
+        return true;
+      }
+      return /подкаст|podcast|выпуск|серия/i.test(`${t.station.genre} ${t.album}`);
+    },
+    [playlists]
+  );
 
   const filteredTracks = useMemo(() => {
     const needle = normalizeMusicSearch(q);
@@ -1026,7 +1029,7 @@ function OfflineHub({
       if (sort === "artist") return (a.station.city || a.album).localeCompare(b.station.city || b.album, "ru");
       return b.downloadedAt - a.downloadedAt;
     });
-  }, [offlineTracks, q, sourceFilter, playlistFilter, sort, playlists]);
+  }, [offlineTracks, q, sourceFilter, playlistFilter, sort, isPodcastTrack]);
 
   const playOfflineQueue = async (startTrack?: OfflineTrack, shuffleQueue = false) => {
     const pool = filteredTracks;

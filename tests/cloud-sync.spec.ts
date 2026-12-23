@@ -23,19 +23,28 @@ async function openAsCloud(page: Page) {
   await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
 }
 
-function mockSupabase(page: Page, onDocs: (rows: unknown[]) => Promise<unknown[]>, audios?: string[]) {
+interface SyncDocRow {
+  key: string;
+  deleted?: boolean;
+  data?: {
+    cover?: string;
+    items?: Array<{ title?: string }>;
+  } | null;
+}
+
+function mockSupabase(page: Page, onDocs: (rows: SyncDocRow[]) => Promise<SyncDocRow[]>, audios?: string[]) {
   return page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== "zcohgsqefkygwvyzrico.supabase.co") return route.continue();
     const path = url.pathname;
     if (path === "/rest/v1/sync_docs") {
       if (route.request().method() === "POST") {
-        const body = JSON.parse(route.request().postData() ?? "[]");
+        const body = JSON.parse(route.request().postData() ?? "[]") as SyncDocRow[];
         const written = await onDocs(body);
         await route.fulfill({
           status: 201,
           contentType: "application/json",
-          body: JSON.stringify(written.map((row: any) => ({ key: row.key, updated_at: "2026-10-17T12:00:00.000Z" }))),
+          body: JSON.stringify(written.map((row) => ({ key: row.key, updated_at: "2026-10-17T12:00:00.000Z" }))),
         });
         return;
       }
@@ -58,7 +67,7 @@ function mockSupabase(page: Page, onDocs: (rows: unknown[]) => Promise<unknown[]
 
 test("first sync uploads stations, playlists with custom covers, stats and prefs but never audio", async ({ page }) => {
   await openAsCloud(page);
-  const docs: any[] = [];
+  const docs: SyncDocRow[] = [];
   const storageCalls: string[] = [];
   await mockSupabase(
     page,
@@ -119,8 +128,8 @@ test("first sync uploads stations, playlists with custom covers, stats and prefs
   expect(keys.some((key) => key.startsWith("audio:"))).toBe(false);
 
   const playlist = docs.find((doc) => doc.key === "playlist:pl-1");
-  expect(playlist.data.cover).toBe(seeded.cover);
-  expect(playlist.data.items[0].title).toBe("Трек один");
+  expect(playlist?.data?.cover).toBe(seeded.cover);
+  expect(playlist?.data?.items?.[0]?.title).toBe("Трек один");
 
   // Скачанное аудио остаётся локальным: Storage не вызывается вовсе.
   expect(storageCalls).toEqual([]);
@@ -203,11 +212,11 @@ test("pull restores a playlist with its user cover, stats and theme on another d
     const path = url.pathname;
     if (path === "/rest/v1/sync_docs") {
       if (route.request().method() === "POST") {
-        const body = JSON.parse(route.request().postData() ?? "[]");
+        const body = JSON.parse(route.request().postData() ?? "[]") as SyncDocRow[];
         await route.fulfill({
           status: 201,
           contentType: "application/json",
-          body: JSON.stringify(body.map((row: any) => ({ key: row.key, updated_at: "2026-10-17T11:00:00.000Z" }))),
+          body: JSON.stringify(body.map((row) => ({ key: row.key, updated_at: "2026-10-17T11:00:00.000Z" }))),
         });
         return;
       }
@@ -299,7 +308,7 @@ test("remote deletions remove the playlist and station locally and never resurre
 
 test("local deletion after a successful sync is sent as a tombstone", async ({ page }) => {
   await openAsCloud(page);
-  const posts: any[] = [];
+  const posts: SyncDocRow[] = [];
   await mockSupabase(page, async (body) => {
     posts.push(...body);
     return body;

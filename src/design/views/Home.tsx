@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -163,8 +163,11 @@ export function Home(props: HomeProps) {
   const week = useMemo(() => daySeries(sessions, 7), [sessions]);
   const [allTracks, setAllTracks] = useState(false);
 
-  const findCatalogMatch = (st?: Station | null) =>
-    st ? stations.find((s) => s.id === st.id || (st.url && cleanUrl(s.url) === cleanUrl(st.url))) : undefined;
+  const findCatalogMatch = useCallback(
+    (st?: Station | null) =>
+      st ? stations.find((s) => s.id === st.id || (st.url && cleanUrl(s.url) === cleanUrl(st.url))) : undefined,
+    [stations]
+  );
 
   const liveCandidate = activeStation && !activeStation.id.startsWith("ambient:") ? activeStation : null;
   const lastCandidate = useMemo(() => {
@@ -183,7 +186,7 @@ export function Home(props: HomeProps) {
       return logo && logo !== lp.station.logo ? { ...lp.station, logo } : lp.station;
     }
     return catTop ?? null;
-  }, [lastPlayed, recent, stations, playlists]);
+  }, [lastPlayed, recent, findCatalogMatch, playlists]);
 
   const hero = liveCandidate ?? lastCandidate ?? favs[0] ?? stations[0];
   if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onSurprise={props.onSurprise} />;

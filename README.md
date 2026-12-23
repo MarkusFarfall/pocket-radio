@@ -28,7 +28,7 @@
 
 - **Потоковое чтение дорожек CD-образов без скачивания всего диска:** для релизов Archive.org в форматах `.bin`/`.img` клиент разбирает разметку `.cue`, а серверная функция `api/archive-file.ts` запрашивает по `HTTP Range` исключительно байтовый диапазон выбранной аудиодорожки с учётом порядка байтов PCM (`BINARY` / `MOTOROLA`).
 - **Изоляция данных между профилями:** каждый пользователь на устройстве получает собственную базу IndexedDB (`pocket-radio-u-<id>`), а гостевой режим работает в отдельной базе `local-radio`. В режиме локальной разработки приложение полностью автономно и не требует облачных ключей.
-- **Оптимизация загрузки и работы офлайн:** движок `hls.js` и полноэкранная сцена вынесены в ленивые чанки и прогреваются после `window load`. Service Worker (v8) претценивает все ассеты сборки по манифесту `dist/manifest-assets.json` и открывает приложение полностью офлайн; скачанные треки и выпуски подкастов хранятся локально на устройстве.
+- **Оптимизация загрузки и работы офлайн:** движок `hls.js` и полноэкранная сцена вынесены в ленивые чанки и прогреваются после `window load`. Service Worker (v35) прекэширует оболочку сборки по манифесту `dist/manifest-assets.json` (ленивые экраны кэшируются в runtime по мере открытия) и открывает приложение полностью офлайн; скачанные треки и выпуски подкастов хранятся локально на устройстве.
 - **Same-origin прокси каталогов и метаданных:** `api/radio-browser/*` (поиск, теги, страны, языки, `byuuid`, `byurl`), `api/radio-garden`, `api/openverse`, `api/nowplaying`, `api/recognize` и потоковый релей `api/stream.ts` работают и в продакшене (Vercel/Cloudflare Functions), и в dev-конфигурации Vite. Все прокси валидируют параметры и блокируют обращение к внутренним адресам (защита от SSRF).
 - **Безопасность потока:** `src/lib/netGuard.ts` — единая точка проверки URL перед fetch (RFC1918/loopback/link-local/CGNAT/mapped-IPv6, блокировка text/html-ответов, ограничение размера), rate-limit на конечных точках.
 
@@ -58,7 +58,7 @@ src/
 api/                       серверные функции (Vercel): прокси каталогов, поток, распознавание
 functions/api/             те же конечные точки для Cloudflare Pages
 supabase/                  идемпотентная SQL-схема таблиц, триггеров и политик RLS
-tests/                     26 тестовых спецификаций Playwright (плеер, эквалайзер, CUE/CDDA, офлайн, синхронизация)
+tests/                     32 тестовые спецификации Playwright (плеер, эквалайзер, CUE/CDDA, офлайн, синхронизация)
 docs/                      проектные документы (см. ниже)
 ```
 
@@ -71,7 +71,7 @@ docs/                      проектные документы (см. ниже
 | Документ | Статус |
 |---|---|
 | `docs/audit-fix-plan.md` | **план аудита 136 находок (декабрь 2026) — реализуется по батчам A–J, статусы внутри** |
-| `docs/native-app-architecture.md` | **план, не реализовано** — архитектурный мастер-план нативных обёрлок (Tauri/Electron/Wails) |
+| `docs/native-app-architecture.md` | **план, не реализовано** — архитектурный мастер-план нативных обёрток (Tauri/Electron/Wails) |
 | `docs/ui-polish-plan.md` | смесь: отмеченные `[x]` пункты реализованы, остальное — план |
 | `docs/premium-interfaces.md`, `docs/world-radio-map-concept.md` | **план, не реализовано** (частично: глобус реализован) |
 | `docs/app-designs.md`, `docs/app-player.md` | дизайн-референсы, реализованы в основных чертах |
@@ -91,7 +91,7 @@ npm run dev                    # http://localhost:5173
 
 ```bash
 npm run typecheck
-npm run build                  # сборка в dist/ + inject-sw-precache (преткэш Service Worker)
+npm run build                  # сборка в dist/ + inject-sw-precache (прекэш оболочки Service Worker)
 npm run preview
 ```
 
@@ -105,13 +105,13 @@ VITE_SUPABASE_URL=https://<your-project>.supabase.co
 VITE_SUPABASE_ANON_KEY=<your-anon-key>
 ```
 
-Затем выполните идемпотентный скрипт `supabase/schema.sql` в SQL-редакторе Supabase (создаёт таблицы с политиками RLS и RPC-функцию удаления аккаунта). Для входа по логину и кода восстановления выполните также миграцию `supabase/20261202_login_only_auth.sql` (RPC `set_my_recovery_code`, `reset_password_with_recovery_code`). Секретный `service_role` ключ клиенту не требуется и в переменные `VITE_*` не передаётся.
+Затем выполните идемпотентный скрипт `supabase/schema.sql` в SQL-редакторе Supabase (создаёт таблицы с политиками RLS и RPC-функцию удаления аккаунта). Для входа по логину и кода восстановления выполните также миграцию `supabase/migrations/20261202_login_only_auth.sql` (RPC `set_my_recovery_code`, `reset_password_with_recovery_code`). Секретный `service_role` ключ клиенту не требуется и в переменные `VITE_*` не передаётся.
 
 ---
 
 ## Тестирование
 
-В проекте 26 спецификаций Playwright (~116 тестов: адаптивные темы, аудиодвижок и эквалайзер, парсинг CUE/CDDA, импорт плейлистов, офлайн-режим и синхронизация). В CI на каждый push гоняется «ядро» — быстрые спеки без флейков (text, sync-utils, stats-utils, equalizer-engine, player-timers, archive-cdda), остальные — вручную/локально:
+В проекте 32 спецификации Playwright (адаптивные темы, аудиодвижок и эквалайзер, парсинг CUE/CDDA, импорт плейлистов, офлайн-режим и синхронизация). В CI на каждый push гоняется «ядро» — быстрые спеки без флейков (text, sync-utils, stats-utils, equalizer-engine, player-timers, archive-cdda), остальные — вручную/локально:
 
 ```bash
 npx playwright install chromium
