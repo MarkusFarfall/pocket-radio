@@ -125,6 +125,7 @@ class Engine {
   private failedIds = new Set<string>();
   /** Показать тост «В эфире: …» при фактическом старте звука (для «Удиви меня» и автоперескока). */
   private announceOnPlay = false;
+  private saveStationOnPlay = false;
   /** Подгрузчик новой порции случайных станций, когда очередь «Удиви меня» исчерпана. */
   private surpriseRefill: ((excludeId?: string, excludeUrl?: string) => Promise<{ pick: Station; queue: string[] }>) | null = null;
   private playlistRetries = 0;
@@ -138,7 +139,8 @@ class Engine {
   private loadAbort: AbortController | null = null;
   private seekAbort: AbortController | null = null;
   private metaTimer: number | null = null;
-  private timers: number[] = [];
+  private healthTimer: number | null = null;
+  private unsubscribeVolume?: () => void;
   /** Отложенный возврат названия станции после переопределения метаданных распознаванием. */
   private metaRevertTimer: number | null = null;
   private sleepTimer: number | null = null;
@@ -197,15 +199,6 @@ class Engine {
     this.bindAudioEvents(this.nativeAudio);
     this.bindAudioEvents(this.eqAudio);
     this.applyAudioSettings(this.nativeAudio);
-    onHardwareVolumeModeChange(() => {
-      if (isHardwareVolumeDevice()) {
-        this.set({ volume: 1, muted: false });
-      } else {
-        const v = Number(safeStorage.getItem("radio.volume") ?? "0.8");
-        this.set({ volume: isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8 });
-      }
-      this.applyAudioSettings(this.audio);
-    });
     ambient.setEqualizer(this.state.equalizer);
     ambient.onEqualizerChange = () => {
       if (this.state.fallback?.kind === "ambient") this.set({
@@ -214,7 +207,6 @@ class Engine {
       });
     };
     this.ensureTimers();
-    window.addEventListener("pagehide", this.onPageHide);
     // Диагностика (только при pr.debug): снапшот состояния для поддержки и e2e.
     if (safeStorage.getItem("pr.debug") === "1") {
       (window as unknown as { __prState: () => unknown }).__prState = () => {
@@ -234,9 +226,6 @@ class Engine {
         (window as unknown as { __prNet: () => unknown }).__prNet = () => ({ online: connectivity.isOnline() });
       });
     }
-    window.addEventListener("pageshow", this.onPageShow);
-    window.addEventListener("focus", this.onWindowFocus);
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.setupMediaSession();
   }
 
@@ -537,13 +526,17 @@ class Engine {
   /** Доступен ли прокси-эндпоинт (на Vercel — функция; на статическом хостинге — 404). */
   private async ensureProxyEndpoint(): Promise<boolean> {
     if (this.eqProxyEndpointOk !== null) return this.eqProxyEndpointOk;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1500);
     try {
-      const response = await fetch("/api/stream?u=probe", { cache: "no-store" });
+      const response = await fetch("/api/stream?u=probe", { cache: "no-store", signal: controller.signal });
       void response.body?.cancel().catch(() => undefined);
       // 400 валидации = эндпоинт жив; 404/501 = хостинг без серверных функций.
       this.eqProxyEndpointOk = response.status !== 404 && response.status !== 501;
     } catch {
-      this.eqProxyEndpointOk = false;
+      return false;
+    } finally {
+      clearTimeout(timer);
     }
     return this.eqProxyEndpointOk;
   }
@@ -561,7 +554,6 @@ class Engine {
   setVisualAnalyserWanted(wanted: boolean) {
     if (this.visualAnalyserWanted === wanted) return;
     this.visualAnalyserWanted = wanted;
-    if (wanted) void this.ensureProxyEndpoint();
     const st = this.state.station;
     if (
       wanted &&
@@ -792,6 +784,7 @@ class Engine {
     this.listeners.forEach((f) => f());
   }
   private setTime(p: Partial<TimeState>) {
+    if ((p.position ?? this.time.position) === this.time.position && (p.duration ?? this.time.duration) === this.time.duration) return;
     this.time = { ...this.time, ...p };
     this.timeListeners.forEach((f) => f());
   }
@@ -1015,6 +1008,7 @@ class Engine {
     const prevSt = this.state.station;
     // P4: уходя с выпуска на другую станцию, сохраняем его позицию, не дожидаясь 15-секундного тика.
     this.persistResume();
+    this.lastResumeSave = 0;
     const prevWasAudible =
       this.wasPlaying &&
       !this.audio.paused &&
@@ -1023,6 +1017,7 @@ class Engine {
     this.playlistRetries = 0;
     this.wantsPlayback = true;
     this.interruptedWhilePlaying = false;
+    this.involuntaryPauseWindowAt = 0;
     this.wasPlaying = false;
     this.playedDirectly = false;
     this.routeChangedAt = -Infinity;
@@ -1046,8 +1041,7 @@ class Engine {
     const my = ++this.token;
     this.equalizerFallbackToken = null;
     this.switching = true;
-    await this.closeTrack();
-    if (my !== this.token) return;
+    void this.playStats.close();
 
     const wantCrossfade =
       this.state.crossfadeSec > 0.05 &&
@@ -1099,7 +1093,8 @@ class Engine {
       ["lastSourcePlaylistId", this.state.sourcePlaylistId],
       ["lastSourceContext", this.state.sourceContext],
     ];
-    if (!station.id.startsWith("ambient:") && !opts?.autoSkipped) {
+    this.saveStationOnPlay = !!opts?.autoSkipped;
+    if (!station.id.startsWith("ambient:") && !this.saveStationOnPlay) {
       const now = Date.now();
       const snap = { ...station, lastPlayedAt: now };
       persistedSettings.push(["lastStationSnapshot", snap], ["lastPlayedStation", { station: snap, ts: now }]);
@@ -1115,6 +1110,7 @@ class Engine {
     } catch (e) {
       if (my !== this.token) return;
       this.switching = false;
+      if (!this.wantsPlayback) return;
       const err = e as DOMException;
       if (err?.name === "AbortError") return;
       if (err?.name === "NotAllowedError") {
@@ -1129,7 +1125,7 @@ class Engine {
       if (this.equalizerFallbackToken === my) return;
       if (eqReady && this.audio === this.eqAudio) {
         const position = station.kind === "vod" && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : station.resumePos;
-        if (await this.fallbackEqToNative(station, my, position)) this.recordPlay(station);
+        await this.fallbackEqToNative(station, my, position);
         return;
       }
       if (this.retryLive(station, my)) return;
@@ -1137,25 +1133,16 @@ class Engine {
       this.fail(describeMediaError(err?.message, station.url) || "Не удалось запустить поток", my);
       return;
     }
-    if (my !== this.token) return;
-    this.switching = false;
-    this.recordPlay(station);
   }
-
-  private recordPlay(station: Station) {
-    this.playStats.recordPlay(station);
-  }
-
 
   /** A CORS failure on the isolated EQ element must never silence the original native path. */
-  private async fallbackEqToNative(station: Station, my: number, resumePosition?: number): Promise<boolean> {
-    if (my !== this.token || this.audio !== this.eqAudio || this.equalizerFallbackToken === my) return false;
+  private async fallbackEqToNative(station: Station, my: number, resumePosition?: number): Promise<void> {
+    if (my !== this.token || this.audio !== this.eqAudio || this.equalizerFallbackToken === my) return;
     this.equalizerFallbackToken = my;
     const resume = this.wantsPlayback && this.state.status !== "paused" && this.state.status !== "idle";
     this.switching = true;
     this.eqAudio.pause();
-    await this.closeTrack();
-    if (my !== this.token) return false;
+    void this.playStats.close();
     this.teardownSource();
     this.useAudioElement(this.nativeAudio);
     if (this.live.waiting) this.live.cancel();
@@ -1172,13 +1159,14 @@ class Engine {
     if (resume && !this.live.active) this.armConnectWatchdog(station, my);
     try {
       await this.attach(station, my, resumePosition);
-      if (my !== this.token) return false;
+      if (my !== this.token) return;
       this.switching = false;
       if (resume) await this.playAudio();
-      return true;
+      return;
     } catch (error) {
+      if (my !== this.token) return;
       this.switching = false;
-      if (my !== this.token) return false;
+      if (!this.wantsPlayback) return;
       const err = error as DOMException;
       if (err?.name === "NotAllowedError") {
         if (document.visibilityState === "hidden" || !document.hasFocus()) {
@@ -1187,12 +1175,12 @@ class Engine {
         }
         this.set({ status: "paused" });
         this.updateMediaSession();
-        return false;
+        return;
       }
-      if (this.retryLive(station, my)) return true;
-      if (this.retryPlaylistTrack(station, my)) return false;
+      if (this.retryLive(station, my)) return;
+      if (this.retryPlaylistTrack(station, my)) return;
       this.fail(describeMediaError(err?.message, station.url), my);
-      return false;
+      return;
     }
   }
 
@@ -1235,8 +1223,7 @@ class Engine {
     const resume = this.wantsPlayback && ["playing", "buffering", "loading"].includes(this.state.status);
     const position = !this.state.isLive && Number.isFinite(this.nativeAudio.currentTime) ? this.nativeAudio.currentTime : station.resumePos;
     this.switching = true;
-    await this.closeTrack();
-    if (my !== this.token) return;
+    void this.playStats.close();
     this.nativeAudio.pause();
     this.teardownSource();
     this.useAudioElement(this.eqAudio);
@@ -1257,6 +1244,7 @@ class Engine {
     } catch (error) {
       if (my !== this.token) return;
       this.switching = false;
+      if (!this.wantsPlayback) return;
       const err = error as DOMException;
       if (err?.name === "AbortError") return;
       if (err?.name === "NotAllowedError") {
@@ -1281,6 +1269,7 @@ class Engine {
 
   pause() {
     this.wantsPlayback = false;
+    this.involuntaryPauseWindowAt = 0;
     this.disposeOutgoingDeck();
     this.incomingFade = 1;
     if (this.audio === this.eqAudio) void this.eqContext?.suspend().catch(() => undefined);
@@ -1316,27 +1305,27 @@ class Engine {
   async resume() {
     const st = this.state.station;
     if (!st) return;
+    const my = this.token;
     this.wantsPlayback = true;
     this.hiddenWhilePlaying = false;
     this.interruptedWhilePlaying = false;
     this.clearInvoluntaryPauseTimer();
     if (this.state.isLive && (this.delayHandle || this.hls) && this.audio.src && !this.audio.error) {
       try {
-        if (this.audio === this.eqAudio) await this.eqContext?.resume();
         await this.playAudio();
+        if (my !== this.token || !this.wantsPlayback) return;
         // Поток ещё жив (например, элемент приостановил браузер) — возвращаемся на край эфира.
         this.jumpToLive();
         this.syncLiveWindow();
         return;
       } catch {
-        /* поток уже не пригоден — переподключимся ниже */
+        if (my !== this.token || !this.wantsPlayback) return;
       }
     }
-    if (this.state.isLive || !this.audio.src) {
+    if (this.state.isLive || !this.audio.src || this.audio.error) {
       await this.play(st, this.state.queue, { sourcePlaylistId: this.state.sourcePlaylistId, sourceContext: this.state.sourceContext });
     } else {
       try {
-        if (this.audio === this.eqAudio) await this.eqContext?.resume();
         await this.playAudio();
       } catch {
         /* ignore */
@@ -1363,7 +1352,7 @@ class Engine {
     this.clearInvoluntaryPauseTimer();
     this.token++;
     this.switching = true;
-    void this.closeTrack();
+    void this.playStats.close();
     this.audio.pause();
     this.teardownSource();
     this.switching = false;
@@ -1394,6 +1383,7 @@ class Engine {
 
   stop() {
     this.wantsPlayback = false;
+    this.involuntaryPauseWindowAt = 0;
     this.disposeOutgoingDeck();
     this.incomingFade = 1;
     void this.eqContext?.suspend().catch(() => undefined);
@@ -1406,7 +1396,7 @@ class Engine {
     this.interruptedWhilePlaying = false;
     if (this.state.fallback) this.fallbackStop?.(false);
     this.token++;
-    void this.closeTrack();
+    void this.playStats.close();
     this.audio.pause();
     this.teardownSource();
     this.set({ station: null, status: "idle", meta: null, error: null, fallback: null, sourcePlaylistId: null, sourceContext: null, equalizerAvailability: "idle", equalizerBypass: false, equalizerComparison: emptyEqualizerComparison() });
@@ -1687,6 +1677,7 @@ class Engine {
 
   /** Запуск воспроизведения активного элемента. */
   private async playAudio(): Promise<void> {
+    if (!this.wantsPlayback) return;
     if (this.audio === this.eqAudio && this.eqContext && this.eqContext.state !== "running") {
       const my = this.token;
       await this.eqContext.resume().catch(() => undefined);
@@ -1712,15 +1703,9 @@ class Engine {
       let origin = "";
       try { origin = new URL(url, location.href).origin; } catch { /* ignore */ }
       const knownNoCors = this.eqProxyNeeded.has(st.url) || (origin ? this.corsOriginCache.get(origin) === false : false);
-      const proxyOk = await this.ensureProxyEndpoint();
-      if (my !== this.token) return false;
-      if (knownNoCors && proxyOk) {
-        candidates.push(this.proxyUrlFor(url));
-      } else if (proxyOk) {
-        candidates.push(url, this.proxyUrlFor(url));
-      } else {
-        candidates.push(url);
-      }
+      // startDelayed сам пробует адреса по очереди. Не задерживаем прямой эфир проверкой прокси.
+      if (!knownNoCors || this.eqProxyEndpointOk === false) candidates.push(url);
+      if (this.eqProxyEndpointOk !== false) candidates.push(this.proxyUrlFor(url));
     }
 
     const { startDelayed } = await import("./delayBuffer");
@@ -1884,9 +1869,9 @@ class Engine {
     const timeout = window.setTimeout(() => controller.abort(), probeMs);
     try {
       const response = await fetch(url, { method: "GET", mode: "cors", cache: "no-store", signal: controller.signal });
-      if (my !== this.token) return false;
-      const allowed = response.ok || response.status === 206;
       void response.body?.cancel().catch(() => undefined);
+      if (my !== this.token) return false;
+      const allowed = response.ok;
       this.corsOriginCache.set(origin, allowed);
       return allowed;
     } catch {
@@ -1906,44 +1891,55 @@ class Engine {
    * иначе статистика и health-чек молча умирают до перезагрузки страницы (аудит H-1).
    */
   ensureTimers() {
-    if (this.timers.length) return;
+    if (this.healthTimer !== null) return;
+    this.unsubscribeVolume = onHardwareVolumeModeChange(() => {
+      if (isHardwareVolumeDevice()) {
+        this.set({ volume: 1, muted: false });
+      } else {
+        const v = Number(safeStorage.getItem("radio.volume") ?? "0.8");
+        this.set({ volume: isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8 });
+      }
+      this.applyAudioSettings(this.audio);
+    });
+    window.addEventListener("pagehide", this.onPageHide);
+    window.addEventListener("pageshow", this.onPageShow);
+    window.addEventListener("focus", this.onWindowFocus);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.unsubscribeRoute = connectivity.onRouteChange(this.onRouteChange);
     let lastFlush = Date.now();
-    this.timers.push(window.setInterval(() => {
+    this.healthTimer = window.setInterval(() => {
       this.checkLiveHealth();
       if (Date.now() - lastFlush >= (document.hidden ? 30_000 : 10_000)) {
         lastFlush = Date.now();
         void this.flush(false);
       }
-    }, 5000));
+    }, 5000);
   }
 
   destroy() {
-    this.loadAbort?.abort();
-    this.seekAbort?.abort();
-    this.timers.forEach((id) => { try { window.clearInterval(id); window.clearTimeout(id); } catch { /* ignore */ } });
-    this.timers = [];
-    this.stopMetaPolling();
-    this.live.reset();
-    this.unsubscribeRoute?.();
+    this.wantsPlayback = false;
     this.token++;
-    if (this.involuntaryPauseTimer) { window.clearTimeout(this.involuntaryPauseTimer); this.involuntaryPauseTimer = null; }
-    if (this.playlistRetryTimer) { window.clearTimeout(this.playlistRetryTimer); this.playlistRetryTimer = null; }
-    if (this.autoSkipTimer) { window.clearTimeout(this.autoSkipTimer); this.autoSkipTimer = null; }
-    if (this.metaRevertTimer) { window.clearTimeout(this.metaRevertTimer); this.metaRevertTimer = null; }
-    this.clearSleepTimers();
-    if (this.hlsDvrTimer) { window.clearInterval(this.hlsDvrTimer); this.hlsDvrTimer = null; }
-    this.stopDelayEngine();
-    this.stopHlsDvrMonitor();
-    if (this.clearInvoluntaryPauseTimer) this.clearInvoluntaryPauseTimer();
-    if (this.hls) { try { this.hls.destroy(); } catch { /* ignore */ } this.hls = null; }
-    if (this.audio) { try { this.audio.removeAttribute("src"); this.audio.load(); } catch { /* ignore */ } }
-    if (this.blobUrl) { try { URL.revokeObjectURL(this.blobUrl); } catch { /* ignore */ } this.blobUrl = null; }
+    if (this.healthTimer !== null) clearInterval(this.healthTimer);
+    this.healthTimer = null;
+    void this.playStats.close();
+    this.unsubscribeRoute?.();
+    this.unsubscribeVolume?.();
     window.removeEventListener("pagehide", this.onPageHide);
+    window.removeEventListener("pageshow", this.onPageShow);
+    window.removeEventListener("focus", this.onWindowFocus);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.live.reset();
+    this.clearAutoSkip();
+    this.clearPlaylistRetry();
+    this.clearInvoluntaryPauseTimer();
+    this.clearSleepTimers();
     this.disposeOutgoingDeck();
+    this.teardownSource();
   }
 
   private teardownSource() {
+    if (this.metaRevertTimer !== null) clearTimeout(this.metaRevertTimer);
+    this.metaRevertTimer = null;
     this.loadAbort?.abort();
     this.loadAbort = null;
     this.seekAbort?.abort();
@@ -2166,17 +2162,18 @@ class Engine {
     }
     this.vodHlsRetries = 0;
     this.playingSince = Date.now();
+    if (!this.wasPlaying) this.playStats.recordPlay(st);
     this.wasPlaying = true;
     this.playedDirectly = !this.delayHandle;
     this.skipStreak = 0;
     this.failedIds.clear();
     if (!this.state.isLive) this.eqProxyRetries = 0;
-    this.involuntaryPauseCount = 0;
     this.interruptedWhilePlaying = false;
     this.clearInvoluntaryPauseTimer();
     this.lastPlayheadTime = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : -1;
     this.stalledPlayheadChecks = 0;
-    if (!st.id.startsWith("ambient:")) {
+    if (this.saveStationOnPlay && !st.id.startsWith("ambient:")) {
+      this.saveStationOnPlay = false;
       const now = Date.now();
       const snap = { ...st, lastPlayedAt: now };
       void setSettingsBulk([
@@ -2401,7 +2398,6 @@ class Engine {
       }
       await this.playAudio();
       if (this.audio.error) throw new Error("Не удалось запустить аудиофайл");
-      if (my === this.token) this.recordPlay(station);
     } catch (error) {
       if (my !== this.token) return;
       this.switching = false;
@@ -2414,7 +2410,7 @@ class Engine {
       finish();
       if (this.audio === this.eqAudio) {
         const currentPosition = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : station.resumePos;
-        if (await this.fallbackEqToNative(station, my, currentPosition)) this.recordPlay(station);
+        await this.fallbackEqToNative(station, my, currentPosition);
         return;
       }
       if (this.retryPlaylistTrack(station, my)) return;
@@ -2491,6 +2487,7 @@ class Engine {
   }
 
   private onRouteChange = () => {
+    this.corsOriginCache.clear();
     const { station, status, isLive, fallback } = this.state;
     if (!this.wantsPlayback || !isLive || !station || fallback || station.kind === "lan" || isLanUrl(station.url)) return;
     if (status !== "playing" && status !== "loading" && status !== "buffering") return;
@@ -2558,7 +2555,7 @@ class Engine {
 
   private onError = () => {
     const my = this.token;
-    if (!this.audio.getAttribute("src") || this.live.waiting || this.state.status === "error") return;
+    if (!this.wantsPlayback || !this.audio.getAttribute("src") || this.live.waiting || this.state.status === "error") return;
     if (this.audio === this.eqAudio && this.state.station) {
       const st = this.state.station;
       const position = !this.state.isLive && Number.isFinite(this.eqAudio.currentTime) ? this.eqAudio.currentTime : st.resumePos;
@@ -2583,8 +2580,9 @@ class Engine {
             this.switching = false;
             await this.playAudio();
           } catch {
+            if (my !== this.token) return;
             this.switching = false;
-            if (my === this.token) void this.fallbackEqToNative(st, my, position);
+            if (this.wantsPlayback) void this.fallbackEqToNative(st, my, position);
           }
         }, 800 * this.eqProxyRetries);
         return;
@@ -2648,11 +2646,7 @@ class Engine {
     this.setTime({ position: a.currentTime, duration: dur });
     const st = this.state.station;
     if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 15000 && a.currentTime > 1) {
-      this.lastResumeSave = Date.now();
-      void db.stations.update(st.id, { resumePos: Math.floor(a.currentTime), resumeUpdatedAt: Date.now() }).then((updated) => {
-        if (updated && !st.id.startsWith("pli:")) markSyncKey(stationDocKey(st.syncId ?? st.id));
-      });
-      this.progressSink?.(st, a.currentTime);
+      this.persistResume();
       if ("mediaSession" in navigator && dur) {
         try {
           const rate = a.playbackRate > 0 ? a.playbackRate : this.state.rate > 0 ? this.state.rate : 1;
@@ -2786,10 +2780,6 @@ class Engine {
 
   flush(final: boolean): Promise<unknown> {
     return this.playStats.flush(final);
-  }
-
-  private async closeTrack() {
-    await this.playStats.close();
   }
 
   /* ------------------------------- метаданные ------------------------------- */

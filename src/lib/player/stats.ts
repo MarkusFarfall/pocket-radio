@@ -1,4 +1,4 @@
-import { db, setSettingsBulk } from "../db";
+import { db } from "../db";
 import type { Session, Station } from "../types";
 import { markSyncKey } from "../syncBus";
 import { eventDocKey, eventFingerprint, sessionDocKey, stationDocKey } from "../syncKeys";
@@ -131,13 +131,6 @@ export class PlayStats {
 
   recordPlay(station: Station) {
     const now = Date.now();
-    if (!station.id.startsWith("ambient:")) {
-      const snap = { ...station, lastPlayedAt: now };
-      void setSettingsBulk([
-        ["lastStationSnapshot", snap],
-        ["lastPlayedStation", { station: snap, ts: now }],
-      ]);
-    }
     void db.stations.where("id").equals(station.id).modify((s) => {
       s.plays = (s.plays || 0) + 1;
       s.lastPlayedAt = now;

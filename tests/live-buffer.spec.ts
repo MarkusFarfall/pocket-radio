@@ -27,10 +27,12 @@ test("a broken MSE download reconnects once without replacing the playing audio 
     const { draftToStation } = await import("/src/lib/db.ts");
     const url = "https://stream.example.test/buffer.mp3";
     const fetch = window.fetch.bind(window);
+    let probes = 0;
     let requests = 0;
     let closed = 0;
     let cut = () => {};
     window.fetch = async (input, init) => {
+      if (String(input).includes("/api/stream?u=probe")) probes++;
       if (String(input) !== url) return fetch(input, init);
       requests++;
       const chunk = new Uint8Array(417 * 220);
@@ -57,11 +59,12 @@ test("a broken MSE download reconnects once without replacing the playing audio 
     unsubscribe();
     player.pause();
     await new Promise((resolve) => setTimeout(resolve, 500));
-    return { before, after, requests, closed, states };
+    return { before, after, probes, requests, closed, states };
   });
   expect(result.before).toBeGreaterThan(3);
   expect(result.after).toBeGreaterThan(result.before + 1);
   expect(result.states.every((s) => s === "playing")).toBe(true);
+  expect(result.probes).toBe(0);
   expect(result.requests).toBe(2);
   expect(result.closed).toBe(1);
 });

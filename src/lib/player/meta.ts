@@ -41,11 +41,12 @@ export async function fetchMeta(st: Station): Promise<Meta | null> {
     try {
       const r = await fetch(u.origin + path, { signal: ctl.signal, cache: "no-store" });
       if (!r.ok) return null;
-      return r;
+      return await r.text();
     } catch {
       return null;
     } finally {
       clearTimeout(t);
+      ctl.abort();
     }
   };
   const split = (s: string): Meta => {
@@ -56,12 +57,12 @@ export async function fetchMeta(st: Station): Promise<Meta | null> {
   if (st.kind === "shoutcast") {
     const r = await get("/currentsong?sid=1");
     if (r) {
-      const txt = (await r.text()).trim();
+      const txt = r.trim();
       if (txt && !txt.includes("<")) return split(txt);
     }
     const r2 = await get("/7.html");
     if (r2) {
-      const body = (await r2.text()).replace(/<[^>]*>/g, "").trim();
+      const body = r2.replace(/<[^>]*>/g, "").trim();
       const parts = body.split(",");
       if (parts.length >= 7) return split(parts.slice(6).join(","));
     }
@@ -70,7 +71,7 @@ export async function fetchMeta(st: Station): Promise<Meta | null> {
   const r = await get("/status-json.xsl");
   if (!r) return null;
   try {
-    const j = await r.json();
+    const j = JSON.parse(r);
     const src = j?.icestats?.source;
     const arr = Array.isArray(src) ? src : src ? [src] : [];
     const mount = arr.find((s: { listenurl?: string }) => s.listenurl && s.listenurl.endsWith(u.pathname)) ?? arr[0];
