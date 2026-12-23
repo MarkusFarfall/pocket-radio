@@ -69,9 +69,9 @@ test("background FPS can change without reducing the chosen detail level", async
   await input.fill("частота кадров");
   await page.locator('[aria-label="Результаты поиска"] button').filter({ hasText: "Частота кадров фона" }).first().click();
   const group = page.getByRole("group", { name: "Частота кадров фона" });
-  await expect(group.getByText("30 FPS")).toHaveAttribute("aria-pressed", "true");
-  for (const fps of [60, 30]) {
-    const button = group.getByText(fps + " FPS");
+  await expect(group.getByText("Авто")).toHaveAttribute("aria-pressed", "true");
+  for (const fps of [60, 30, "auto"]) {
+    const button = group.getByText(fps === "auto" ? "Авто" : fps + " FPS");
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("radio.appearance")!));

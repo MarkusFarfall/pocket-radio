@@ -19,7 +19,7 @@ import {
   type InputFrame,
   type QualityTier,
 } from "../../lib/dynamicBg";
-import { FramePacer } from "../../lib/dynamicBg/framePacer";
+import { AutoFrameRate, FramePacer } from "../../lib/dynamicBg/framePacer";
 import { toast } from "./Modal";
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -583,6 +583,8 @@ export function DynamicBackground({
     let rafId = 0;
     let lastRenderTs = performance.now();
     const pacer = new FramePacer();
+    const autoFps = new AutoFrameRate();
+    let previousTarget = 0;
     let lastSampleTs = lastRenderTs;
     let lastTelemetryTs = 0;
     let elapsed = Math.random() * 12;
@@ -678,12 +680,17 @@ export function DynamicBackground({
       const playingNow = isAudioActive() || demo;
 
       const idleShell = variant === "shell" && !playingNow && !smoothPal.transitioning && idleSec > 2.5;
-      const activeFps = latestRef.current.fps;
+      const fpsMode = latestRef.current.fps;
+      const activeFps = fpsMode === "auto" ? autoFps.target : fpsMode;
       let targetFps: number = variant === "preview" || idleShell ? 30 : activeFps;
       if (isEcoBackgroundWindow) targetFps = 12;
       if (sustainedLowPerf && !lowPerfProbing && qMode === "auto" && now - lowPerfCapSince >= 12_000) lowPerfProbing = true;
       if (sustainedLowPerf && !lowPerfProbing) targetFps = 10;
 
+      if (previousTarget !== targetFps) {
+        previousTarget = targetFps;
+        resetFpsCounters(now);
+      }
       const sinceLastMs = now - lastRenderTs;
       if (!pacer.ready(now, targetFps)) {
         // Между двумя кадрами 30 FPS читаем короткие атаки без второго прохода WebGL.
@@ -783,6 +790,11 @@ export function DynamicBackground({
             });
           }
 
+          if (fpsMode === "auto" && !idleShell && targetFps === activeFps) {
+            autoFps.observe(measuredFps);
+            // Сначала даём сцене шанс сохранить детализацию при 30 FPS.
+            if (autoFps.target !== activeFps || (activeFps === 60 && measuredFps < 50)) return;
+          }
           if (qMode === "auto" && !isEcoBackgroundWindow) {
             if (ceilingUnlockAt > 0 && now >= ceilingUnlockAt) {
               ceilingTier = 3;

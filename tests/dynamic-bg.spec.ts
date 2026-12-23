@@ -166,3 +166,16 @@ test("all four WebGL scenes draw animated frames at full detail with a 30 FPS cl
   });
   for (const result of results) expect(result).toMatchObject({ changed: true, error: 0 });
 });
+
+test("auto FPS ignores isolated stalls and probes 60 again after sustained recovery", async () => {
+  const { AutoFrameRate } = await import("../src/lib/dynamicBg/framePacer");
+  const auto = new AutoFrameRate();
+  for (const fps of [59, 31, 60, 42]) auto.observe(fps);
+  expect(auto.target).toBe(60);
+  auto.observe(44);
+  expect(auto.target).toBe(30);
+  for (let i = 0; i < 50; i++) auto.observe((i + 1) % 10 ? 30 : 24);
+  expect(auto.target).toBe(30);
+  for (let i = 0; i < 35; i++) auto.observe(30);
+  expect(auto.target).toBe(60);
+});

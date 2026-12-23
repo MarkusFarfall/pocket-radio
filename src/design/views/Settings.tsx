@@ -621,14 +621,15 @@ function Appearance() {
 
         <SettingRow
           title="Частота кадров фона"
-          desc="30 FPS снижает нагрузку на графику. Для более плавного движения выберите 60 FPS."
+          desc="«Авто» выбирает 30 или 60 FPS в зависимости от нагрузки."
           stackMobile
         >
           <Segmented
             ariaLabel="Частота кадров фона"
             value={String(ap.dynamicBgFps)}
-            onChange={(v) => setAppearance({ dynamicBgFps: v === "60" ? 60 : 30 })}
+            onChange={(v) => setAppearance({ dynamicBgFps: v === "60" ? 60 : v === "30" ? 30 : "auto" })}
             options={[
+              { id: "auto", label: "Авто" },
               { id: "30", label: "30 FPS" },
               { id: "60", label: "60 FPS" },
             ]}
