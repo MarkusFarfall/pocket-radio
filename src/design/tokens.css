@@ -42,10 +42,18 @@
 
   /* геометрия */
   --rs: 1; /* множитель скруглений: 0.5 острые · 1 мягкие · 1.5 круглые */
-  --r-card: calc(22px * var(--rs));
+  --r-card: calc(20px * var(--rs));
   --r-ctl: calc(14px * var(--rs));
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --spring: cubic-bezier(0.34, 1.45, 0.5, 1);
+
+  /* Minimal Air 09: тихие поверхности и почти невидимые контуры */
+  --air-card: color-mix(in oklab, var(--surface) 78%, transparent);
+  --air-card-hover: color-mix(in oklab, var(--surface) 96%, transparent);
+  --air-card-border: rgb(21 20 14 / 0.075);
+  --air-card-border-hover: color-mix(in oklab, var(--tint-strong) 42%, rgb(21 20 14 / 0.12));
+  --air-spec: 0 1px 0 0 rgb(255 255 255 / 0.65) inset;
+  --air-sidebar: color-mix(in oklab, var(--bg) 92%, var(--surface));
 
   color-scheme: light;
 }
@@ -57,7 +65,7 @@
   --surface-2: #282a20;
   --ink: #f2f0e6;
   --muted: #9b9886;
-  --line: rgb(255 255 255 / 0.16);
+  --line: rgb(255 255 255 / 0.13);
   --ok: #4cd08a;
   --bad: #ff6b5e;
   --warn: #f0b429;
@@ -73,6 +81,13 @@
   --island-fg: #f4f2e8;
   --island-border: oklch(0.84 0.12 var(--tint-h) / 0.22);
   --island-shadow: 0 22px 48px -16px rgb(0 0 0 / 0.68);
+
+  --air-card: color-mix(in oklab, var(--surface) 78%, transparent);
+  --air-card-hover: color-mix(in oklab, var(--surface) 98%, transparent);
+  --air-card-border: rgb(255 255 255 / 0.075);
+  --air-card-border-hover: color-mix(in oklab, var(--tint) 38%, rgb(255 255 255 / 0.14));
+  --air-spec: 0 1px 0 0 rgb(255 255 255 / 0.06) inset;
+  --air-sidebar: color-mix(in oklab, var(--bg) 94%, var(--surface));
 
   color-scheme: dark;
 }
@@ -113,18 +128,30 @@ body {
   overscroll-behavior: none;
 }
 
-/* Режим динамического фона: полупрозрачное стекло без тяжёлого пересчёта стилей всего DOM */
+/* Режим динамического фона: тихое полупрозрачное стекло (Minimal Air 09) без тяжёлого blur на сотнях карточек */
 :root[data-dynbg="on"] {
-  --surface: rgb(252 251 247 / 0.84);
-  --surface-2: rgb(233 230 220 / 0.74);
-  --line: rgb(24 24 20 / 0.11);
-  --island-bg: oklch(0.985 0.015 var(--tint-h) / 0.88);
+  --surface: rgb(252 251 247 / 0.82);
+  --surface-2: rgb(233 230 220 / 0.68);
+  --line: rgb(24 24 20 / 0.09);
+  --island-bg: oklch(0.985 0.015 var(--tint-h) / 0.86);
+  --air-card: rgb(255 255 255 / 0.56);
+  --air-card-hover: rgb(255 255 255 / 0.78);
+  --air-card-border: rgb(21 20 14 / 0.085);
+  --air-card-border-hover: color-mix(in oklab, var(--tint-strong) 44%, rgb(21 20 14 / 0.14));
+  --air-spec: 0 1px 0 0 rgb(255 255 255 / 0.78) inset;
+  --air-sidebar: rgb(252 251 247 / 0.62);
 }
 :root.dark[data-dynbg="on"] {
-  --surface: rgb(27 29 40 / 0.82);
-  --surface-2: rgb(40 43 58 / 0.76);
-  --line: rgb(255 255 255 / 0.16);
-  --island-bg: oklch(0.18 0.032 var(--tint-h) / 0.86);
+  --surface: rgb(24 26 36 / 0.8);
+  --surface-2: rgb(38 41 56 / 0.7);
+  --line: rgb(255 255 255 / 0.11);
+  --island-bg: oklch(0.18 0.032 var(--tint-h) / 0.84);
+  --air-card: rgb(255 255 255 / 0.048);
+  --air-card-hover: rgb(255 255 255 / 0.09);
+  --air-card-border: rgb(255 255 255 / 0.09);
+  --air-card-border-hover: color-mix(in oklab, var(--tint) 42%, rgb(255 255 255 / 0.16));
+  --air-spec: 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+  --air-sidebar: rgb(18 20 29 / 0.54);
 }
 ::selection {
   background: var(--tint);

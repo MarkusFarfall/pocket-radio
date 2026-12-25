@@ -169,7 +169,7 @@ export function AppShell(p: ShellProps) {
             "transition-[width,border-color,background-color,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
             sidebarCollapsed
               ? "pointer-events-none w-0 select-none border-r-0 border-transparent bg-transparent"
-              : cn("w-[17.5rem] border-r border-line", shellDynActive && "bg-surface")
+              : cn("w-[17.5rem] border-r", shellDynActive ? "sidebar-air" : "border-line")
           )}
         >
           {/* Фиксированная внутренняя сцена 17.5rem: текст и карточки не сжимаются и не переносятся во время анимации ширины */}
@@ -231,7 +231,7 @@ export function AppShell(p: ShellProps) {
               </div>
               <button
                 onClick={p.onAccount}
-                className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface p-2.5 text-left transition hover:border-ink/30 active:scale-[0.98]"
+                className="flex w-full items-center gap-3 rounded-2xl border border-[var(--air-card-border)] bg-[var(--air-card)] p-2.5 text-left transition hover:border-[var(--air-card-border-hover)] hover:bg-[var(--air-card-hover)] active:scale-[0.98]"
               >
                 <Avatar user={p.user} size={40} />
                 <span className="min-w-0 flex-1">

@@ -74,15 +74,15 @@ export function PlaylistCard({
   return (
     <div
       data-deleting={del.deleting || undefined}
-      className={cn("del-tile group relative min-w-0 rise", className)}
+      className={cn("del-tile tile-air group relative min-w-0 rise", className)}
       style={{
         ["--i" as string]: Math.min(i, 12),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
       }}
     >
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
-        <div className="relative">
-          <PlCover pl={pl} className="transition-transform duration-500 group-hover:scale-[1.025]" />
+        <div className="relative overflow-hidden rounded-[calc(14px*var(--rs))]">
+          <PlCover pl={pl} className="rounded-[calc(14px*var(--rs))] transition-transform duration-500 group-hover:scale-[1.025]" />
           <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-black/55 px-2 text-[0.65rem] font-bold uppercase tracking-wide text-white backdrop-blur">
             {pl.follow ? (
               <>
@@ -96,8 +96,8 @@ export function PlaylistCard({
           </span>
         </div>
         <div className="mt-2.5 min-w-0 px-0.5">
-          <div className="truncate text-[0.95rem] font-semibold">{pl.name}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+          <div className="truncate text-[0.92rem] font-semibold">{pl.name}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
             <span className="truncate">
               {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
               {total ? ` · ${fmtDuration(total, true)}` : ""}
@@ -120,10 +120,10 @@ export function PlaylistCard({
           type="button"
           onClick={onPlay}
           aria-label={playing ? "Пауза" : `Слушать ${pl.name}`}
-          className="absolute right-2 top-[calc(100%-5.6rem)] grid h-11 w-11 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 max-lg:hidden"
+          className="absolute right-4 bottom-[4.35rem] grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 max-lg:hidden"
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
-          {playing ? <Pause size={18} fill="currentColor" strokeWidth={0} /> : <Play size={18} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+          {playing ? <Pause size={17} fill="currentColor" strokeWidth={0} /> : <Play size={17} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
         </button>
       )}
     </div>
@@ -151,7 +151,7 @@ export function PlaylistCompactCard({
   return (
     <div
       data-deleting={del.deleting || undefined}
-      className="del-tile group relative min-w-0 rise"
+      className="del-tile tile-air tile-air-compact group relative min-w-0 rise"
       style={{
         ["--i" as string]: Math.min(i, 16),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
@@ -160,11 +160,11 @@ export function PlaylistCompactCard({
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <div
           className={cn(
-            "relative rounded-[calc(24%*var(--rs))] transition-all duration-300",
+            "relative overflow-hidden rounded-[calc(11px*var(--rs))] transition-all duration-300",
             playing && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg"
           )}
         >
-          <PlCover pl={pl} className="transition-transform duration-300 group-hover:scale-[1.03]" />
+          <PlCover pl={pl} className="rounded-[calc(11px*var(--rs))] transition-transform duration-300 group-hover:scale-[1.03]" />
           {off > 0 && (
             <span className="absolute bottom-1.5 left-1.5 inline-flex h-5 items-center gap-0.5 rounded-full bg-black/60 px-1.5 text-[0.62rem] font-bold text-white backdrop-blur">
               <Download size={9} /> {off}
@@ -183,7 +183,7 @@ export function PlaylistCompactCard({
           type="button"
           onClick={onPlay}
           aria-label={playing ? "Пауза" : `Слушать ${pl.name}`}
-          className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-md transition group-hover:opacity-100 max-lg:opacity-95"
+          className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-md transition group-hover:opacity-100 max-lg:opacity-95"
         >
           {playing ? <Pause size={13} fill="currentColor" strokeWidth={0} /> : <Play size={13} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
         </button>

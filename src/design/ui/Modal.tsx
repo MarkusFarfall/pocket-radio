@@ -150,7 +150,7 @@ export function Modal({
                   {eyebrow && <div className="eyebrow mb-0.5">{eyebrow}</div>}
                   <h2 id={titleId} className="truncate font-display text-[1.05rem] font-bold tracking-tight md:text-lg">{title}</h2>
                 </div>
-                <button type="button" onClick={onClose} aria-label="Закрыть" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted transition hover:rotate-90 hover:text-ink">
+                <button type="button" onClick={onClose} aria-label="Закрыть" className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--air-card-border)] bg-surface-2/65 text-muted transition hover:rotate-90 hover:bg-surface-2 hover:text-ink">
                   <X size={18} />
                 </button>
               </div>
@@ -158,7 +158,7 @@ export function Modal({
           </div>
         )}
         <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1", bodyClassName)}>{children}</div>
-        {footer && <div className="shrink-0 border-t border-line bg-surface px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+0.875rem)] md:px-6">{footer}</div>}
+        {footer && <div className="shrink-0 border-t border-[var(--air-card-border)] bg-transparent px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+0.875rem)] md:px-6">{footer}</div>}
       </div>
     </div>,
     document.body

@@ -145,13 +145,27 @@
     transform: translateX(115%);
   }
 }
-.modal-panel { animation: modal-in 0.45s var(--ease) both; }
+.modal-panel {
+  animation: modal-in 0.45s var(--ease) both;
+  border-color: var(--air-card-border) !important;
+  box-shadow: var(--air-spec), 0 30px 80px -22px rgb(0 0 0 / 0.42);
+}
 .modal-panel[data-closing="true"] { animation: modal-out 0.26s ease both; }
-/* Модальные панели под живым фоном — матовое стекло с управляемой размытостью (--bg-blur) */
+/* Модальные панели под живым фоном — единое матовое стекло Minimal Air с управляемой размытостью (--bg-blur) */
 :root[data-dynbg="on"] .modal-panel {
-  background: color-mix(in oklab, var(--surface) 88%, transparent);
-  backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.18);
-  -webkit-backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.18);
+  background: color-mix(in oklab, var(--surface) 78%, transparent);
+  border-color: var(--air-card-border) !important;
+  box-shadow: var(--air-spec), 0 32px 84px -22px rgb(0 0 0 / 0.56);
+  backdrop-filter: blur(var(--bg-blur, 20px)) saturate(1.28);
+  -webkit-backdrop-filter: blur(var(--bg-blur, 20px)) saturate(1.28);
+}
+:root.dark[data-dynbg="on"] .modal-panel {
+  background: color-mix(in oklab, var(--surface) 74%, rgb(16 18 26 / 0.24));
+  border-color: rgb(255 255 255 / 0.12) !important;
+}
+.modal-panel:focus,
+.modal-panel:focus-visible {
+  outline: none;
 }
 @media (max-width: 767px) {
   .modal-panel { animation: sheet-in 0.5s var(--ease) both; }
@@ -302,16 +316,16 @@
 
   /* ------------------------------ карточки ------------------------------ */
   .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
+    background: var(--air-card);
+    border: 1px solid var(--air-card-border);
     border-radius: var(--r-card);
-    transition: background-color 0.45s ease, border-color 0.45s ease;
+    transition: background-color 0.35s ease, border-color 0.25s ease, box-shadow 0.25s ease;
   }
   /* В режиме динамического фона НЕ вешаем backdrop-filter на каждую из десятков карточек:
      размывать уже плавный шейдер 30 раз за кадр бьёт по композитору GPU без визуальной пользы.
      Полупрозрачное тонированное стекло + тонкий блик грани дают ту же воздушность при 60 FPS. */
   :root[data-dynbg="on"] .card {
-    box-shadow: 0 10px 28px -18px rgb(0 0 0 / 0.22), 0 1px 0 0 rgb(255 255 255 / 0.07) inset;
+    box-shadow: var(--air-spec);
   }
   :root[data-dynbg="on"] .hero {
     background: color-mix(in oklab, var(--hero-bg) 82%, transparent);
@@ -320,6 +334,31 @@
   :root[data-dynbg="on"] .hero-soft {
     background: color-mix(in oklab, var(--hero-bg) 78%, transparent);
     box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+  }
+  /* Тихая минималистичная плитка станции/плейлиста (Minimal Air 09): лёгкий контур + воздух,
+     без тяжёлого backdrop-filter на десятках карточек (60 FPS). */
+  .tile-air {
+    padding: 0.625rem 0.625rem 0.75rem;
+    border-radius: calc(20px * var(--rs));
+    background: var(--air-card);
+    border: 1px solid var(--air-card-border);
+    transition: background-color 0.28s ease, border-color 0.25s ease, transform 0.35s var(--spring), box-shadow 0.28s ease;
+  }
+  .tile-air:hover {
+    background: var(--air-card-hover);
+    border-color: var(--air-card-border-hover);
+    transform: translateY(-2px);
+  }
+  :root[data-dynbg="on"] .tile-air {
+    box-shadow: var(--air-spec);
+  }
+  .tile-air-compact {
+    padding: 0.45rem 0.45rem 0.55rem;
+    border-radius: calc(16px * var(--rs));
+  }
+  /* Внутри карточки обложка не обводится кольцом цвета фона — иначе на стекле виден ободок */
+  .tile-air .art {
+    box-shadow: none;
   }
   /* Обложки-плейсхолдеры под живым фоном становятся полупрозрачным стеклом: подкасты,
      офлайн-музыка и станции выглядят единообразно и просвечивают шейдер, как карточки. */
@@ -334,7 +373,7 @@
     background: oklch(0.42 0.09 var(--h) / 0.5);
   }
   .card-hover { transition: transform 0.35s var(--spring), border-color 0.2s, background-color 0.2s; }
-  .card-hover:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
+  .card-hover:hover { transform: translateY(-2px); background: var(--air-card-hover); border-color: var(--air-card-border-hover); }
   .eyebrow { font-size: 0.75rem; letter-spacing: 0.12em; /* 12px — аудит №86 */ text-transform: uppercase; font-weight: 700; color: var(--muted); }
   .kbd { display: inline-flex; min-width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface-2); font-size: 0.75rem; font-weight: 700; }
   .skip-link {
@@ -389,8 +428,8 @@
   .art-bg { position: absolute; inset: -25%; width: 150%; height: 150%; max-width: none; object-fit: cover; filter: blur(14px) saturate(1.35); opacity: 0.6; z-index: -1; border-radius: inherit; }
   .art-plate {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: 1; overflow: hidden;
-    border-radius: calc(24% * var(--rs)); background: #fff;
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.07), 0 8px 18px -8px rgb(0 0 0 / 0.45);
+    border-radius: calc(20% * var(--rs)); background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 8px 20px -10px rgb(0 0 0 / 0.42);
   }
   .art-plate img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .art-full { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -675,22 +714,51 @@
 
   .sticky-bar {
     position: sticky;
-    top: 0.5rem;
+    top: 0;
     z-index: 20;
-    border-radius: calc(20px * var(--rs));
-    padding: 0.7rem 0.8rem;
-    background: color-mix(in oklab, var(--surface) 88%, transparent);
-    border: 1px solid color-mix(in oklab, var(--ink) 11%, var(--line));
-    backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
-    -webkit-backdrop-filter: blur(var(--bg-blur, 18px)) saturate(1.28);
-    box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.26), 0 1px 0 0 rgb(255 255 255 / 0.07) inset;
-    transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+    border-radius: 0;
+    padding: 0.35rem 0 0.85rem;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--air-card-border);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transition: background-color 0.3s ease, border-color 0.3s ease;
   }
 
-  /* При дин. фоне --surface сам полупрозрачен; панель навигации не должна зависеть
-     от настройки размытия — подмешиваем непрозрачный --bg до ~0.95 alpha (текст-суп под панелью недопустим). */
+  /* В режиме динамического фона поля и чипы в тулбаре — мягкое стекло без квадратной коробки вокруг */
   :root[data-dynbg="on"] .sticky-bar {
-    background: color-mix(in oklab, var(--bg) 76%, var(--surface));
+    background: transparent;
+    border-bottom-color: var(--air-card-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root[data-dynbg="on"] .sticky-bar .input {
+    background: color-mix(in oklab, var(--surface) 58%, transparent);
+    border-color: var(--air-card-border);
+    backdrop-filter: blur(var(--bg-blur, 16px)) saturate(1.22);
+    -webkit-backdrop-filter: blur(var(--bg-blur, 16px)) saturate(1.22);
+  }
+  :root[data-dynbg="on"] .sticky-bar .chip:not(.is-on):not([aria-pressed="true"]),
+  :root[data-dynbg="on"] .sticky-bar .btn-ghost,
+  :root[data-dynbg="on"] .sticky-bar .seg {
+    background: var(--air-card);
+    border-color: var(--air-card-border);
+  }
+  :root[data-dynbg="on"] .sticky-bar .chip:not(.is-on):not([aria-pressed="true"]):hover,
+  :root[data-dynbg="on"] .sticky-bar .btn-ghost:hover:not(:disabled) {
+    background: var(--air-card-hover);
+    border-color: var(--air-card-border-hover);
+  }
+
+  .sidebar-air {
+    background: var(--air-sidebar);
+    border-right-color: var(--air-card-border);
+  }
+  :root[data-dynbg="on"] .sidebar-air {
+    backdrop-filter: blur(var(--bg-blur, 22px)) saturate(1.28);
+    -webkit-backdrop-filter: blur(var(--bg-blur, 22px)) saturate(1.28);
   }
 
   .btn-back {

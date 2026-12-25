@@ -505,20 +505,20 @@ export function Playlists(p: PlaylistsProps) {
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => audioInputRef.current?.click()}
-              className="card card-hover rise flex items-center gap-3.5 p-3.5 text-left sm:block md:p-4"
+              className="card card-hover rise flex items-center gap-3 p-3 text-left sm:px-3.5 sm:py-3"
               style={{ ["--i" as string]: 0 }}
             >
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tint text-tint-ink">
-                <Upload size={19} />
+                <Upload size={18} />
               </span>
-              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
-                <span className="block text-sm font-bold">Свои песни</span>
-                <span className="mt-0.5 block text-xs leading-snug text-muted">
-                  Файлы с устройства — сразу доступны офлайн
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold">Свои песни</span>
+                <span className="mt-0.5 block truncate text-xs text-muted">
+                  Файлы с устройства — сразу офлайн
                 </span>
               </span>
             </button>
@@ -526,25 +526,25 @@ export function Playlists(p: PlaylistsProps) {
             <button
               type="button"
               onClick={() => setSection("offline")}
-              className="card card-hover rise flex items-center gap-3.5 border-tint/40 p-3.5 text-left sm:block md:p-4"
+              className="card card-hover rise flex items-center gap-3 border-tint/25 p-3 text-left sm:px-3.5 sm:py-3"
               style={{ ["--i" as string]: 1 }}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tint text-tint-ink">
-                  <Disc3 size={19} />
-                </span>
-                {offlineTracks.length > 0 && (
-                  <span className="hidden rounded-full bg-ok/15 px-2.5 py-0.5 text-[0.7rem] font-bold text-ok sm:inline-flex">
-                    {fmtBytes(totalOfflineBytes)}
-                  </span>
-                )}
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tint text-tint-ink">
+                <Disc3 size={18} />
               </span>
-              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
-                <span className="block text-sm font-bold">Музыка офлайн</span>
-                <span className="mt-0.5 block text-xs leading-snug text-muted">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm font-bold">Музыка офлайн</span>
+                  {offlineTracks.length > 0 && (
+                    <span className="shrink-0 rounded-full bg-ok/15 px-2 py-0.5 text-[0.68rem] font-bold text-ok">
+                      {fmtBytes(totalOfflineBytes)}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 block truncate text-xs text-muted">
                   {offlineTracks.length > 0
-                    ? `${offlineTracks.length} ${plural(offlineTracks.length, "файл", "файла", "файлов")} · статистика, память и управление`
-                    : "Все скачанные треки, статистика памяти и офлайн-готовность"}
+                    ? `${offlineTracks.length} ${plural(offlineTracks.length, "файл", "файла", "файлов")} · память и кэш`
+                    : "Скачанные треки и память устройства"}
                 </span>
               </span>
             </button>
@@ -552,16 +552,16 @@ export function Playlists(p: PlaylistsProps) {
             <button
               type="button"
               onClick={() => go("discover")}
-              className="card card-hover rise flex items-center gap-3.5 p-3.5 text-left sm:block md:p-4"
+              className="card card-hover rise flex items-center gap-3 p-3 text-left sm:px-3.5 sm:py-3"
               style={{ ["--i" as string]: 2 }}
             >
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">
-                <Mic2 size={19} />
+                <Mic2 size={18} />
               </span>
-              <span className="min-w-0 flex-1 sm:mt-2.5 sm:block">
-                <span className="block text-sm font-bold">Подкасты и коллекции</span>
-                <span className="mt-0.5 block text-xs leading-snug text-muted">
-                  Найти новые шоу и альбомы в разделе «Найти»
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold">Подкасты и коллекции</span>
+                <span className="mt-0.5 block truncate text-xs text-muted">
+                  Новые шоу и альбомы в «Найти»
                 </span>
               </span>
             </button>
@@ -769,7 +769,7 @@ export function Playlists(p: PlaylistsProps) {
               </button>
             </EmptyState>
           ) : view === "grid" ? (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 lg:grid-cols-4">
               {visible.map((pl, i) => (
                 <PlaylistCard
                   key={pl.id}
@@ -783,16 +783,16 @@ export function Playlists(p: PlaylistsProps) {
               ))}
               <button
                 onClick={() => setEditor({ name: "", desc: "" })}
-                className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
+                className="rise grid aspect-square place-items-center rounded-[calc(20px*var(--rs))] border border-dashed border-[var(--air-card-border-hover)]/60 bg-transparent text-muted transition hover:border-tint hover:bg-[var(--air-card)] hover:text-ink"
                 style={{ ["--i" as string]: visible.length }}
               >
                 <span className="flex flex-col items-center gap-2 text-sm font-semibold">
-                  <Plus size={26} /> Новый плейлист
+                  <Plus size={24} /> Новый плейлист
                 </span>
               </button>
             </div>
           ) : view === "compact" ? (
-            <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
               {visible.map((pl, i) => (
                 <PlaylistCompactCard
                   key={pl.id}
@@ -806,7 +806,7 @@ export function Playlists(p: PlaylistsProps) {
               ))}
               <button
                 onClick={() => setEditor({ name: "", desc: "" })}
-                className="rise grid aspect-square place-items-center rounded-[calc(24%*var(--rs))] border-2 border-dashed border-line text-muted transition hover:border-ink hover:text-ink"
+                className="rise grid aspect-square place-items-center rounded-[calc(16px*var(--rs))] border border-dashed border-[var(--air-card-border-hover)]/60 bg-transparent text-muted transition hover:border-tint hover:bg-[var(--air-card)] hover:text-ink"
                 style={{ ["--i" as string]: visible.length }}
               >
                 <span className="flex flex-col items-center gap-1 text-xs font-semibold">

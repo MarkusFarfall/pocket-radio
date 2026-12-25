@@ -603,15 +603,15 @@ export function Catalog(p: CatalogProps) {
               <button className="btn btn-ghost" onClick={() => { setQ(""); resetFilters(); }}>Сбросить всё</button>
             </EmptyState>
           ) : view === "grid" ? (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
               {list.map((s, i) => <StationTile key={s.id} {...card(s, i)} />)}
             </div>
           ) : view === "compact" ? (
-            <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
               {list.map((s, i) => <StationCompactCard key={s.id} {...card(s, i)} />)}
             </div>
           ) : (
-            <div className="card divide-y divide-line/60 p-1.5">
+            <div className="card divide-y divide-[var(--air-card-border)] p-1.5">
               {list.map((s, i) => <StationRow key={s.id} {...card(s, i)} />)}
             </div>
           )}

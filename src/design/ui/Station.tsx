@@ -95,7 +95,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
     <div
       {...long}
       data-deleting={del.deleting || undefined}
-      className={cn("del-tile group relative min-w-0 rise", className)}
+      className={cn("del-tile tile-air group relative min-w-0 rise", className)}
       style={{
         ["--i" as string]: Math.min(i, 14),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
@@ -104,13 +104,13 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
         <div
           className={cn(
-            "relative rounded-[calc(24%*var(--rs))] transition-all duration-500",
-            current && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg",
-            select?.picked && "ring-2 ring-tint-strong ring-offset-[3px] ring-offset-bg scale-[0.94]"
+            "relative overflow-hidden rounded-[calc(14px*var(--rs))] transition-all duration-500",
+            current && "ring-2 ring-tint-strong ring-offset-[2px] ring-offset-bg",
+            select?.picked && "ring-2 ring-tint-strong ring-offset-[2px] ring-offset-bg scale-[0.95]"
           )}
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
-          <Cover s={s} size="fill" playing={playing} className="transition-transform duration-500 group-hover:scale-[1.025]" />
+          <Cover s={s} size="fill" playing={playing} radius={0} className="!aspect-[1.12/1] transition-transform duration-500 group-hover:scale-[1.025]" />
           {current && (
             <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/75 px-2 text-tint">
               <Eq active={!!playing} className="!h-3" />
@@ -141,11 +141,11 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
             </span>
           )}
         </div>
-        <div className="mt-2.5 min-w-0 px-0.5 pr-8">
+        <div className="mt-2.5 min-w-0 px-0.5">
           <div className="flex items-center gap-1.5">
-            <span className="line-clamp-2 text-[0.95rem] font-semibold leading-tight" title={s.name}>{s.name}</span>
+            <span className="line-clamp-2 text-[0.92rem] font-semibold leading-tight" title={s.name}>{s.name}</span>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+          <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
             <Health s={s} />
             <span className="truncate" title={[s.genre, s.city].filter(Boolean).join(" · ")}>{[s.genre, s.city].filter(Boolean).join(" · ")}</span>
           </div>
@@ -159,15 +159,15 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           aria-pressed={s.favorite}
           data-long-ignore
           className={cn(
-            "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full transition-all duration-300 active:scale-75",
-            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/50 text-white opacity-0 group-hover:opacity-100 max-lg:opacity-100"
+            "absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full transition-all duration-300 active:scale-75",
+            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/48 text-white opacity-0 backdrop-blur-sm group-hover:opacity-100 max-lg:opacity-100"
           )}
         >
           <Heart size={15} fill={s.favorite ? "currentColor" : "none"} />
         </button>
       )}
       {!select?.on && onMore && (
-        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition hover:bg-black/65 max-lg:opacity-100 group-hover:opacity-100">
+        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-4 top-4 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-sm transition hover:bg-black/65 max-lg:opacity-100 group-hover:opacity-100">
           <Ellipsis size={17} />
         </button>
       )}
@@ -192,7 +192,7 @@ export const StationCompactCard = memo(function StationCompactCard({
   return (
     <div
       data-deleting={del.deleting || undefined}
-      className={cn("del-tile group relative min-w-0 rise", className)}
+      className={cn("del-tile tile-air tile-air-compact group relative min-w-0 rise", className)}
       style={{
         ["--i" as string]: Math.min(i, 18),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
@@ -201,12 +201,12 @@ export const StationCompactCard = memo(function StationCompactCard({
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
         <div
           className={cn(
-            "relative rounded-[calc(24%*var(--rs))] transition-all duration-300",
+            "relative overflow-hidden rounded-[calc(11px*var(--rs))] transition-all duration-300",
             current && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg",
             select?.picked && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg scale-[0.94]"
           )}
         >
-          <Cover s={s} size="fill" playing={playing} className="transition-transform duration-300 group-hover:scale-[1.03]" />
+          <Cover s={s} size="fill" playing={playing} radius={0} className="transition-transform duration-300 group-hover:scale-[1.03]" />
           {current && (
             <span className="absolute left-1.5 top-1.5 inline-flex h-5 items-center rounded-full bg-black/75 px-1.5 text-tint">
               <Eq active={!!playing} className="!h-2.5" />
@@ -241,7 +241,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onFav}
           aria-label="Убрать из избранного"
-          className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-tint text-tint-ink shadow-sm transition active:scale-75"
+          className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-tint text-tint-ink shadow-sm transition active:scale-75"
         >
           <Heart size={12} fill="currentColor" />
         </button>
@@ -251,7 +251,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onMore}
           aria-label="Действия"
-          className="absolute right-1.5 bottom-10 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition max-lg:opacity-100 group-hover:opacity-100"
+          className="absolute right-3 bottom-12 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition max-lg:opacity-100 group-hover:opacity-100"
         >
           <Ellipsis size={14} />
         </button>

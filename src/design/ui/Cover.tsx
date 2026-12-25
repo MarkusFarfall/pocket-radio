@@ -110,7 +110,14 @@ export const Cover = memo(function Cover({
   const logo = cleanLogo && !isRejected ? cleanLogo : undefined;
   const effectiveCors = logo && corsFallbackUrl !== logo ? corsAttr(logo) : undefined;
   useEffect(() => {
-    setReady(false);
+    const meta = logo ? artworkMetaCache.get(logo) : undefined;
+    if (rejected && rejected !== logo) setRejected(null);
+    if (logo && meta && !meta.rejected) {
+      setReady(true);
+    } else {
+      setReady(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logo]);
   // eager только у играющей станции: анимация обложки не должна заставлять все плитки каталога грузиться сразу (аудит №83)
   const imgLoading = playing ? "eager" : "lazy";
@@ -194,6 +201,11 @@ export const Cover = memo(function Cover({
           referrerPolicy="no-referrer"
           onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
           onError={() => handleImgError(logo)}
+          ref={(el) => {
+            if (el && el.complete && el.naturalWidth && (!ready || !nat || nat.url !== logo)) {
+              handleImgLoad(el, logo);
+            }
+          }}
         />
       )}
       {logo && !big && (
