@@ -110,15 +110,15 @@ export const Cover = memo(function Cover({
   const logo = cleanLogo && !isRejected ? cleanLogo : undefined;
   const effectiveCors = logo && corsFallbackUrl !== logo ? corsAttr(logo) : undefined;
   useEffect(() => {
-    const meta = logo ? artworkMetaCache.get(logo) : undefined;
-    if (rejected && rejected !== logo) setRejected(null);
-    if (logo && meta && !meta.rejected) {
+    const meta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
+    if (rejected && rejected !== cleanLogo) setRejected(null);
+    if (cleanLogo && meta && !meta.rejected) {
       setReady(true);
     } else {
       setReady(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [logo]);
+  }, [cleanLogo]);
   // eager только у играющей станции: анимация обложки не должна заставлять все плитки каталога грузиться сразу (аудит №83)
   const imgLoading = playing ? "eager" : "lazy";
 
