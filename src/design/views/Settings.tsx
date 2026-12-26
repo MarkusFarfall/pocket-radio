@@ -56,13 +56,15 @@ export function Settings(p: SettingsProps) {
       scrollMainToTop("smooth");
     }
   }, [section]);
-  const content: Record<Section, ReactNode> = {
-    profile: <Profile {...p} />,
-    appearance: <Appearance />,
-    playback: <Playback onEqualizer={p.onEqualizer} />,
-    offline: <Offline {...p} />,
-    data: <Data {...p} />,
-    device: <Device {...p} />,
+  const renderSection = (): ReactNode => {
+    switch (section) {
+      case "profile": return <Profile {...p} />;
+      case "appearance": return <Appearance />;
+      case "playback": return <Playback onEqualizer={p.onEqualizer} />;
+      case "offline": return <Offline {...p} />;
+      case "data": return <Data {...p} />;
+      case "device": return <Device {...p} />;
+    }
   };
 
   return (
@@ -141,7 +143,7 @@ export function Settings(p: SettingsProps) {
             {cur.label}
           </h2>
           <div key={section} className="page-enter space-y-6">
-            {content[section]}
+            {renderSection()}
           </div>
         </div>
       </div>

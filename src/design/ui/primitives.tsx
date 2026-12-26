@@ -336,19 +336,33 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
   );
 }
 
-export function useCountUp(target: number, ms = 1100): number {
+export function useCountUp(target: number, ms = 550): number {
   const [v, setV] = useState(0);
   const from = useRef(0);
   useEffect(() => {
+    const roundedTarget = Math.round(target);
+    if (
+      roundedTarget === Math.round(from.current) ||
+      (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    ) {
+      from.current = target;
+      setV(target);
+      return;
+    }
     const start = performance.now();
     const a = from.current;
+    let lastShown = Math.round(a);
     let raf = 0;
     const tick = (t: number) => {
       const k = Math.min(1, (t - start) / ms);
       const e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
       const cur = a + (target - a) * e;
       from.current = cur;
-      setV(cur);
+      const shown = Math.round(cur);
+      if (k === 1 || shown !== lastShown) {
+        lastShown = shown;
+        setV(k === 1 ? target : shown);
+      }
       if (k < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

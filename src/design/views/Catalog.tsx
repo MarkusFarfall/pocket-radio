@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
 import { Activity, CheckSquare, Download, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2, X } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -90,7 +90,8 @@ export function Catalog(p: CatalogProps) {
   const [hideDead, setHideDead] = useState(false);
   /** Сколько фильтров сейчас включено (для бейджа «Фильтры» и строки сброса). */
   const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead].filter(Boolean).length;
-  const favCount = stations.filter((s) => s.favorite).length;
+  const favCount = useMemo(() => stations.reduce((n, s) => n + (s.favorite ? 1 : 0), 0), [stations]);
+  const deferredQ = useDeferredValue(q);
   const resetFilters = () => {
     setFavOnly(false);
     setVal(null);
@@ -146,7 +147,7 @@ export function Catalog(p: CatalogProps) {
   const cascadeIdx = useRef(new Map<string, number>());
 
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const needle = deferredQ.trim().toLowerCase();
     const groupIds = facet === "group" && val ? stationsOf(val) : null;
     let r = stations.filter(
       (s) =>
@@ -186,7 +187,7 @@ export function Catalog(p: CatalogProps) {
     );
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, q, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
+  }, [stations, deferredQ, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
 
   const topGenres = useMemo(() => {
     const m = new Map<string, number>();

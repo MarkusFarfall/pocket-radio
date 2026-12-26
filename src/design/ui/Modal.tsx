@@ -58,7 +58,7 @@ export function Modal({
       setDy(0);
     } else if (present) {
       setClosing(true);
-      t = window.setTimeout(() => setPresent(false), 280);
+      t = window.setTimeout(() => setPresent(false), 200);
     }
     return () => clearTimeout(t);
   }, [open, present]);

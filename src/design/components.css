@@ -17,11 +17,11 @@
 }
 @keyframes shimmer-sweep { to { transform: translateX(130%); } }
 
-/* Обложка плавно проявляется, когда картинка доехала */
-.art-in { animation: art-in 0.55s var(--ease) both; }
+/* Обложка плавно проявляется, когда картинка доехала (без тяжёлого blur-фильтра на десятках плиток) */
+.art-in { animation: art-in 0.35s var(--ease) both; }
 @keyframes art-in {
-  from { opacity: 0; transform: scale(0.93); filter: blur(10px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
@@ -146,11 +146,11 @@
   }
 }
 .modal-panel {
-  animation: modal-in 0.45s var(--ease) both;
+  animation: modal-in 0.26s var(--ease) both;
   border-color: var(--air-card-border) !important;
   box-shadow: var(--air-spec), 0 30px 80px -22px rgb(0 0 0 / 0.42);
 }
-.modal-panel[data-closing="true"] { animation: modal-out 0.26s ease both; }
+.modal-panel[data-closing="true"] { animation: modal-out 0.18s ease both; }
 /* Модальные панели под живым фоном — единое матовое стекло Minimal Air с управляемой размытостью (--bg-blur) */
 :root[data-dynbg="on"] .modal-panel {
   background: color-mix(in oklab, var(--surface) 78%, transparent);
@@ -168,16 +168,16 @@
   outline: none;
 }
 @media (max-width: 767px) {
-  .modal-panel { animation: sheet-in 0.5s var(--ease) both; }
-  .modal-panel[data-closing="true"] { animation: sheet-out 0.28s cubic-bezier(0.5, 0, 0.9, 0.4) both; }
+  .modal-panel { animation: sheet-in 0.3s var(--ease) both; }
+  .modal-panel[data-closing="true"] { animation: sheet-out 0.2s cubic-bezier(0.5, 0, 0.9, 0.4) both; }
 }
 
-.rise { animation: rise 0.65s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms); }
+.rise { animation: rise 0.24s var(--ease) both; animation-delay: calc(min(var(--i, 0), 6) * 18ms); }
 /* строки, доехавшие скроллом (виртуальное окно): появляются сразу, без задержки партии */
-.rise-soft { animation-duration: 0.3s; animation-delay: 0ms; }
-.page-enter { animation: page-in 0.5s var(--ease) both; }
-.pop-in { animation: pop-in 0.35s var(--spring) both; }
-.fade-in { animation: fade-in 0.3s ease both; }
+.rise-soft { animation-duration: 0.2s; animation-delay: 0ms; }
+.page-enter { animation: page-in 0.2s var(--ease) both; }
+.pop-in { animation: pop-in 0.2s var(--spring) both; }
+.fade-in { animation: fade-in 0.2s ease both; }
 .cv-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 
 /* «Меньше анимаций» — настройка + системный prefers-reduced-motion */
@@ -419,6 +419,7 @@
     color: oklch(0.22 0.06 var(--h));
     border-radius: calc(var(--rr, 24%) * var(--rs));
   }
+  .art[data-sized="true"] { container-type: normal; }
   :root.dark .art { background: oklch(0.36 0.085 var(--h)); color: oklch(0.96 0.03 var(--h)); }
   .art::before {
     content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.8;
@@ -652,7 +653,7 @@
   .swap > .off { opacity: 0; transform: scale(0.4) rotate(-50deg); }
 
   /* ---------------------------- навигация ---------------------------- */
-  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.55s var(--spring), background-color 0.5s ease; }
+  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.3s var(--spring), background-color 0.3s ease; }
   .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
   .nav-item:hover { color: var(--ink); }
   .nav-item[aria-current="page"] { color: var(--tint-ink); }

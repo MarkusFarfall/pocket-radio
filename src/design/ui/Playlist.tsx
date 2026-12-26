@@ -83,7 +83,7 @@ export function PlaylistCard({
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <div className="relative overflow-hidden rounded-[calc(14px*var(--rs))]">
           <PlCover pl={pl} className="rounded-[calc(14px*var(--rs))] transition-transform duration-500 group-hover:scale-[1.025]" />
-          <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-black/55 px-2 text-[0.65rem] font-bold uppercase tracking-wide text-white backdrop-blur">
+          <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-black/65 px-2 text-[0.65rem] font-bold uppercase tracking-wide text-white">
             {pl.follow ? (
               <>
                 <Podcast size={11} /> подкасты
@@ -120,7 +120,7 @@ export function PlaylistCard({
           type="button"
           onClick={onPlay}
           aria-label={playing ? "Пауза" : `Слушать ${pl.name}`}
-          className="absolute right-4 bottom-[4.35rem] grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 max-lg:hidden"
+          className="absolute right-4 bottom-[4.35rem] grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-[transform,opacity] duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 max-lg:hidden"
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
           {playing ? <Pause size={17} fill="currentColor" strokeWidth={0} /> : <Play size={17} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
@@ -160,13 +160,13 @@ export function PlaylistCompactCard({
       <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Открыть плейлист ${pl.name}`}>
         <div
           className={cn(
-            "relative overflow-hidden rounded-[calc(11px*var(--rs))] transition-all duration-300",
+            "relative overflow-hidden rounded-[calc(11px*var(--rs))] transition-[box-shadow,transform] duration-300",
             playing && "ring-2 ring-tint-strong ring-offset-2 ring-offset-bg"
           )}
         >
           <PlCover pl={pl} className="rounded-[calc(11px*var(--rs))] transition-transform duration-300 group-hover:scale-[1.03]" />
           {off > 0 && (
-            <span className="absolute bottom-1.5 left-1.5 inline-flex h-5 items-center gap-0.5 rounded-full bg-black/60 px-1.5 text-[0.62rem] font-bold text-white backdrop-blur">
+            <span className="absolute bottom-1.5 left-1.5 inline-flex h-5 items-center gap-0.5 rounded-full bg-black/68 px-1.5 text-[0.62rem] font-bold text-white">
               <Download size={9} /> {off}
             </span>
           )}

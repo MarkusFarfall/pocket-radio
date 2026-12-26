@@ -230,14 +230,34 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const folders = useStationFolders();
   const playlistsRaw = usePlaylists();
-  const playlists = useMemo<Playlist[]>(
-    () =>
-      (playlistsRaw ?? []).map((pl) => ({
-        ...pl,
-        items: pl.items.map((it) => Object.assign({}, it, { offline: playableOffline(it, cachedIds) })),
-      })),
-    [playlistsRaw, cachedIds]
-  );
+  const prevPlaylistsRef = useRef(new Map<string, { raw: (typeof playlistsRaw extends (infer T)[] | undefined ? T : never); items: Playlist["items"]; out: Playlist }>());
+  const playlists = useMemo<Playlist[]>(() => {
+    if (!playlistsRaw) return [];
+    const prev = prevPlaylistsRef.current;
+    const nextCache = new Map<string, { raw: (typeof playlistsRaw)[number]; items: Playlist["items"]; out: Playlist }>();
+    const result = playlistsRaw.map((pl) => {
+      const hit = prev.get(pl.id);
+      if (hit && hit.raw === pl) {
+        let changed = false;
+        const items = pl.items.map((it, idx) => {
+          const nextOffline = playableOffline(it, cachedIds);
+          const prevItem = hit.items[idx] as (typeof it & { offline?: boolean }) | undefined;
+          if (prevItem && prevItem.id === it.id && prevItem.offline === nextOffline) return prevItem;
+          changed = true;
+          return Object.assign({}, it, { offline: nextOffline });
+        });
+        const out = changed ? { ...pl, items } : hit.out;
+        nextCache.set(pl.id, { raw: pl, items: out.items, out });
+        return out;
+      }
+      const items = pl.items.map((it) => Object.assign({}, it, { offline: playableOffline(it, cachedIds) }));
+      const out = { ...pl, items };
+      nextCache.set(pl.id, { raw: pl, items, out });
+      return out;
+    });
+    prevPlaylistsRef.current = nextCache;
+    return result;
+  }, [playlistsRaw, cachedIds]);
 
   const sessions = useSessions(tab === "home" || tab === "stats");
   const events = useEvents(tab === "stats");

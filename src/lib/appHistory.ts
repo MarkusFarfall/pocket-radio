@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import type { Tab } from "../design/nav";
 
 /**
@@ -235,15 +235,15 @@ export function useTabNav(initial: Tab) {
     pushStep(
       () => {
         tabRef.current = previous;
-        setTabState(previous);
+        startTransition(() => setTabState(previous));
       },
       () => {
         tabRef.current = next;
-        setTabState(next);
+        startTransition(() => setTabState(next));
       }
     );
     tabRef.current = next;
-    setTabState(next);
+    startTransition(() => setTabState(next));
   }, []);
 
   return { tab, go };

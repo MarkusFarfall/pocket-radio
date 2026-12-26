@@ -166,7 +166,7 @@ export function AppShell(p: ShellProps) {
           inert={sidebarCollapsed || undefined}
           className={cn(
             "hidden shrink-0 overflow-hidden lg:flex",
-            "transition-[width,border-color,background-color,box-shadow] duration-[520ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "transition-[width,border-color,background-color,box-shadow] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
             sidebarCollapsed
               ? "pointer-events-none w-0 select-none border-r-0 border-transparent bg-transparent"
               : cn("w-[17.5rem] border-r", shellDynActive ? "sidebar-air" : "border-line")
@@ -176,8 +176,8 @@ export function AppShell(p: ShellProps) {
           <div
             className={cn(
               "flex h-full w-[17.5rem] min-w-[17.5rem] flex-col p-5",
-              "transition-[transform,opacity,filter] duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity]",
-              sidebarCollapsed ? "-translate-x-8 scale-[0.965] opacity-0 blur-[2px]" : "translate-x-0 scale-100 opacity-100 blur-0"
+              "transition-[transform,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity]",
+              sidebarCollapsed ? "-translate-x-8 scale-[0.97] opacity-0" : "translate-x-0 scale-100 opacity-100"
             )}
           >
             <div className="flex items-center justify-between gap-2 px-1.5 pt-1">
@@ -314,7 +314,7 @@ export function AppShell(p: ShellProps) {
                         title={`${n.label} (${i + 1})`}
                         onClick={() => p.onTab(n.id)}
                         className={cn(
-                          "inline-flex h-8 items-center gap-1.5 rounded-full text-xs font-semibold transition-all duration-300 active:scale-95",
+                          "inline-flex h-8 items-center gap-1.5 rounded-full text-xs font-semibold transition-[background-color,color,transform,padding] duration-300 active:scale-95",
                           active
                             ? "bg-tint px-3 text-tint-ink shadow-xs"
                             : "px-2 text-muted hover:bg-surface-2/80 hover:text-ink"

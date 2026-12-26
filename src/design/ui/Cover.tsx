@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
 import { proxiedLogoUrl, stationLogoFallback } from "../../lib/stationLogo";
 import { cn } from "../../utils/cn";
@@ -20,32 +20,35 @@ export interface CoverSource {
 /** Если у картинки натуральная ширина ≥ этого значения — считаем её «настоящей обложкой» и растягиваем на плитку. */
 const HI_RES = 220;
 const ARTWORK_META_LIMIT = 600;
-const artworkMetaCache = new Map<string, { w: number; h?: number; rejected: boolean }>();
-const artworkMetaListeners = new Set<() => void>();
-let artworkMetaVersion = 0;
+type ArtworkMeta = { w: number; h?: number; rejected: boolean };
+const artworkMetaCache = new Map<string, ArtworkMeta>();
+const artworkUrlListeners = new Map<string, Set<() => void>>();
 
-function subscribeArtworkMeta(cb: () => void) {
-  artworkMetaListeners.add(cb);
+function subscribeArtworkUrl(url: string | undefined, cb: () => void) {
+  if (!url) return () => {};
+  let set = artworkUrlListeners.get(url);
+  if (!set) {
+    set = new Set();
+    artworkUrlListeners.set(url, set);
+  }
+  set.add(cb);
   return () => {
-    artworkMetaListeners.delete(cb);
+    set.delete(cb);
+    if (set.size === 0) artworkUrlListeners.delete(url);
   };
 }
 
-function getArtworkMetaVersion() {
-  return artworkMetaVersion;
-}
-
-function rememberArtworkMeta(url: string, entry: { w: number; h?: number; rejected: boolean }) {
+function rememberArtworkMeta(url: string, entry: ArtworkMeta) {
   const prev = artworkMetaCache.get(url);
-  if (prev && prev.w === entry.w && prev.rejected === entry.rejected) return;
+  if (prev && prev.w === entry.w && prev.h === entry.h && prev.rejected === entry.rejected) return;
   if (artworkMetaCache.has(url)) artworkMetaCache.delete(url);
   else if (artworkMetaCache.size >= ARTWORK_META_LIMIT) {
     const oldest = artworkMetaCache.keys().next().value;
     if (oldest !== undefined) artworkMetaCache.delete(oldest);
   }
   artworkMetaCache.set(url, entry);
-  artworkMetaVersion++;
-  artworkMetaListeners.forEach((fn) => fn());
+  // Будим ТОЛЬКО те экземпляры Cover, которые показывают именно этот URL (вместо всех 50–100 обложек сразу).
+  artworkUrlListeners.get(url)?.forEach((fn) => fn());
 }
 
 function corsAttr(url?: string): "anonymous" | undefined {
@@ -81,16 +84,16 @@ export const Cover = memo(function Cover({
   /** полупрозрачное матовое стекло для полноэкранной сцены */
   glass?: boolean;
 }) {
-  useSyncExternalStore(subscribeArtworkMeta, getArtworkMetaVersion, getArtworkMetaVersion);
-
   // Логотип: artworkUrl отсекает заглушки Archive (services/img — их отличает прокси
   // mode=cover по пустому телу), stationLogoFallback даёт сохранённый логотип или
   // favicon домена; proxiedLogoUrl переписывает gstatic/services-img через same-origin
   // прокси (без CORS-шума и с чистым canvas).
   const cleanLogo = proxiedLogoUrl(artworkUrl(s.logo) ?? stationLogoFallback(s)) ?? undefined;
-  const cachedMeta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
+  const subscribeMeta = useCallback((cb: () => void) => subscribeArtworkUrl(cleanLogo, cb), [cleanLogo]);
+  const getMetaSnapshot = useCallback(() => (cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined), [cleanLogo]);
+  const cachedMeta = useSyncExternalStore(subscribeMeta, getMetaSnapshot, () => undefined);
   const [nat, setNat] = useState<{ url: string; w: number; h?: number } | null>(() =>
-    cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w } : null
+    cleanLogo && cachedMeta && !cachedMeta.rejected ? { url: cleanLogo, w: cachedMeta.w, h: cachedMeta.h } : null
   );
   const [corsFallbackUrl, setCorsFallbackUrl] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string | null>(() =>
@@ -100,6 +103,7 @@ export const Cover = memo(function Cover({
   // Если метаданные уже в кеше (картинка проверена ранее) — считаем готовой сразу,
   // чтобы не мигать шиммером поверх уже загруженной картинки.
   const [ready, setReady] = useState(() => !!(cleanLogo && cachedMeta && !cachedMeta.rejected));
+  const [animateIn] = useState(() => !(cleanLogo && cachedMeta && !cachedMeta.rejected));
 
   // Если любой экземпляр Cover (например, в полном плеере) успешно загрузил обложку,
   // временная сетевая/CORS-ошибка на других плитках (Главная / Мини-плеер) автоматически снимается.
@@ -112,11 +116,8 @@ export const Cover = memo(function Cover({
   useEffect(() => {
     const meta = cleanLogo ? artworkMetaCache.get(cleanLogo) : undefined;
     if (rejected && rejected !== cleanLogo) setRejected(null);
-    if (cleanLogo && meta && !meta.rejected) {
-      setReady(true);
-    } else {
-      setReady(false);
-    }
+    const shouldBeReady = !!(cleanLogo && meta && !meta.rejected);
+    setReady((prev) => (prev === shouldBeReady ? prev : shouldBeReady));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cleanLogo]);
   // eager только у играющей станции: анимация обложки не должна заставлять все плитки каталога грузиться сразу (аудит №83)
@@ -139,8 +140,10 @@ export const Cover = memo(function Cover({
         if (rejected !== url) setRejected(url);
         return;
       }
-      if (!nat || nat.url !== url) setNat({ url, w: known.w, h: known.h });
-      setReady(true);
+      if (!nat || nat.url !== url || nat.w !== known.w || nat.h !== known.h) {
+        setNat({ url, w: known.w, h: known.h });
+      }
+      if (!ready) setReady(true);
       return;
     }
     // Обложки бывают 1:1, 3:2 и 4:3 — а вот автопревью Archive всегда экстремально
@@ -153,10 +156,10 @@ export const Cover = memo(function Cover({
       return;
     }
     rememberArtworkMeta(url, { w: el.naturalWidth, h: el.naturalHeight, rejected: false });
-    if (!nat || nat.url !== url) {
+    if (!nat || nat.url !== url || nat.w !== el.naturalWidth || nat.h !== el.naturalHeight) {
       setNat({ url, w: el.naturalWidth, h: el.naturalHeight });
     }
-    setReady(true);
+    if (!ready) setReady(true);
   };
 
   const handleImgError = (url: string) => {
@@ -179,10 +182,14 @@ export const Cover = memo(function Cover({
     style.height = size;
   }
 
+  const isSized = typeof size === "number";
+  const showBlurredBg = glass || (isSized && size >= 120);
+
   return (
     <div
       className={cn("art", glass && "art-glass", className)}
       style={style}
+      data-sized={isSized ? "true" : undefined}
       data-playing={playing ? "true" : "false"}
       data-lowres={logo && !big ? "true" : undefined}
       data-has-full={logo && big ? "true" : undefined}
@@ -192,7 +199,7 @@ export const Cover = memo(function Cover({
       {logo && big && (
         <img
           key={effectiveCors ? "full-cors" : "full-plain"}
-          className={cn("art-full", ready && "art-in")}
+          className={cn("art-full", animateIn && ready && "art-in")}
           src={logo}
           alt=""
           loading={imgLoading}
@@ -210,23 +217,26 @@ export const Cover = memo(function Cover({
       )}
       {logo && !big && (
         <>
-          <img
-            key={effectiveCors ? "bg-cors" : "bg-plain"}
-            className="art-bg"
-            src={logo}
-            alt=""
-            aria-hidden
-            decoding="async"
-            crossOrigin={effectiveCors}
-            referrerPolicy="no-referrer"
-            onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
-          />
+          {showBlurredBg && (
+            <img
+              key={effectiveCors ? "bg-cors" : "bg-plain"}
+              className="art-bg"
+              src={logo}
+              alt=""
+              aria-hidden
+              decoding="async"
+              crossOrigin={effectiveCors}
+              referrerPolicy="no-referrer"
+              onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
+            />
+          )}
           <span className="art-plate" style={{ width: `min(58%, ${Math.max(natW ?? 64, 32) * 2}px)`, ...(plateRatio ? { aspectRatio: String(plateRatio) } : {}) }}>
             <img
               key={effectiveCors ? "plate-cors" : "plate-plain"}
-              className={cn(ready && "art-in")}
+              className={cn(animateIn && ready && "art-in")}
               src={logo}
               alt=""
+              loading={imgLoading}
               decoding="async"
               crossOrigin={effectiveCors}
               referrerPolicy="no-referrer"
@@ -246,7 +256,10 @@ export const Cover = memo(function Cover({
           {Icon ? (
             <Icon strokeWidth={1.7} style={{ width: "46%", height: "46%" }} />
           ) : (
-            <span className="art-monogram font-display font-bold uppercase leading-none tracking-tight" style={{ fontSize: "round(up, 38cqw, 1px)" }}>
+            <span
+              className="art-monogram font-display font-bold uppercase leading-none tracking-tight"
+              style={{ fontSize: isSized ? `${Math.max(12, Math.ceil(size * 0.38))}px` : "round(up, 38cqw, 1px)" }}
+            >
               {initials(s.name)}
             </span>
           )}
