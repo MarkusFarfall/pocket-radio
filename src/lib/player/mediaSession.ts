@@ -63,3 +63,30 @@ export function updateMediaSession(state: { station: Station | null; meta: Meta 
     /* ignore */
   }
 }
+
+/** Сбрасывает метаданные mediaSession и кэшированный ключ, чтобы повторный запуск той же станции их восстановил. */
+export function clearMediaSession() {
+  lastKey = "";
+  if (!("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = "none";
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Сообщает системе текущую позицию, длительность и скорость воспроизведения. */
+export function updateMediaPositionState(duration: number, position: number, playbackRate: number) {
+  if (!("mediaSession" in navigator) || !Number.isFinite(duration) || duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration,
+      position: Math.min(position, duration),
+      playbackRate: playbackRate > 0 ? playbackRate : 1,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
