@@ -1,6 +1,6 @@
 import { Check, Pause, Play } from "lucide-react";
 import { cn } from "../../../utils/cn";
-import { SCENES, type SceneId } from "../../../lib/ambient";
+import { SCENES, type SceneId } from "../../../lib/ambientMeta";
 import { player, usePlayer } from "../../../lib/player";
 import { resilience, setResilience, useResilience, type RecoveryMode } from "../../../lib/resilience";
 import { Eq, SettingGroup, SettingRow, Slider } from "../../ui/primitives";

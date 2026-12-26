@@ -1,7 +1,7 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { db, setSetting, setSettingsBulk } from "./db";
 import type { FallbackInfo, Station } from "./types";
-import { ambient } from "./ambient";
+import { ambientBridge as ambient } from "./ambientBridge";
 import { toast } from "./toast";
 import { LiveRecovery } from "./player/liveRecovery";
 import { CrossfadeController } from "./player/crossfade";
@@ -13,7 +13,8 @@ import { AudioOutputGraph, bufferedAheadFor } from "./player/audioGraph";
 import { StreamSourceController, isHlsStream, isInfiniteLiveRadio, type StreamAttachEnv } from "./player/streamAttach";
 import { MetaPoller } from "./player/metaPoller";
 import { PlaybackTimers, describeMediaErrorCode, isFiniteEndedTrack } from "./player/recovery";
-import { SevenZipStreamPlayer, parse7zTrackUrl } from "./sevenZipStream";
+import { parse7zTrackUrl } from "./sevenZipUrl";
+import type { SevenZipStreamPlayer } from "./sevenZipStream";
 import { loadProgress } from "./playlistModel";
 import { fixText } from "./text";
 import { markSyncKey } from "./syncBus";
@@ -770,8 +771,10 @@ class Engine {
     }
     const szRef = station.kind === "vod" ? parse7zTrackUrl(station.url) : null;
     if (szRef && szRef.codec === "zstd") {
+      const { SevenZipStreamPlayer: SzPlayer } = await import("./sevenZipStream");
+      if (my !== this.token) return;
       this.switching = false;
-      const sz = new SevenZipStreamPlayer(
+      const sz = new SzPlayer(
         szRef,
         {
           onStatus: (nextStatus, detail) => {

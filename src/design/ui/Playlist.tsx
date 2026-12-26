@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ChevronRight, Download, Pause, Play, Podcast, Smartphone } from "lucide-react";
 import { artworkUrl } from "../../lib/artwork";
 import { playlistDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
@@ -16,12 +17,19 @@ export const missingLocalCount = (p: Playlist, cachedIds?: Set<string>) =>
   ).length;
 
 /** Обложка плейлиста: своя картинка → мозаика 2×2 из логотипов → одна плашка → значок. */
-export function PlCover({ pl, size = "fill", className }: { pl: Pick<Playlist, "name" | "items" | "cover" | "follow">; size?: number | "fill"; className?: string }) {
+export const PlCover = memo(function PlCover({ pl, size = "fill", className }: { pl: Pick<Playlist, "name" | "items" | "cover" | "follow">; size?: number | "fill"; className?: string }) {
   const cover = artworkUrl(pl.cover);
-  const logos = pl.items.map((i) => artworkUrl(i.logo)).filter(Boolean) as string[];
   const podcast = !!pl.follow;
-  const box = size === "fill" ? { width: "100%", aspectRatio: "1" } : { width: size, height: size };
   if (cover) return <Cover s={{ name: pl.name, logo: cover, icon: podcast ? "g:podcast" : "g:music2" }} size={size} className={className} />;
+  const logos: string[] = [];
+  for (const item of pl.items) {
+    const logo = artworkUrl(item.logo);
+    if (logo) {
+      logos.push(logo);
+      if (logos.length === 4) break;
+    }
+  }
+  const box = size === "fill" ? { width: "100%", aspectRatio: "1" } : { width: size, height: size };
   if (logos.length >= 4)
     return (
       <div className={cn("grid shrink-0 grid-cols-2 gap-[2px] overflow-hidden bg-surface-2", className)} style={{ ...box, borderRadius: "calc(24% * var(--rs))" }}>
@@ -48,9 +56,9 @@ export function PlCover({ pl, size = "fill", className }: { pl: Pick<Playlist, "
       </div>
     );
   return <Cover s={{ name: pl.name, logo: logos[0], icon: podcast ? "g:podcast" : "g:music2" }} size={size} className={className} />;
-}
+});
 
-export function PlaylistCard({
+export const PlaylistCard = memo(function PlaylistCard({
   pl,
   playing,
   cachedIds,
@@ -128,10 +136,10 @@ export function PlaylistCard({
       )}
     </div>
   );
-}
+});
 
 /** Компактная мини-плитка плейлиста (плотная сетка 3–6 колонок на телефоне и ПК). */
-export function PlaylistCompactCard({
+export const PlaylistCompactCard = memo(function PlaylistCompactCard({
   pl,
   playing,
   cachedIds,
@@ -190,10 +198,10 @@ export function PlaylistCompactCard({
       )}
     </div>
   );
-}
+});
 
 /** Строка плейлиста (режим списка). */
-export function PlaylistRow({
+export const PlaylistRow = memo(function PlaylistRow({
   pl,
   playing,
   cachedIds,
@@ -261,4 +269,4 @@ export function PlaylistRow({
       </button>
     </div>
   );
-}
+});

@@ -1,7 +1,7 @@
 import type { PlaylistItem } from "./types";
 import { lookupArchiveAlbumBriefly } from "./albumArt";
 import { CDDA_SECTOR_BYTES, CDDA_SECTORS_PER_SECOND, makeCddaTrackUrl, parseCueSheet, type CueAudioTrack } from "./cdda";
-import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipStream";
+import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipUrl";
 import { fixText } from "./text";
 
 /**

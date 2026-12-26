@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -152,7 +152,7 @@ function SavedTrackRow({
 
 const cleanUrl = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
 
-export function Home(props: HomeProps) {
+export const Home = memo(function Home(props: HomeProps) {
   const { stations, activeStation, activeQueue, playStatus, lastPlayed, surpriseBusy, online, cachedIds, onPlay, onMore, onAdd, onScan, onDemo, go, nowId, nowPlaying, onFav, sessions, playlists, savedTracks, onOpenGlobe } = props;
   const [spin, setSpin] = useState(false);
   const [justAddedUrl, setJustAddedUrl] = useState<string | null>(null);
@@ -160,13 +160,34 @@ export function Home(props: HomeProps) {
   const favs = useMemo(() => stations.filter((s) => s.favorite), [stations]);
   const picks = useMemo(() => stations.filter((s) => !s.favorite && s.kind !== "vod").sort((a, b) => b.plays - a.plays).slice(0, 4), [stations]);
   const episodes = useMemo(() => stations.filter((s) => s.kind === "vod"), [stations]);
+  const allStationIds = useMemo(() => stations.map((x) => x.id), [stations]);
+  const favIds = useMemo(() => favs.map((x) => x.id), [favs]);
+  const pickIds = useMemo(() => picks.map((x) => x.id), [picks]);
+  const episodeIds = useMemo(() => episodes.map((x) => x.id), [episodes]);
+  const nonEmptyPlaylists = useMemo(() => playlists.filter((p) => p.items.length > 0), [playlists]);
+  const { stationById, stationByUrl } = useMemo(() => {
+    const byId = new Map<string, Station>();
+    const byUrl = new Map<string, Station>();
+    for (const s of stations) {
+      byId.set(s.id, s);
+      if (s.url) {
+        const key = cleanUrl(s.url);
+        if (!byUrl.has(key)) byUrl.set(key, s);
+      }
+    }
+    return { stationById: byId, stationByUrl: byUrl };
+  }, [stations]);
   const week = useMemo(() => daySeries(sessions, 7), [sessions]);
+  const today = useMemo(() => todaySeconds(sessions), [sessions]);
+  const streak = useMemo(() => streakDays(sessions), [sessions]);
+  const weekTotal = useMemo(() => week.reduce((a, d) => a + d.seconds, 0), [week]);
+  const weekMax = useMemo(() => Math.max(...week.map((d) => d.seconds), 1), [week]);
   const [allTracks, setAllTracks] = useState(false);
 
   const findCatalogMatch = useCallback(
     (st?: Station | null) =>
-      st ? stations.find((s) => s.id === st.id || (st.url && cleanUrl(s.url) === cleanUrl(st.url))) : undefined,
-    [stations]
+      st ? (stationById.get(st.id) ?? (st.url ? stationByUrl.get(cleanUrl(st.url)) : undefined)) : undefined,
+    [stationById, stationByUrl]
   );
 
   const liveCandidate = activeStation && !activeStation.id.startsWith("ambient:") ? activeStation : null;
@@ -195,7 +216,7 @@ export function Home(props: HomeProps) {
   const heroInCatalog = !!heroCatalogStation;
   const heroUrlKey = cleanUrl(hero.url);
   const canToggleJustAdded = heroInCatalog && !!heroUrlKey && justAddedUrl === heroUrlKey && !!props.onRemoveFromCatalog;
-  const defaultQueue = (recent.length ? recent : favs.length ? favs : stations).map((s) => s.id);
+  const defaultQueue = recent.length ? recent.map((s) => s.id) : favIds.length ? favIds : allStationIds;
   const heroQueue = liveCandidate && hero.id === liveCandidate.id && activeQueue?.length ? activeQueue : defaultQueue.length ? defaultQueue : [hero.id];
   const otherRecent = recent.filter((s) => s.id !== hero.id && (!hero.url || cleanUrl(s.url) !== heroUrlKey)).slice(0, 3);
   const heroCurrent = !!nowId && (nowId === hero.id || (!!activeStation?.url && cleanUrl(activeStation.url) === heroUrlKey));
@@ -203,17 +224,13 @@ export function Home(props: HomeProps) {
   const heroNow = heroCurrent && (playStatus ? playStatus === "playing" : nowPlaying);
   const hasPlayedBefore = !!(liveCandidate || lastCandidate);
   const isSpinning = spin || !!surpriseBusy;
-  const today = todaySeconds(sessions);
-  const streak = streakDays(sessions);
-  const weekTotal = week.reduce((a, d) => a + d.seconds, 0);
-  const weekMax = Math.max(...week.map((d) => d.seconds), 1);
   const tracks = allTracks ? savedTracks : savedTracks.slice(0, 4);
   const surprise = () => {
     setSpin(true);
     props.onSurprise();
     setTimeout(() => setSpin(false), 450);
   };
-  const T = (s: Station, q = stations.map((x) => x.id)) => ({
+  const T = (s: Station, q = allStationIds) => ({
     s,
     current: nowId === s.id,
     playing: nowId === s.id && nowPlaying,
@@ -405,7 +422,7 @@ export function Home(props: HomeProps) {
           <Rail>
             {favs.map((s, i) => (
               <div key={s.id} className="w-[8.6rem] shrink-0 md:w-[9.8rem]">
-                <StationTile {...T(s, favs.map((x) => x.id))} i={i} />
+                <StationTile {...T(s, favIds)} i={i} />
               </div>
             ))}
           </Rail>
@@ -422,7 +439,7 @@ export function Home(props: HomeProps) {
                   key={s.id}
                   s={s}
                   playing={!!(nowId === s.id && nowPlaying)}
-                  onPlay={() => onPlay(s, picks.map((x) => x.id))}
+                  onPlay={() => onPlay(s, pickIds)}
                 />
               ))}
             </div>
@@ -459,13 +476,11 @@ export function Home(props: HomeProps) {
             Плейлисты
           </SectionTitle>
           <Rail>
-            {playlists
-              .filter((p) => p.items.length)
-              .map((pl, i) => (
-                <div key={pl.id} className="w-[9.4rem] shrink-0 md:w-[11rem]">
-                  <PlaylistCard pl={pl} i={i} cachedIds={props.cachedIds} onOpen={() => props.onOpenPlaylist(pl.id)} onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined} />
-                </div>
-              ))}
+            {nonEmptyPlaylists.map((pl, i) => (
+              <div key={pl.id} className="w-[9.4rem] shrink-0 md:w-[11rem]">
+                <PlaylistCard pl={pl} i={i} cachedIds={props.cachedIds} onOpen={() => props.onOpenPlaylist(pl.id)} onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined} />
+              </div>
+            ))}
           </Rail>
         </section>
       )}
@@ -477,7 +492,7 @@ export function Home(props: HomeProps) {
             {episodes.map((s) => {
               const pct = Math.min(100, ((s.resumePos ?? 0) / 5400) * 100);
               return (
-                <button key={s.id} onClick={() => onPlay(s, episodes.map((x) => x.id))} className="card card-hover flex items-center gap-4 p-3 text-left">
+                <button key={s.id} onClick={() => onPlay(s, episodeIds)} className="card card-hover flex items-center gap-4 p-3 text-left">
                   <Cover s={s} size={64} radius={22} playing={nowId === s.id && nowPlaying} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{s.name}</span>
@@ -539,7 +554,7 @@ export function Home(props: HomeProps) {
       </p>
     </div>
   );
-}
+});
 
 /** Декоративный глобус: меридианы, параллели и орбита — вход в поиск станций по миру. */
 function PlanetArt({ className }: { className?: string }) {

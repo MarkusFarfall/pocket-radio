@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, normalizeStationFolders } from "./db";
+import { activeDbName, db, normalizeStationFolders } from "./db";
 import { connectivity } from "./connectivity";
 import { setAppearance, useAppearance, useResolvedTheme, type ThemeMode } from "../design/theme";
 import type { OfflineItem, PlayEvent, SavedTrack, Session, Station, StationFolder } from "./types";
@@ -8,22 +8,85 @@ import { fixText } from "./text";
 import { toast } from "./toast";
 import { getMainScroller } from "./mainScroll";
 
+function sameStringArray(a?: string[], b?: string[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameStation(a: Station, b: Station): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.url === b.url &&
+    a.kind === b.kind &&
+    a.genre === b.genre &&
+    a.mood === b.mood &&
+    a.city === b.city &&
+    a.country === b.country &&
+    a.note === b.note &&
+    a.logo === b.logo &&
+    a.homepage === b.homepage &&
+    a.icon === b.icon &&
+    a.favorite === b.favorite &&
+    a.plays === b.plays &&
+    a.totalSeconds === b.totalSeconds &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt &&
+    a.lastPlayedAt === b.lastPlayedAt &&
+    a.resumePos === b.resumePos &&
+    a.resumeUpdatedAt === b.resumeUpdatedAt &&
+    a.bitrate === b.bitrate &&
+    a.demo === b.demo &&
+    a.syncId === b.syncId &&
+    a.health?.ok === b.health?.ok &&
+    a.health?.ms === b.health?.ms &&
+    a.health?.msg === b.health?.msg &&
+    a.health?.ts === b.health?.ts &&
+    sameStringArray(a.tags, b.tags) &&
+    sameStringArray(a.groupIds, b.groupIds)
+  );
+}
+
+let prevStationsDb = "";
+let prevStationsMap = new Map<string, Station>();
+
 export function useStations(): Station[] | undefined {
-  return useLiveQuery(async () =>
-    (await db.stations.toArray()).map((s) => ({
-      ...s,
-      name: fixText(s.name),
-      genre: fixText(s.genre),
-      mood: fixText(s.mood),
-      city: fixText(s.city),
-      note: fixText(s.note),
-      tags: s.tags.map(fixText),
-    })),
-  []);
+  return useLiveQuery(async () => {
+    const scope = activeDbName();
+    if (scope !== prevStationsDb) {
+      prevStationsDb = scope;
+      prevStationsMap = new Map();
+    }
+    const rows = await db.stations.toArray();
+    const nextMap = new Map<string, Station>();
+    const out = rows.map((s) => {
+      const normalized: Station = {
+        ...s,
+        name: fixText(s.name),
+        genre: fixText(s.genre),
+        mood: fixText(s.mood),
+        city: fixText(s.city),
+        note: fixText(s.note),
+        tags: s.tags.map(fixText),
+      };
+      const prev = prevStationsMap.get(s.id);
+      if (prev && sameStation(prev, normalized)) {
+        nextMap.set(s.id, prev);
+        return prev;
+      }
+      nextMap.set(s.id, normalized);
+      return normalized;
+    });
+    prevStationsMap = nextMap;
+    return out;
+  }, []);
 }
 const EMPTY_SESSIONS: Session[] = [];
 const EMPTY_EVENTS: PlayEvent[] = [];
 const EMPTY_TRACKS: SavedTrack[] = [];
+const EMPTY_OFFLINE: OfflineItem[] = [];
 
 const EMPTY_FOLDERS: StationFolder[] = [];
 /** Реестр папок каталога (settings-ключ stationFolders, новый формат { folders, updatedAt } и старый массив). */
@@ -46,7 +109,7 @@ export function useEvents(enabled = true): PlayEvent[] {
   return enabled ? (res ?? EMPTY_EVENTS) : EMPTY_EVENTS;
 }
 export function useOfflineItems(): OfflineItem[] {
-  return useLiveQuery(() => db.offline.toArray(), []) ?? [];
+  return useLiveQuery(() => db.offline.toArray(), []) ?? EMPTY_OFFLINE;
 }
 export function useSavedTracks(enabled = true): SavedTrack[] {
   const res = useLiveQuery(async () => {
@@ -56,9 +119,8 @@ export function useSavedTracks(enabled = true): SavedTrack[] {
     const ids = [...new Set(tracks.filter((track) => !track.logo).map((track) => track.stationId).filter(Boolean))];
     if (!ids.length) return tracks.map((track) => ({ ...track, title: fixText(track.title), artist: fixText(track.artist) || undefined, station: fixText(track.station) }));
 
-    const [stations, sessions, playlists] = await Promise.all([
+    const [stations, playlists] = await Promise.all([
       db.stations.bulkGet(ids),
-      db.sessions.where("stationId").anyOf(ids).toArray(),
       db.settings.where(":id").startsWith("pl:").toArray(),
     ]);
     const stationLogos = new Map<string, string>();
@@ -74,9 +136,13 @@ export function useSavedTracks(enabled = true): SavedTrack[] {
       }
     }
 
+    const stillMissing = ids.filter((id) => !stationLogos.has(id) && !playlistLogos.has(id));
     const sessionLogos = new Map<string, string>();
-    for (const session of sessions.sort((a, b) => b.endedAt - a.endedAt)) {
-      if (session.stationLogo && !sessionLogos.has(session.stationId)) sessionLogos.set(session.stationId, session.stationLogo);
+    if (stillMissing.length) {
+      const sessions = await db.sessions.where("stationId").anyOf(stillMissing).toArray();
+      for (const session of sessions.sort((a, b) => b.endedAt - a.endedAt)) {
+        if (session.stationLogo && !sessionLogos.has(session.stationId)) sessionLogos.set(session.stationId, session.stationLogo);
+      }
     }
 
     return tracks.map((track) => ({

@@ -95,7 +95,7 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
     <div
       {...long}
       data-deleting={del.deleting || undefined}
-      className={cn("del-tile tile-air group relative min-w-0 rise", className)}
+      className={cn("del-tile tile-air group relative min-w-0 rise", i >= 24 && !del.deleting && "cv-tile", className)}
       style={{
         ["--i" as string]: Math.min(i, 14),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
@@ -192,7 +192,7 @@ export const StationCompactCard = memo(function StationCompactCard({
   return (
     <div
       data-deleting={del.deleting || undefined}
-      className={cn("del-tile tile-air tile-air-compact group relative min-w-0 rise", className)}
+      className={cn("del-tile tile-air tile-air-compact group relative min-w-0 rise", i >= 24 && !del.deleting && "cv-compact", className)}
       style={{
         ["--i" as string]: Math.min(i, 18),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),

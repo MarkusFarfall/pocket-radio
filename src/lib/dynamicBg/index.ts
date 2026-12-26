@@ -1,32 +1,35 @@
 import type { DynamicBgSceneId } from "../../design/theme";
-import { createAuroraEngine } from "./auroraEngine";
-import { createPulsarEngine, PULSAR_SHAPE_NAMES } from "./pulsarEngine";
-import { createTerrainEngine, TERRAIN_CAMERA_NAMES } from "./terrainEngine";
-import { createVinylEngine } from "./vinylEngine";
 import type { DynamicSceneEngine } from "./types";
 
 export * from "./types";
 export { AudioReactiveSampler } from "./audioSampler";
-export { PULSAR_SHAPE_NAMES, TERRAIN_CAMERA_NAMES };
 
 /**
- * Единый реестр сцен динамического фона: каждая сцена — автономный WebGL-движок
- * с общей аудио-калибровкой, плавной палитрой и 4 уровнями автооптимизации качества.
+ * Единый реестр сцен динамического фона: каждая сцена подгружается отдельным чанком
+ * только при фактическом выборе.
  */
-export function createSceneEngine(
+export async function createSceneEngine(
   sceneId: DynamicBgSceneId,
   canvas: HTMLCanvasElement,
   variant: "shell" | "stage" | "preview"
-): DynamicSceneEngine {
+): Promise<DynamicSceneEngine> {
   switch (sceneId) {
-    case "pulsar":
+    case "pulsar": {
+      const { createPulsarEngine } = await import("./pulsarEngine");
       return createPulsarEngine(canvas, variant);
-    case "terrain":
+    }
+    case "terrain": {
+      const { createTerrainEngine } = await import("./terrainEngine");
       return createTerrainEngine(canvas, variant);
-    case "vinyl":
+    }
+    case "vinyl": {
+      const { createVinylEngine } = await import("./vinylEngine");
       return createVinylEngine(canvas);
+    }
     case "aurora":
-    default:
+    default: {
+      const { createAuroraEngine } = await import("./auroraEngine");
       return createAuroraEngine(canvas);
+    }
   }
 }

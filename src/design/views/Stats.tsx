@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   Award,
@@ -178,7 +178,7 @@ export interface StatsProps {
   onGoCatalog?: () => void;
 }
 
-export function Stats({ sessions, events, stations = [], onPlayStation, onGoCatalog }: StatsProps) {
+export const Stats = memo(function Stats({ sessions, events, stations = [], onPlayStation, onGoCatalog }: StatsProps) {
   const [period, setPeriod] = useState<Period>("30");
   const [windowOffset, setWindowOffset] = useState(0); // 0 = текущий период, 1 = шаг назад и т.д.
   const [metric, setMetric] = useState<Metric>("time");
@@ -1742,4 +1742,4 @@ export function Stats({ sessions, events, stations = [], onPlayStation, onGoCata
       )}
     </div>
   );
-}
+});

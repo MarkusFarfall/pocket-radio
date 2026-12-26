@@ -3,6 +3,11 @@
  * Примеры: «ÐœÑƒÐ·Ñ‹ÐºÐ°» → «Музыка», «Ðîìàíñ» → «Романс».
  */
 
+const UTF8_FATAL_DECODER = new TextDecoder("utf-8", { fatal: true });
+const WIN1251_DECODER = new TextDecoder("windows-1251");
+const PURE_ASCII_RE = /^[\x20-\x7e]*$/;
+const MULTI_SPACE_RE = /\s+/g;
+
 let cp1251Reverse: Map<string, number> | null = null;
 let cp1252Reverse: Map<string, number> | null = null;
 
@@ -11,7 +16,7 @@ function cpMap(): Map<string, number> {
   const m = new Map<string, number>();
   const bytes = new Uint8Array(256);
   for (let i = 0; i < 256; i++) bytes[i] = i;
-  const chars = new TextDecoder("windows-1251").decode(bytes);
+  const chars = WIN1251_DECODER.decode(bytes);
   Array.from(chars).forEach((c, i) => m.set(c, i));
   cp1251Reverse = m;
   return m;
@@ -67,13 +72,13 @@ function bytesCp1252(s: string): Uint8Array | null {
 }
 
 function decode1251(bytes: Uint8Array | null): string | null {
-  return bytes ? new TextDecoder("windows-1251").decode(bytes) : null;
+  return bytes ? WIN1251_DECODER.decode(bytes) : null;
 }
 
 function utf8(bytes: Uint8Array | null): string | null {
   if (!bytes) return null;
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return UTF8_FATAL_DECODER.decode(bytes);
   } catch {
     return null;
   }
@@ -81,7 +86,7 @@ function utf8(bytes: Uint8Array | null): string | null {
 
 function badness(s: string): number {
   let n = 0;
-  n += (s.match(/[�□]/g) ?? []).length * 12;
+  n += (s.match(/[\uFFFD□]/g) ?? []).length * 12;
   n += (s.match(/[ÃÂÐÑ]/g) ?? []).length * 4;
   // CP1251 bytes decoded as Latin-1 often become runs like «Íàóòèëóñ»,
   // which have no UTF-8 replacement characters or the usual «Ð/Ñ» markers.
@@ -96,18 +101,22 @@ function badness(s: string): number {
 export function fixText(raw: string | undefined | null): string {
   if (!raw) return "";
   let value = raw.replace(/\0/g, "").trim();
+  if (!value) return "";
+  if (PURE_ASCII_RE.test(value)) return value.replace(MULTI_SPACE_RE, " ");
   for (let round = 0; round < 3; round++) {
+    const curBad = badness(value);
+    if (curBad === 0) break;
     const latinBytes = bytesLatin(value);
     const utf8Candidates = [utf8(latinBytes), utf8(bytesCp1252(value)), utf8(bytesCp(value))]
       .filter((x): x is string => !!x && x !== value);
     // Prefer a valid, improving UTF-8 step before a lossy CP1251 reinterpretation.
     // Double-encoded Archive titles need two steps; greedy CP1251 scoring stranded them
     // in convincing-looking but unreadable Cyrillic after the very first step.
-    const utf8Step = utf8Candidates.find((candidate) => badness(candidate) < badness(value));
+    const utf8Step = utf8Candidates.find((candidate) => badness(candidate) < curBad);
     if (utf8Step) { value = utf8Step; continue; }
     const candidates = [decode1251(latinBytes)].filter((x): x is string => !!x && x !== value);
     let best = value;
-    let score = badness(value);
+    let score = curBad;
     for (const c of candidates) {
       const s = badness(c);
       if (s < score) {
@@ -118,7 +127,7 @@ export function fixText(raw: string | undefined | null): string {
     if (best === value) break;
     value = best;
   }
-  return value.replace(/\s+/g, " ").trim();
+  return value.replace(MULTI_SPACE_RE, " ").trim();
 }
 
 /** Выбирает самый читаемый вариант из нескольких декодировок. */

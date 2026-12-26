@@ -19,6 +19,7 @@ export function normalizeMusicSearch(value: string): string {
 
 /** The offline index, not `local: true`, is the authority on availability. No network search. */
 export function offlineLibrary(stations: Station[], playlists: Playlist[], downloads: OfflineItem[]): OfflineTrack[] {
+  if (!downloads.length) return [];
   const cached = new Map(downloads.map(d => [d.stationId, d]));
   const rows = new Map<string, OfflineTrack>();
   for (const pl of playlists) for (const item of pl.items) {

@@ -140,10 +140,10 @@ test("all four WebGL scenes draw animated frames at full detail with a 30 FPS cl
       u: 0.5, v: 0.5, nx: 0, ny: 0, presence: 0, charge: 0, scrollOffset: 0, tiltX: 0, tiltY: 0,
       orbitDeltaX: 0, orbitDeltaY: 0, zoom: 1, ripples: [],
     };
-    return ["aurora", "pulsar", "terrain", "vinyl"].map(scene => {
+    return Promise.all(["aurora", "pulsar", "terrain", "vinyl"].map(async (scene) => {
       const canvas = document.createElement("canvas");
       const sampler = new AudioReactiveSampler();
-      const engine = createSceneEngine(scene, canvas, "stage");
+      const engine = await createSceneEngine(scene as "aurora" | "pulsar" | "terrain" | "vinyl", canvas, "stage");
       const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
       if (!gl) return { scene, webgl: false };
       engine.setQuality?.(1, 3);
@@ -162,7 +162,7 @@ test("all four WebGL scenes draw animated frames at full detail with a 30 FPS cl
       const error = gl.getError();
       engine.dispose();
       return { scene, changed, error };
-    });
+    }));
   });
   for (const result of results) expect(result).toMatchObject({ changed: true, error: 0 });
 });

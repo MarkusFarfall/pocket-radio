@@ -1,22 +1,21 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
 import { Activity, CheckSquare, Download, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Playlist, Station } from "../types";
-import { checkStations } from "../../lib/health";
-import { download, exportM3U } from "../../lib/m3u";
 import { player } from "../../lib/player";
 import { Modal, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
-import { searchStations, type Found } from "../../lib/radiobrowser";
+import type { Found } from "../../lib/radiobrowser";
 import type { Draft, StationFolder } from "../../lib/types";
 import { safeStorage } from "../../lib/safeStorage";
 import { createStationFolder, deleteStationFolder, foldStations } from "../../lib/db";
 
 type CatalogViewMode = "grid" | "compact" | "list";
+const PAGE_SIZE_BY_VIEW: Record<CatalogViewMode, number> = { grid: 48, compact: 60, list: 48 };
 const CATALOG_VIEW_KEY = "pr.catalogView";
 const readCatalogView = (): CatalogViewMode => {
   try {
@@ -54,7 +53,7 @@ export interface CatalogProps extends ViewProps {
 
 type WebPhase = "idle" | "busy" | "done" | "error";
 
-export function Catalog(p: CatalogProps) {
+export const Catalog = memo(function Catalog(p: CatalogProps) {
   const playlists = p.playlists;
   const { stations, online, cachedIds, onPlay, onMore, onAdd, onDemo, nowId, nowPlaying, onFav } = p;
   const [q, setQ] = useState("");
@@ -64,6 +63,8 @@ export function Catalog(p: CatalogProps) {
     setViewState(next);
     try { safeStorage.setItem(CATALOG_VIEW_KEY, next); } catch { /* ignore */ }
   };
+  const [visibleCount, setVisibleCount] = useState(() => PAGE_SIZE_BY_VIEW[readCatalogView()]);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   useCollapseOnScroll(open, () => setOpen(false));
   const [facet, setFacet] = useState<Facet>("genre");
@@ -92,6 +93,9 @@ export function Catalog(p: CatalogProps) {
   const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead].filter(Boolean).length;
   const favCount = useMemo(() => stations.reduce((n, s) => n + (s.favorite ? 1 : 0), 0), [stations]);
   const deferredQ = useDeferredValue(q);
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE_BY_VIEW[view]);
+  }, [view, sort, deferredQ, val, facet, favOnly, hideDead, folderFilter]);
   const resetFilters = () => {
     setFavOnly(false);
     setVal(null);
@@ -189,6 +193,26 @@ export function Catalog(p: CatalogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stations, deferredQ, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
 
+  const visibleList = useMemo(() => list.slice(0, visibleCount), [list, visibleCount]);
+  const hasMore = visibleList.length < list.length;
+
+  useEffect(() => {
+    if (!hasMore) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const pageSize = PAGE_SIZE_BY_VIEW[view];
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((n) => Math.min(list.length, n + pageSize));
+        }
+      },
+      { rootMargin: "600px" }
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [hasMore, list.length, view]);
+
   const topGenres = useMemo(() => {
     const m = new Map<string, number>();
     stations.forEach((s) => s.genre && m.set(s.genre, (m.get(s.genre) ?? 0) + 1));
@@ -210,7 +234,8 @@ export function Catalog(p: CatalogProps) {
       webCtl.current = ctl;
       webQuery.current = query;
       setWeb({ phase: "busy", items: [] });
-      searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal })
+      void import("../../lib/radiobrowser")
+        .then(({ searchStations }) => searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal }))
         .then((items) => { if (!ctl.signal.aborted) setWeb({ phase: "done", items }); })
         .catch((err: unknown) => {
           if (ctl.signal.aborted) return;
@@ -222,26 +247,34 @@ export function Catalog(p: CatalogProps) {
   }, [q, list.length, p.online]);
 
   const queue = useMemo(() => list.map((s) => s.id), [list]);
-  const latestRef = useRef({ queue, onPlay, onMore, onFav });
-  latestRef.current = { queue, onPlay, onMore, onFav };
+  const latestRef = useRef({ queue, onPlay, onMore, onFav, selecting });
+  latestRef.current = { queue, onPlay, onMore, onFav, selecting };
   const handlersRef = useRef(
-    new Map<string, { s: Station; play: () => void; more: () => void; fav: () => void; togglePick: () => void }>()
+    new Map<string, { s: Station; play: () => void; more: () => void; fav: () => void; togglePick: () => void; longPress: () => void }>()
   );
 
   const getHandlers = (s: Station) => {
     let entry = handlersRef.current.get(s.id);
     if (!entry) {
+      const togglePick = () =>
+        setPicked((x) => {
+          const n = new Set(x);
+          if (n.has(s.id)) n.delete(s.id); else n.add(s.id);
+          return n;
+        });
       entry = {
         s,
         play: () => latestRef.current.onPlay(entry!.s, latestRef.current.queue),
         more: () => latestRef.current.onMore(entry!.s),
         fav: () => latestRef.current.onFav?.(entry!.s),
-        togglePick: () =>
-          setPicked((x) => {
-            const n = new Set(x);
-            if (n.has(s.id)) n.delete(s.id); else n.add(s.id);
-            return n;
-          }),
+        togglePick,
+        longPress: () => {
+          if (latestRef.current.selecting) togglePick();
+          else {
+            setSelecting(true);
+            setPicked(new Set([s.id]));
+          }
+        },
       };
       handlersRef.current.set(s.id, entry);
     } else {
@@ -267,13 +300,7 @@ export function Catalog(p: CatalogProps) {
       onMore: h.more,
       onFav: onFav ? h.fav : undefined,
       select: selecting ? { on: true, picked: picked.has(s.id), toggle: h.togglePick } : undefined,
-      onLongPress: () => {
-        if (selecting) h.togglePick();
-        else {
-          setSelecting(true);
-          setPicked(new Set([s.id]));
-        }
-      },
+      onLongPress: h.longPress,
     };
   };
   const ids = [...picked];
@@ -298,6 +325,7 @@ export function Catalog(p: CatalogProps) {
     if (!selected.length || checking) return;
     setChecking({ done: 0, total: selected.length });
     try {
+      const { checkStations } = await import("../../lib/health");
       const { done, bad } = await checkStations(selected, (prog) => setChecking({ done: prog.done, total: prog.total }));
       const ok = done - bad;
       toast(`Проверено: ${ok} отвечают${bad ? `, ${bad} недоступно` : ""}`, bad ? "info" : "ok");
@@ -308,16 +336,24 @@ export function Catalog(p: CatalogProps) {
     }
   };
 
-  const exportSelectedM3U = () => {
+  const exportSelectedM3U = async () => {
     const selected = stations.filter((s) => picked.has(s.id));
     if (!selected.length) return;
+    const { download, exportM3U } = await import("../../lib/m3u");
     download("pocket-radio-selected.m3u", exportM3U(selected), "audio/x-mpegurl");
     toast(`M3U сохранён (${selected.length})`, "ok");
   };
 
   /* ------------------------------ папки каталога ------------------------------ */
   const folders = p.folders ?? [];
-  const folderCount = (id: string) => stations.filter((s) => (s.groupIds ?? []).includes(id)).length;
+  const folderCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of stations) {
+      for (const gid of s.groupIds ?? []) m.set(gid, (m.get(gid) ?? 0) + 1);
+    }
+    return m;
+  }, [stations]);
+  const folderCount = (id: string) => folderCounts.get(id) ?? 0;
   const activeFolder = folderFilter ? folders.find((f) => f.id === folderFilter) ?? null : null;
   const pickedInFolder = activeFolder ? ids.filter((id) => (stations.find((s) => s.id === id)?.groupIds ?? []).includes(activeFolder.id)).length : 0;
 
@@ -565,7 +601,8 @@ export function Catalog(p: CatalogProps) {
                       webCtl.current?.abort();
                       webCtl.current = ctl;
                       setWeb({ phase: "busy", items: [] });
-                      searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal })
+                      void import("../../lib/radiobrowser")
+                        .then(({ searchStations }) => searchStations({ name: query, limit: 30, order: "votes", signal: ctl.signal }))
                         .then((items) => { if (!ctl.signal.aborted) setWeb({ phase: "done", items }); })
                         .catch((err: unknown) => { if (!ctl.signal.aborted) setWeb({ phase: "error", items: [], error: err instanceof Error ? err.message : "Мировой каталог не ответил" }); });
                     }}
@@ -603,18 +640,33 @@ export function Catalog(p: CatalogProps) {
             <EmptyState icon={SearchX} title={q.trim() ? "В каталоге ничего нет" : "Ничего не найдено"} text="Попробуйте другое слово, сбросьте фильтры или добавьте станцию из мирового каталога выше.">
               <button className="btn btn-ghost" onClick={() => { setQ(""); resetFilters(); }}>Сбросить всё</button>
             </EmptyState>
-          ) : view === "grid" ? (
-            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-              {list.map((s, i) => <StationTile key={s.id} {...card(s, i)} />)}
-            </div>
-          ) : view === "compact" ? (
-            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
-              {list.map((s, i) => <StationCompactCard key={s.id} {...card(s, i)} />)}
-            </div>
           ) : (
-            <div className="card divide-y divide-[var(--air-card-border)] p-1.5">
-              {list.map((s, i) => <StationRow key={s.id} {...card(s, i)} />)}
-            </div>
+            <>
+              {view === "grid" ? (
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+                  {visibleList.map((s, i) => <StationTile key={s.id} {...card(s, i)} />)}
+                </div>
+              ) : view === "compact" ? (
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+                  {visibleList.map((s, i) => <StationCompactCard key={s.id} {...card(s, i)} />)}
+                </div>
+              ) : (
+                <div className="card divide-y divide-[var(--air-card-border)] p-1.5">
+                  {visibleList.map((s, i) => <StationRow key={s.id} {...card(s, i)} />)}
+                </div>
+              )}
+              {hasMore && (
+                <div ref={sentinelRef} className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setVisibleCount((n) => Math.min(list.length, n + PAGE_SIZE_BY_VIEW[view]))}
+                  >
+                    Показать ещё (осталось {list.length - visibleList.length})
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -788,4 +840,4 @@ export function Catalog(p: CatalogProps) {
       </Modal>
     </div>
   );
-}
+});

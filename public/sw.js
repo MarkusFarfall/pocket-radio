@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v41"; // поиск/перемешивание/очистка очереди, дроп аудиофайлов и строгий M3U
+const VERSION = "v42"; // волна 2 оптимизации: чанки, виртуализация Каталога/Треков и быстрый fixText
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";

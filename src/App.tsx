@@ -5,16 +5,16 @@ import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contract
 import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
 import { MiniPlayer } from "./design/player/MiniPlayer";
-import { GlobeOverlay } from "./design/globe/GlobeOverlay";
+const GlobeOverlay = lazy(() => import("./design/globe/GlobeOverlay").then((m) => ({ default: m.GlobeOverlay })));
 // Stage — тяжёлый полноэкранный плеер, на первом кадре не нужен: ленивый чанк (аудит №27)
 import type { Stage as StageComponent } from "./design/player/Stage";
 const StageLazy = lazy(() => import("./design/player/Stage").then((m) => ({ default: m.Stage })));
 // type-only: не тянет чанк, сохраняет типы пропсов
 import { Home, HomeEmpty } from "./design/views/Home";
-import { AuthModal } from "./design/modals/Auth";
+const AuthModal = lazy(() => import("./design/modals/Auth").then((m) => ({ default: m.AuthModal })));
 import { Toasts, toast } from "./design/ui/Modal";
 import { isStaleChunkError, reloadOnceForStaleChunk } from "./design/ui/ErrorBoundary";
-import type { SceneId } from "./lib/ambient";
+import type { SceneId } from "./lib/ambientMeta";
 import { NAV } from "./design/nav";
 import { initBackNav, replaceCurrentUrl, useBackNav, useOverlayStep, useTabNav } from "./lib/appHistory";
 import { parseAppRoute, playlistToPath, tabToPath } from "./lib/appRoutes";
@@ -117,6 +117,8 @@ const RecoveryOfferModal = lazy(() => loadMiscModals().then((m) => ({ default: m
 
 const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
 const noopSubscribe = () => () => {};
+const EMPTY_STATIONS: Station[] = [];
+const EMPTY_HISTORY: PlayerSnapshot["history"] = [];
 
 function usePlayerTimeActive(active: boolean) {
   return useSyncExternalStore(active ? player.subscribeTime : noopSubscribe, player.getTime);
@@ -365,43 +367,28 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     player.setDialogOpenCheck(() => Boolean(document.querySelector('[role="dialog"]:not([data-closing="true"])')));
     player.setSurpriseRefill((excludeId, excludeUrl) => import("./lib/surprise").then((m) => m.surpriseFromCatalog(excludeId, excludeUrl)));
 
-    // Фоновый прогрев чанков соседних вкладок и модалок в простое браузера:
-    // первый рендер легче, а при клике на любую вкладку анимация .page-enter стартует мгновенно в первый же кадр.
+    // Прогреваем только чанк полноэкранного плеера в простое, чтобы он открывался и после ухода в офлайн.
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     let cancelled = false;
-    const warm = () => {
+    const warmStage = () => {
       if (cancelled) return;
-      // Медленные сети и режим экономии трафика не греем: 123 КБ gz чанков дороже первого кадра (аудит №79)
       const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
       if (conn?.saveData || /(^|-)(slow-)?2g|3g$/i.test(conn?.effectiveType ?? "")) return;
-      void Promise.allSettled([
-        loadCatalog(),
-        loadPlaylists(),
-        loadTracks(),
-        loadDiscover(),
-        loadSettings(),
-        loadStats(),
-        loadEqualizerModal(),
-        loadShareModals(),
-        loadStage(),
-        loadStationModals(),
-        loadMiscModals(),
-        import("./lib/starter"),
-      ]);
+      void loadStage();
     };
     let disarm: (() => void) | undefined;
     const arm = () => {
       if (w.requestIdleCallback) {
-        const id = w.requestIdleCallback(warm, { timeout: 4500 });
+        const id = w.requestIdleCallback(warmStage, { timeout: 3000 });
         return () => {
           cancelled = true;
           w.cancelIdleCallback?.(id);
         };
       }
-      const timer = window.setTimeout(warm, 1500);
+      const timer = window.setTimeout(warmStage, 1200);
       return () => {
         cancelled = true;
         window.clearTimeout(timer);
@@ -423,6 +410,18 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       window.removeEventListener("load", onLoad);
       disarm?.();
     };
+  }, []);
+
+  const prefetchedTabsRef = useRef(new Set<string>());
+  const prefetchTab = useCallback((id: string) => {
+    if (prefetchedTabsRef.current.has(id)) return;
+    prefetchedTabsRef.current.add(id);
+    if (id === "catalog") void loadCatalog();
+    else if (id === "playlists") void loadPlaylists();
+    else if (id === "tracks") void loadTracks();
+    else if (id === "discover") void loadDiscover();
+    else if (id === "stats") void loadStats();
+    else if (id === "settings") void loadSettings();
   }, []);
 
   // Аудит v2 A11Y-09: единый эффект заголовка документа (играющий трек не затирается сменой вкладки и наоборот)
@@ -867,9 +866,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   }, [p.station, p.fallback, savedStation]);
 
   const queueStations = useMemo<Station[]>(() => {
-    if (!p.station) return [];
+    if (!stageOpen || !p.station) return EMPTY_STATIONS;
     const all = player.queueItems();
-    if (all.length <= 1) return [];
+    if (all.length <= 1) return EMPTY_STATIONS;
     const playlistLogo = matchedPlaylist?.cover || matchedPlaylist?.follow?.art;
     const enrich = (st: Station) =>
       !st.logo && st.id.startsWith("pli:") && playlistLogo ? { ...st, logo: playlistLogo } : st;
@@ -878,7 +877,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     return playlistLogo ? ordered.map(enrich) : ordered;
     // p.queue triggers recomputation when the engine mutates its internal queue array
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.station, p.queue, matchedPlaylist]);
+  }, [stageOpen, p.station, p.queue, matchedPlaylist]);
 
   const sourceLabel = useMemo(() => {
     if (p.fallback) return p.fallback.kind === "ambient" ? p.fallback.title : `Офлайн · ${p.fallback.title}`;
@@ -894,7 +893,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   /** Похожие станции для Stage: тот же жанр/город/страна/теги, кроме текущей и уже стоящей в очереди. */
   const similarStations = useMemo<Station[]>(() => {
     const cur = activeStation;
-    if (!cur) return [];
+    if (!stageOpen || !cur) return EMPTY_STATIONS;
     const tags = new Set((cur.tags ?? []).map((t) => t.toLowerCase()).filter(Boolean));
     const genre = (cur.genre ?? "").trim().toLowerCase();
     const city = (cur.city ?? "").trim().toLowerCase();
@@ -915,7 +914,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       .sort((a, b) => b.n - a.n || (b.s.lastPlayedAt ?? 0) - (a.s.lastPlayedAt ?? 0) || b.s.plays - a.s.plays)
       .slice(0, 8)
       .map((x) => x.s);
-  }, [activeStation, stations]);
+  }, [stageOpen, activeStation, stations]);
 
   const handleGoSource = useCallback(() => {
     setStageOpen(false);
@@ -1197,8 +1196,74 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const handleOpenScan = useCallback(() => setScanOpen(true), []);
   const handleOpenHelp = useCallback(() => setHelpOpen(true), []);
   const handleOpenMore = useCallback(() => setMoreOpen(true), []);
+  const prefetchStage = useCallback(() => {
+    void loadStage();
+  }, []);
+  const handleAddToCatalog = useCallback((s: Station) => {
+    void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
+  }, []);
+  const handleRemoveFromCatalog = useCallback((s: Station) => {
+    if (player.getState().station?.id === s.id) player.setEphemeral([s]);
+    void animateDelete(stationDeleteKey(s.id), async () => {
+      await deleteStation(s.id);
+      toast(`«${s.name}» убрана из каталога`, "info", {
+        label: "Вернуть",
+        run: () => void restoreStation(s),
+      });
+    });
+  }, []);
+  const handleOpenPlaylistFromHome = useCallback((id: string) => {
+    setOpenPlaylistId(id);
+    setTab("playlists");
+  }, [setTab]);
+  const handlePlayPlaylistFromHome = useCallback((pl: Playlist) => handlePlayPlaylistItem(pl), [handlePlayPlaylistItem]);
+  const handleRemoveTrackById = useCallback((id: number) => {
+    void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id));
+  }, []);
+  const handleOpenGlobeDefault = useCallback(() => openGlobe(), [openGlobe]);
+  const handleSearchGlobe = useCallback((query: string) => openGlobe(query), [openGlobe]);
+  const handleDeleteCatalogStations = useCallback((ids: string[]) => {
+    const curId = player.getState().station?.id;
+    if (curId && ids.includes(curId)) player.stop();
+    void animateDelete(
+      ids.map(stationDeleteKey),
+      async () => {
+        // UX-пакет: массовое удаление без ConfirmDialog, но с откатом — тост «Вернуть»
+        const removed = await deleteStationsReturn(ids);
+        toast(`Удалено станций: ${ids.length}`, "info", {
+          label: "Вернуть",
+          run: () => void restoreStations(removed),
+        });
+      },
+      { staggerMs: 42 }
+    );
+  }, []);
+  const handleFavManyCb = useCallback((ids: string[], fav: boolean) => {
+    void handleFavMany(ids, fav);
+  }, [handleFavMany]);
+  const handleSavePlaylistCb = useCallback((d: { id?: string; name: string; desc: string; cover?: string | null }) => {
+    void handleSavePlaylist(d);
+  }, [handleSavePlaylist]);
+  const handleDeletePlaylistCb = useCallback((id: string) => {
+    void handleDeletePlaylist(id);
+  }, [handleDeletePlaylist]);
+  const handleRemovePlaylistItem = useCallback((plId: string, itemId: string) => {
+    void animateDelete(playlistItemDeleteKey(plId, itemId), () => removeItem(plId, itemId));
+  }, []);
+  const handleMovePlaylistItem = useCallback((plId: string, itemId: string, dir: -1 | 1) => {
+    void moveItem(plId, itemId, dir);
+  }, []);
+  const stationsRef = useRef(stations);
+  stationsRef.current = stations;
+  const handleStatsPlayStation = useCallback((s: Station) => {
+    onPlay(s, stationsRef.current.map((x) => x.id));
+  }, [onPlay]);
+  const handleGoCatalog = useCallback(() => setTab("catalog"), [setTab]);
+  const handleShowOfflinePreview = useCallback(() => setPreviewOffline(true), []);
+  const handleShowRecoveryPreview = useCallback(() => setPreviewRecovery(true), []);
 
   const eqEverOpen = useLatchedOpen(eqOpen);
+  const globeEverOpen = useLatchedOpen(globeOpen);
   const formEverOpen = useLatchedOpen(formOpen);
   const qrEverOpen = useLatchedOpen(!!qrStation);
   const scanEverOpen = useLatchedOpen(scanOpen);
@@ -1230,6 +1295,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       <AppShell
         tab={tab}
         onTab={setTab}
+        onPrefetchTab={prefetchTab}
         online={online}
         stationCount={stations.length}
         user={auth.user}
@@ -1249,6 +1315,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
               a={actions}
               onEqualizer={handleOpenEqualizer}
               onOpen={handleOpenStage}
+              onPrefetchOpen={prefetchStage}
             />
           ) : undefined
         }
@@ -1274,28 +1341,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                   playlists={playlists}
                   savedTracks={savedTracks}
                   onSurprise={onSurprise}
-                  onAddToCatalog={(s) => {
-                    void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
-                  }}
-                  onRemoveFromCatalog={(s) => {
-                    if (player.getState().station?.id === s.id) player.setEphemeral([s]);
-                    void animateDelete(stationDeleteKey(s.id), async () => {
-                      await deleteStation(s.id);
-                      toast(`«${s.name}» убрана из каталога`, "info", {
-                        label: "Вернуть",
-                        run: () => void restoreStation(s),
-                      });
-                    });
-                  }}
-                  onOpenPlaylist={(id) => {
-                    setOpenPlaylistId(id);
-                    setTab("playlists");
-                  }}
-                  onPlayPlaylist={(pl) => handlePlayPlaylistItem(pl)}
-                  onRemoveTrack={(id) =>
-                    void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))
-                  }
-                  onOpenGlobe={() => openGlobe()}
+                  onAddToCatalog={handleAddToCatalog}
+                  onRemoveFromCatalog={handleRemoveFromCatalog}
+                  onOpenPlaylist={handleOpenPlaylistFromHome}
+                  onPlayPlaylist={handlePlayPlaylistFromHome}
+                  onRemoveTrack={handleRemoveTrackById}
+                  onOpenGlobe={handleOpenGlobeDefault}
                 />
               ))}
             {tab !== "home" && (
@@ -1307,23 +1358,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     playlists={playlists}
                     folders={folders}
                     onAddDrafts={handleAddDrafts}
-                    onSearchGlobe={(query) => openGlobe(query)}
-                    onDelete={(ids) => {
-                      if (activeStation && ids.includes(activeStation.id)) player.stop();
-                      void animateDelete(
-                        ids.map(stationDeleteKey),
-                        async () => {
-                          // UX-пакет: массовое удаление без ConfirmDialog, но с откатом — тост «Вернуть»
-                          const removed = await deleteStationsReturn(ids);
-                          toast(`Удалено станций: ${ids.length}`, "info", {
-                            label: "Вернуть",
-                            run: () => void restoreStations(removed),
-                          });
-                        },
-                        { staggerMs: 42 }
-                      );
-                    }}
-                    onFavMany={(ids, fav) => void handleFavMany(ids, fav)}
+                    onSearchGlobe={handleSearchGlobe}
+                    onDelete={handleDeleteCatalogStations}
+                    onFavMany={handleFavManyCb}
                   />
                 )}
                 {tab === "tracks" && (
@@ -1332,7 +1369,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     tracks={savedTracks}
                     activeStation={activeStation}
                     playStatus={playStatus}
-                    onRemoveTrack={(id) => void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id))}
+                    onRemoveTrack={handleRemoveTrackById}
                   />
                 )}
                 {tab === "playlists" && (
@@ -1344,19 +1381,17 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     initialOpenId={openPlaylistId}
                     onOpenChange={setOpenPlaylistId}
                     onPlayItem={handlePlayPlaylistItem}
-                    onSave={(d) => void handleSavePlaylist(d)}
-                    onDelete={(id) => void handleDeletePlaylist(id)}
-                    onRemoveItem={(plId, itemId) =>
-                      void animateDelete(playlistItemDeleteKey(plId, itemId), () => removeItem(plId, itemId))
-                    }
-                    onMoveItem={(plId, itemId, dir) => void moveItem(plId, itemId, dir)}
+                    onSave={handleSavePlaylistCb}
+                    onDelete={handleDeletePlaylistCb}
+                    onRemoveItem={handleRemovePlaylistItem}
+                    onMoveItem={handleMovePlaylistItem}
                   />
                 )}
                 {tab === "discover" && (
                   <Discover
                     {...viewProps}
                     isAdded={isAddedDraft}
-                    onGlobeSearch={(query) => openGlobe(query)}
+                    onGlobeSearch={handleSearchGlobe}
                     feedSearch={feedSearch}
                     feedPersonal={feedPersonal}
                     onAddDrafts={handleAddDrafts}
@@ -1372,8 +1407,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     sessions={sessions}
                     events={events}
                     stations={stations}
-                    onPlayStation={(s) => onPlay(s, stations.map((x) => x.id))}
-                    onGoCatalog={() => setTab("catalog")}
+                    onPlayStation={handleStatsPlayStation}
+                    onGoCatalog={handleGoCatalog}
                   />
                 )}
                 {tab === "settings" && (
@@ -1386,8 +1421,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
                     onAuth={onOpenAuth}
                     onEqualizer={handleOpenEqualizer}
                     onShortcuts={handleOpenHelp}
-                    onShowOffline={() => setPreviewOffline(true)}
-                    onShowRecovery={() => setPreviewRecovery(true)}
+                    onShowOffline={handleShowOfflinePreview}
+                    onShowRecovery={handleShowRecoveryPreview}
                     onClearStations={handleClearStations}
                     onInstall={handleInstall}
                   />
@@ -1445,7 +1480,11 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       )}
 
       {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
-      <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={globePlayer} stations={stations} initialQuery={globeQuery} />
+      {globeEverOpen && (
+        <Suspense fallback={null}>
+          <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={globePlayer} stations={stations} initialQuery={globeQuery} />
+        </Suspense>
+      )}
 
       {menuEverOpen && (
         <Suspense fallback={null}>
@@ -1661,11 +1700,13 @@ function MiniPlayerConnected({
   a,
   onOpen,
   onEqualizer,
+  onPrefetchOpen,
 }: {
   sharedSnap: SharedPlayerSnap;
   a: PlayerActions;
   onOpen: (origin: DOMRect) => void;
   onEqualizer?: () => void;
+  onPrefetchOpen?: () => void;
 }) {
   const ctrl = usePlayerSelector(selectControls, shallowEqual);
   const pt = usePlayerTimeActive(!sharedSnap.isLive);
@@ -1676,7 +1717,7 @@ function MiniPlayerConnected({
       volume: ctrl.volume,
       muted: ctrl.muted,
       sleepAt: ctrl.sleepAt,
-      history: ctrl.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
+      history: EMPTY_HISTORY,
       fromCache: ctrl.fromCache,
       equalizerOn: ctrl.equalizerOn,
       rate: ctrl.rate,
@@ -1690,7 +1731,7 @@ function MiniPlayerConnected({
     }),
     [sharedSnap, ctrl, delay, pt.position, pt.duration]
   );
-  return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} />;
+  return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} onPrefetchOpen={onPrefetchOpen} />;
 }
 
 function StageConnected({
@@ -1709,7 +1750,7 @@ function StageConnected({
       volume: ctrl.volume,
       muted: ctrl.muted,
       sleepAt: ctrl.sleepAt,
-      history: ctrl.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
+      history: ctrl.history,
       fromCache: ctrl.fromCache,
       equalizerOn: ctrl.equalizerOn,
       rate: ctrl.rate,

@@ -302,7 +302,7 @@ const SHAPE_TO_INDEX: Record<Exclude<PulsarShapeMode, "auto">, number> = {
   torus: 2,
 };
 
-export const PULSAR_SHAPE_NAMES = ["Сфера", "Галактика", "Тор-узел"] as const;
+export { PULSAR_SHAPE_NAMES } from "./types";
 
 export function createPulsarEngine(
   canvas: HTMLCanvasElement,

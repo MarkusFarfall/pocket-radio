@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { scrollMainToTop } from "../../lib/mainScroll";
@@ -11,7 +11,7 @@ import { Data } from "./settings/DataSection";
 import { Device } from "./settings/DeviceSection";
 export type { SettingsProps };
 
-export function Settings(p: SettingsProps) {
+export const Settings = memo(function Settings(p: SettingsProps) {
   const [section, setSection] = useState<Section>(p.initialSection ?? "appearance");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -149,4 +149,4 @@ export function Settings(p: SettingsProps) {
       </div>
     </div>
   );
-}
+});

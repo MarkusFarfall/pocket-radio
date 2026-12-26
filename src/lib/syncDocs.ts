@@ -1,4 +1,5 @@
-import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, importJSON, setSetting, type Setting, type SyncMeta } from "./db";
+import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, setSetting, type Setting, type SyncMeta } from "./db";
+import { importJSON } from "./backup";
 import { applyPrefDoc, buildPrefDoc, buildPrefDocs } from "./syncPrefs";
 import {
   docKeyValue,

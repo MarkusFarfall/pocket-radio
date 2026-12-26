@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { activeDbName, db, exportJSON, importJSON, type ImportJSONResult, type SyncMeta } from "./db";
+import { activeDbName, db, type SyncMeta } from "./db";
+import { exportJSON, importJSON, type ImportJSONResult } from "./backup";
 import { currentUserId, getAccessToken, supabaseConfig } from "./auth/supabase";
 import { provider } from "./auth";
 import { CloudError, probeDocs, restJson, type CloudReadiness } from "./cloud";

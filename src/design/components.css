@@ -179,6 +179,8 @@
 .pop-in { animation: pop-in 0.2s var(--spring) both; }
 .fade-in { animation: fade-in 0.2s ease both; }
 .cv-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.cv-tile { content-visibility: auto; contain-intrinsic-size: auto 220px; }
+.cv-compact { content-visibility: auto; contain-intrinsic-size: auto 155px; }
 
 /* «Меньше анимаций» — настройка + системный prefers-reduced-motion */
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {

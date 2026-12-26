@@ -5,8 +5,7 @@ import type { PlayerDelay, PlayerSourceContext } from "./types";
 import type { StreamCorsProbe } from "./corsProxy";
 import type { HlsDvrController } from "./hlsDvr";
 import { cachedBlobUrl } from "../offline";
-import { fetchCddaWav, parseCddaTrackUrl } from "../cdda";
-import { parse7zTrackUrl, sevenZipCopyStreamUrl } from "../sevenZipStream";
+import { parse7zTrackUrl, sevenZipCopyStreamUrl } from "../sevenZipUrl";
 import { connectivity } from "../connectivity";
 import { isLanUrl, mixedContentRisk } from "../templates";
 import { RETRY_BACKOFF_MS } from "../net/backoff";
@@ -210,16 +209,20 @@ export class StreamSourceController {
       } else if (/^https?:\/\/local\.pocket-radio\.invalid\//i.test(st.url)) {
         env.onMissingLocalFile(st, my);
         throw new DOMException("Missing local device file", "AbortError");
-      } else if (parseCddaTrackUrl(st.url)) {
-        const controller = new AbortController();
-        this.loadAbort = controller;
-        try {
-          const wav = await fetchCddaWav(st.url, controller.signal);
-          if (my !== env.getToken()) return;
-          this.blobUrl = URL.createObjectURL(wav);
-          url = this.blobUrl;
-        } finally {
-          if (this.loadAbort === controller) this.loadAbort = null;
+      } else if (st.url.includes("pocket-radio-cdda=")) {
+        const { fetchCddaWav, parseCddaTrackUrl } = await import("../cdda");
+        if (my !== env.getToken()) return;
+        if (parseCddaTrackUrl(st.url)) {
+          const controller = new AbortController();
+          this.loadAbort = controller;
+          try {
+            const wav = await fetchCddaWav(st.url, controller.signal);
+            if (my !== env.getToken()) return;
+            this.blobUrl = URL.createObjectURL(wav);
+            url = this.blobUrl;
+          } finally {
+            if (this.loadAbort === controller) this.loadAbort = null;
+          }
         }
       } else {
         const szRef = parse7zTrackUrl(st.url);

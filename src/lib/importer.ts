@@ -1,4 +1,5 @@
-import { addMany, importJSON } from "./db";
+import { addMany } from "./db";
+import { importJSON } from "./backup";
 import { markSyncAll } from "./syncBus";
 import { parseM3U } from "./m3u";
 import { validUrl } from "./templates";

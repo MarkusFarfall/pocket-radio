@@ -167,7 +167,7 @@ function VolumePopoverButton({
  */
 const MINI_SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75] as const;
 
-export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; className?: string }) {
+export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, onPrefetchOpen, className }: { p: PlayerSnapshot; a: PlayerActions; onOpen: (origin: DOMRect) => void; onEqualizer?: () => void; onPrefetchOpen?: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const compact = useCompactPlayer();
   const hardwareVolumeOnly = useHardwareVolumeOnly();
@@ -279,6 +279,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       >
         <button
           type="button"
+          onPointerEnter={onPrefetchOpen}
+          onFocus={onPrefetchOpen}
           onClick={open}
           aria-label="Открыть плеер"
           title={`${s.name} — открыть полноэкранный плеер`}
@@ -357,7 +359,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      <button type="button" onClick={open} aria-label="Открыть плеер" className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
+      <button type="button" onPointerEnter={onPrefetchOpen} onFocus={onPrefetchOpen} onClick={open} aria-label="Открыть плеер" className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
         <div className="relative">
           <Cover s={s} size={46} radius={26} playing={playing} className="transition-transform duration-500 group-hover:scale-105" />
           {playing && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-tint text-tint-ink ring-2 ring-[var(--island-bg)]"><i className="live-dot !h-1.5 !w-1.5" /></span>}
@@ -449,7 +451,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
 
       {onEqualizer && <button type="button" className="island-btn hidden lg:grid" aria-label="Эквалайзер" onClick={onEqualizer}><SlidersHorizontal size={18} /></button>}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0" aria-label="Свернуть в мини-капсулу" title="Свернуть в мини-капсулу" onClick={() => setCompactPlayer(true)}><Minimize2 size={17} /></button>
-      <button type="button" className="island-btn hidden lg:grid" aria-label="Развернуть плеер" title="Полноэкранный плеер" onClick={open}><ChevronUp size={20} /></button>
+      <button type="button" className="island-btn hidden lg:grid" aria-label="Развернуть плеер" title="Полноэкранный плеер" onPointerEnter={onPrefetchOpen} onFocus={onPrefetchOpen} onClick={open}><ChevronUp size={20} /></button>
 
       {/* лента эфира / перематываемый прогресс подкаста и музыки */}
       <div className="absolute inset-x-4 bottom-[1px] text-accent dark:text-tint lg:inset-x-5">

@@ -1,18 +1,33 @@
-import { useEffect, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useState } from "react";
 import { cn } from "../../utils/cn";
 import type { FeedContentFilter } from "../../lib/infiniteFeed";
 import { InfiniteFeed } from "./InfiniteFeedView";
 import { PageHeader } from "../ui/primitives";
 import { safeStorage } from "../../lib/safeStorage";
 import { TABS, readInitialDiscoverTab, type DiscoverProps, type Sub } from "./discover/types";
-import { Packs } from "./discover/PacksTab";
-import { WebSearch } from "./discover/WebSearchTab";
-import { Podcasts } from "./discover/PodcastsTab";
-import { Collections } from "./discover/CollectionsTab";
-import { M3U } from "./discover/M3UTab";
 export type { DiscoverProps };
 
-export function Discover(p: DiscoverProps) {
+const loadPacks = () => import("./discover/PacksTab").then((m) => ({ default: m.Packs }));
+const loadWebSearch = () => import("./discover/WebSearchTab").then((m) => ({ default: m.WebSearch }));
+const loadPodcasts = () => import("./discover/PodcastsTab").then((m) => ({ default: m.Podcasts }));
+const loadCollections = () => import("./discover/CollectionsTab").then((m) => ({ default: m.Collections }));
+const loadM3U = () => import("./discover/M3UTab").then((m) => ({ default: m.M3U }));
+
+const Packs = lazy(loadPacks);
+const WebSearch = lazy(loadWebSearch);
+const Podcasts = lazy(loadPodcasts);
+const Collections = lazy(loadCollections);
+const M3U = lazy(loadM3U);
+
+function prefetchSub(id: Sub) {
+  if (id === "packs") void loadPacks();
+  else if (id === "search") void loadWebSearch();
+  else if (id === "podcasts") void loadPodcasts();
+  else if (id === "collections") void loadCollections();
+  else if (id === "playlists") void loadM3U();
+}
+
+export const Discover = memo(function Discover(p: DiscoverProps) {
   const [sub, setSub] = useState<Sub>(readInitialDiscoverTab);
   const [feedPreset, setFeedPreset] = useState<FeedContentFilter>("all");
 
@@ -48,6 +63,8 @@ export function Discover(p: DiscoverProps) {
               type="button"
               role="tab"
               aria-selected={active}
+              onPointerEnter={() => prefetchSub(id)}
+              onFocus={() => prefetchSub(id)}
               onClick={() => {
                 if (id === "feed") setFeedPreset("all");
                 setSub(id);
@@ -95,6 +112,8 @@ export function Discover(p: DiscoverProps) {
               role="tab"
               aria-selected={sub === id}
               className="seg-btn !px-2.5 md:!text-[0.78rem] lg:!px-4.5 lg:!text-[0.85rem] xl:!px-3 xl:!text-[0.8rem]"
+              onPointerEnter={() => prefetchSub(id)}
+              onFocus={() => prefetchSub(id)}
               onClick={() => {
                 if (id === "feed") setFeedPreset("all");
                 setSub(id);
@@ -119,12 +138,16 @@ export function Discover(p: DiscoverProps) {
             personalSeeds={p.feedPersonal}
           />
         )}
-        {sub === "packs" && <Packs {...p} />}
-        {sub === "search" && <WebSearch {...p} />}
-        {sub === "podcasts" && <Podcasts {...p} onOpenFeed={() => jumpToFeed("podcasts")} />}
-        {sub === "collections" && <Collections {...p} onOpenFeed={() => jumpToFeed("music")} />}
-        {sub === "playlists" && <M3U {...p} />}
+        {sub !== "feed" && (
+          <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Загрузка…</div>}>
+            {sub === "packs" && <Packs {...p} />}
+            {sub === "search" && <WebSearch {...p} />}
+            {sub === "podcasts" && <Podcasts {...p} onOpenFeed={() => jumpToFeed("podcasts")} />}
+            {sub === "collections" && <Collections {...p} onOpenFeed={() => jumpToFeed("music")} />}
+            {sub === "playlists" && <M3U {...p} />}
+          </Suspense>
+        )}
       </div>
     </div>
   );
-}
+});

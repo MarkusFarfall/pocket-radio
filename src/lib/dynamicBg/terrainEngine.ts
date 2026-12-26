@@ -1121,4 +1121,4 @@ export function createTerrainEngine(
   };
 }
 
-export const TERRAIN_CAMERA_NAMES = ["Классический полёт", "Бреющий вираж", "Высокая панорама"] as const;
+export { TERRAIN_CAMERA_NAMES } from "./types";

@@ -6,7 +6,6 @@ export { itemStationId, itemToStation, loadProgress } from "./playlistModel";
 import { player } from "./player";
 import { connectivity } from "./connectivity";
 import { downloadVod, reconcileOfflineCache, removeVod } from "./offline";
-import { exportM3U } from "./m3u";
 import { isLanUrl, uid } from "./templates";
 import { gotoPlaylist } from "./picker";
 import { toast } from "./toast";
@@ -43,20 +42,105 @@ export const localUrl = (itemId: string) => `https://local.pocket-radio.invalid/
 
 /* ------------------------------------ хранилище ------------------------------------ */
 
+let prevPlDb = "";
+let prevPlCache = new Map<string, { raw: Playlist; normalized: Playlist }>();
+
+function sameRawFollow(a?: PlaylistFollow, b?: PlaylistFollow): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.showId !== b.showId ||
+    a.country !== b.country ||
+    a.name !== b.name ||
+    a.artist !== b.artist ||
+    a.art !== b.art ||
+    a.genre !== b.genre ||
+    a.checkedAt !== b.checkedAt ||
+    a.autoCheck !== b.autoCheck ||
+    a.autoDownload !== b.autoDownload
+  ) {
+    return false;
+  }
+  const au = a.unseenIds;
+  const bu = b.unseenIds;
+  if (au === bu) return true;
+  if (!au || !bu || au.length !== bu.length) return false;
+  for (let i = 0; i < au.length; i++) if (au[i] !== bu[i]) return false;
+  return true;
+}
+
+function sameRawPlaylist(a: Playlist, b: Playlist): boolean {
+  if (
+    a.id !== b.id ||
+    a.name !== b.name ||
+    a.desc !== b.desc ||
+    a.cover !== b.cover ||
+    a.createdAt !== b.createdAt ||
+    a.updatedAt !== b.updatedAt ||
+    !sameRawFollow(a.follow, b.follow)
+  ) {
+    return false;
+  }
+  const ai = a.items ?? [];
+  const bi = b.items ?? [];
+  if (ai.length !== bi.length) return false;
+  for (let i = 0; i < ai.length; i++) {
+    const x = ai[i];
+    const y = bi[i];
+    if (
+      x.id !== y.id ||
+      x.title !== y.title ||
+      x.subtitle !== y.subtitle ||
+      x.url !== y.url ||
+      x.kind !== y.kind ||
+      x.logo !== y.logo ||
+      x.duration !== y.duration ||
+      x.size !== y.size ||
+      x.date !== y.date ||
+      x.album !== y.album ||
+      x.genre !== y.genre ||
+      x.note !== y.note ||
+      x.local !== y.local ||
+      x.addedAt !== y.addedAt
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function loadAll(): Promise<Playlist[]> {
+  const scope = activeDbName();
+  if (scope !== prevPlDb) {
+    prevPlDb = scope;
+    prevPlCache = new Map();
+  }
   const rows = await db.settings.where(":id").startsWith(PL).toArray();
+  const rawByKey = new Map<string, Playlist>();
+  const nextCache = new Map<string, { raw: Playlist; normalized: Playlist }>();
   const lists = rows
-    .map((r) => normalizePlaylist(r.value as Playlist))
+    .map((r) => {
+      const rawVal = r.value as Playlist;
+      rawByKey.set(r.key, rawVal);
+      const hit = prevPlCache.get(rawVal.id);
+      if (hit && sameRawPlaylist(hit.raw, rawVal)) {
+        nextCache.set(rawVal.id, hit);
+        return hit.normalized;
+      }
+      const normalized = normalizePlaylist(rawVal);
+      nextCache.set(rawVal.id, { raw: rawVal, normalized });
+      return normalized;
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt);
+  prevPlCache = nextCache;
   // Старые плейлисты получают одну главную обложку с первого трека и пытаются сохранить её локально.
   for (const p of lists) {
     if (!p.cover) scheduleCoverLookup(p);
     if (!p.cover || coverMigrations.has(p.id)) continue;
-    const raw = rows.find((r) => r.key === PL + p.id)?.value as Playlist | undefined;
+    const raw = rawByKey.get(PL + p.id);
     if (raw?.cover) continue;
     coverMigrations.add(p.id);
     const candidate = p.cover;
-    const scope = activeDbName();
     // loadAll может вызываться внутри Dexie liveQuery; откладываем запись до закрытия read-транзакции.
     setTimeout(() => {
       if (scope !== activeDbName()) {
@@ -364,7 +448,8 @@ export function playlistSeconds(p: Pick<Playlist, "items">): number {
   return p.items.reduce((a, i) => a + (i.duration ?? 0), 0);
 }
 
-export function exportPlaylistM3U(p: Playlist): string {
+export async function exportPlaylistM3U(p: Playlist): Promise<string> {
+  const { exportM3U } = await import("./m3u");
   return exportM3U(p.items.filter((i) => !isLocalItem(i)).map((i) => itemToStation(i)));
 }
 

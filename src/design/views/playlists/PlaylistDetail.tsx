@@ -1,10 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, LocateFixed, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Playlist, PlaylistItem } from "../../types";
 import { playlistItemDeleteKey, useDeleteMotion } from "../../../lib/deleteMotion";
-import { relinkLocalFile, relinkLocalFilesBatch } from "../../../lib/localFiles";
-import { download as downloadFile } from "../../../lib/m3u";
 import { cancelDownloads, downloadable, downloadItems, exportPlaylistM3U, isLocalItem, isMissingLocalItem, itemStationId, playableOffline, refreshFollow, removeOffline, useDownloads } from "../../../lib/playlists";
 import { Cover } from "../../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../../ui/Modal";
@@ -98,18 +96,21 @@ export function PlaylistDetail({
     }
   };
   // Плейлист собран из релизов Archive.org? Показываем ссылку на страницу-источник.
-  const archiveSourceId = pl.items
-    .map((i) => /archive\.org\/download\/([^/]+)\//i.exec(i.url ?? "")?.[1] ?? "")
-    .find(Boolean) || null;
-  const archiveSourceName = archiveSourceId
-    ? (() => {
-        try {
-          return decodeURIComponent(archiveSourceId);
-        } catch {
-          return archiveSourceId;
-        }
-      })()
-    : null;
+  const archiveSourceId = useMemo(() => {
+    for (const i of pl.items) {
+      const m = /archive\.org\/download\/([^/]+)\//i.exec(i.url ?? "");
+      if (m?.[1]) return m[1];
+    }
+    return null;
+  }, [pl.items]);
+  const archiveSourceName = useMemo(() => {
+    if (!archiveSourceId) return null;
+    try {
+      return decodeURIComponent(archiveSourceId);
+    } catch {
+      return archiveSourceId;
+    }
+  }, [archiveSourceId]);
   const [actions, setActions] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -124,18 +125,19 @@ export function PlaylistDetail({
   const targetRelinkItemRef = useRef<PlaylistItem | null>(null);
   const dl = useDownloads();
 
-  const total = pl.items.reduce((a, i) => a + (i.duration ?? 0), 0);
-  const plOfflineBytes = pl.items.reduce(
-    (sum, it) => sum + (offlineSizeByStationId.get(itemStationId(it.id)) ?? 0),
-    0
+  const total = useMemo(() => pl.items.reduce((a, i) => a + (i.duration ?? 0), 0), [pl.items]);
+  const plOfflineBytes = useMemo(
+    () => pl.items.reduce((sum, it) => sum + (offlineSizeByStationId.get(itemStationId(it.id)) ?? 0), 0),
+    [pl.items, offlineSizeByStationId]
   );
   const missingLocals = useMemo(
     () => pl.items.filter((i) => isMissingLocalItem(i, cachedIds)),
     [pl.items, cachedIds]
   );
 
+  const deferredQ = useDeferredValue(q);
   const items = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const needle = deferredQ.trim().toLowerCase();
     const filtered = pl.items.filter((i) => {
       if (itemFilter === "offline" && !playableOffline(i, cachedIds)) return false;
       if (itemFilter === "not_offline" && playableOffline(i, cachedIds)) return false;
@@ -152,7 +154,7 @@ export function PlaylistDetail({
       if (itemSort === "date") return (b.date ? Date.parse(b.date) || 0 : b.addedAt) - (a.date ? Date.parse(a.date) || 0 : a.addedAt);
       return 0;
     });
-  }, [pl.items, q, itemFilter, itemSort, cachedIds, reorder]);
+  }, [pl.items, deferredQ, itemFilter, itemSort, cachedIds, reorder]);
 
   const listRef = useRef<HTMLUListElement>(null);
   // 600+ треков не должны монтироваться целиком: окно видимых строк + распорки.
@@ -208,6 +210,7 @@ export function PlaylistDetail({
     if (!file || !target) return;
     setRelinking(true);
     try {
+      const { relinkLocalFile } = await import("../../../lib/localFiles");
       const ok = await relinkLocalFile(target, file);
       if (ok) toast(`Файл привязан к «${target.title}» — теперь играет офлайн`, "ok");
     } finally {
@@ -217,9 +220,11 @@ export function PlaylistDetail({
 
   const handleRelinkMany = async (files: FileList | null) => {
     if (!files || files.length === 0 || !missingLocals.length) return;
+    const pickedFiles = Array.from(files);
     setRelinking(true);
     try {
-      const { linked, unmatched } = await relinkLocalFilesBatch(missingLocals, Array.from(files));
+      const { relinkLocalFilesBatch } = await import("../../../lib/localFiles");
+      const { linked, unmatched } = await relinkLocalFilesBatch(missingLocals, pickedFiles);
       if (linked > 0) {
         toast(
           `Привязано треков: ${linked} из ${missingLocals.length}${unmatched ? ` (не совпало файлов: ${unmatched})` : ""}`,
@@ -268,13 +273,14 @@ export function PlaylistDetail({
     toast(removed > 0 ? `Удалено загрузок: ${removed}` : "Скачанных файлов нет", "info");
   };
 
-  const handleExportM3U = () => {
+  const handleExportM3U = async () => {
     setActions(false);
-    const m3u = exportPlaylistM3U(pl);
+    const m3u = await exportPlaylistM3U(pl);
     if (!m3u.trim()) {
       toast("Локальные файлы с устройства не экспортируются в M3U", "info");
       return;
     }
+    const { download: downloadFile } = await import("../../../lib/m3u");
     downloadFile(`${pl.name.replace(/[^\p{L}\p{N}_-]+/gu, "-") || "playlist"}.m3u`, m3u, "audio/x-mpegurl");
     toast("M3U сохранён", "ok");
   };

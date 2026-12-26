@@ -1,6 +1,5 @@
 import { activeDbName, db } from "./db";
 import type { OfflineItem, Station } from "./types";
-import { fetchCddaWav, parseCddaTrackUrl } from "./cdda";
 
 const CACHE = "radio-audio-v1";
 // Cache.put and the IndexedDB index are separate transactions. Reconciliation must
@@ -200,11 +199,14 @@ export async function downloadVod(station: Station, onProgress: (loaded: number,
 }
 async function saveVod(station: Station, onProgress: (loaded: number, total: number) => void, signal: AbortSignal | undefined, scope: string) {
   if (!cacheSupported()) throw new Error("Cache API недоступен в этом браузере");
-  if (parseCddaTrackUrl(station.url)) {
-    const wav = await fetchCddaWav(station.url, signal, onProgress);
-    assertScope(scope);
-    await putOfflineBlob(station.id, station.url, wav, "audio/wav", wav.size);
-    return wav.size;
+  if (station.url.includes("pocket-radio-cdda=")) {
+    const { fetchCddaWav, parseCddaTrackUrl } = await import("./cdda");
+    if (parseCddaTrackUrl(station.url)) {
+      const wav = await fetchCddaWav(station.url, signal, onProgress);
+      assertScope(scope);
+      await putOfflineBlob(station.id, station.url, wav, "audio/wav", wav.size);
+      return wav.size;
+    }
   }
   const res = await fetch(station.url, { mode: "cors", signal });
   assertScope(scope);

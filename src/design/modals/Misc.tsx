@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, CloudOff, Cloud, Download, Globe2, PencilLine, Plus, Play, QrCode, Wifi } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { Playlist, Station } from "../types";
-import { SCENES, type SceneId } from "../../lib/ambient";
+import { SCENES, type SceneId } from "../../lib/ambientMeta";
 import { playableOffline } from "../../lib/playlists";
 import { Cover } from "../ui/Cover";
 import { Modal } from "../ui/Modal";

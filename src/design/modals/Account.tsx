@@ -5,7 +5,7 @@ import type { AuthUser } from "../types";
 import { Modal, toast } from "../ui/Modal";
 import { Avatar } from "../ui/primitives";
 import { useAuth } from "../../lib/auth/AuthContext";
-import { exportJSON } from "../../lib/db";
+import { exportJSON } from "../../lib/backup";
 import { importFile } from "../../lib/importer";
 import { download } from "../../lib/m3u";
 import { getStockAvatar } from "../../lib/avatars";

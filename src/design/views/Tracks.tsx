@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2 } from "lucide-react";
 import { saveTrack } from "../../lib/db";
-import { player, usePlayer, usePlayerTime } from "../../lib/player";
+import { player, shallowEqual, usePlayerSelector, usePlayerTime, type PlayerState } from "../../lib/player";
 import { artistOfMeta } from "../../lib/text";
 import { setInlinePlayer } from "../../lib/inlinePlayer";
 import { itemStationId, itemToStation } from "../../lib/playlistModel";
@@ -63,8 +63,11 @@ function AlbumCover({ album, size = 52 }: { album: Album; size?: number }) {
   );
 }
 
+const selectTracksPlayer = (s: PlayerState) => ({ status: s.status, meta: s.meta });
+const selectReleaseModalPlayer = (s: PlayerState) => ({ station: s.station, status: s.status, isLive: s.isLive });
+
 /** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском и добавлением. */
-export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
+export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -74,6 +77,11 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   const [savedTitles, setSavedTitles] = useState<Set<string>>(new Set());
   const searchFor = useRef<AbortController | null>(null);
   const albumFor = useRef<AbortController | null>(null);
+  const savedListRef = useRef<HTMLUListElement>(null);
+  const sortedTracks = useMemo(() => [...tracks].sort((a, b) => b.ts - a.ts), [tracks]);
+  const savedVirtualOn = sortedTracks.length > 40;
+  const savedVirtual = useVirtualWindow(savedListRef, sortedTracks.length, 64, savedVirtualOn);
+  const visibleSavedTracks = savedVirtualOn ? sortedTracks.slice(savedVirtual.start, savedVirtual.end) : sortedTracks;
   // зеркало opened для колбэков без перезависимостей (inspect)
   const openedRef = useRef<Record<string, AlbumRowState>>({});
   useEffect(() => {
@@ -81,7 +89,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
   }, [opened]);
   const [modalAlbum, setModalAlbum] = useState<Album | null>(null);
 
-  const pState = usePlayer();
+  const pState = usePlayerSelector(selectTracksPlayer, shallowEqual);
   const npArtist = artistOfMeta(pState.meta);
   const p: "idle" | "loading" | "playing" | "paused" | "error" =
     pState.status === "buffering" ? "loading" : pState.status;
@@ -387,12 +395,13 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
             text="Нажмите «В треки» в плеере во время эфира, добавьте трек из раздела «Найти» — или найдите его на Archive.org и сохраните прямо здесь."
           />
         ) : (
-          <div className="card divide-y divide-line overflow-hidden">
-            {[...tracks]
-              .sort((a, b) => b.ts - a.ts)
-              .map((t) => (
+          <ul ref={savedListRef} className="card divide-y divide-line overflow-hidden">
+            {savedVirtualOn && savedVirtual.padTop > 0 && (
+              <li aria-hidden data-pad="1" style={{ height: savedVirtual.padTop, border: 0 }} />
+            )}
+            {visibleSavedTracks.map((t) => (
+              <li key={t.id ?? `${t.title}:${t.ts}`}>
                 <SavedTrackRowView
-                  key={t.id ?? `${t.title}:${t.ts}`}
                   t={t}
                   current={currentSid === `trk:${t.id ?? t.title}`}
                   playing={currentSid === `trk:${t.id ?? t.title}` && p === "playing"}
@@ -401,8 +410,12 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
                   onFind={() => void findForTrack(t)}
                   onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
                 />
-              ))}
-          </div>
+              </li>
+            ))}
+            {savedVirtualOn && savedVirtual.padBottom > 0 && (
+              <li aria-hidden data-pad="1" style={{ height: savedVirtual.padBottom, border: 0 }} />
+            )}
+          </ul>
         )}
       </section>
 
@@ -418,7 +431,7 @@ export function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksV
       />
     </div>
   );
-}
+});
 
 /* ------------------------------ модалка релиза ------------------------------ */
 
@@ -443,7 +456,7 @@ function ReleaseModal({
   const [selecting, setSelecting] = useState(false);
   const fallbackAlbum: Album = { id: "", title: "", creator: "", year: "", downloads: 0 };
   const cover = useAlbumCover(album ?? fallbackAlbum);
-  const snap = usePlayer();
+  const snap = usePlayerSelector(selectReleaseModalPlayer, shallowEqual);
   // Пока модалка открыта — звук живёт здесь, мини-остров прячется.
   useEffect(() => {
     if (!album) return;

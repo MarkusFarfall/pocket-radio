@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { importFile } from "./importer";
 import { toast } from "./toast";
 
 const SUPPORTED_DROP_RE = /\.(?:m3u8?|pls|json)$/i;
@@ -40,7 +39,10 @@ export function useFileDrop(onAudioFiles?: (files: File[]) => void | Promise<voi
         if (files.length) toast("Поддерживаются аудиофайлы (MP3, FLAC, WAV, M4A, OGG) и плейлисты M3U, PLS, JSON", "info");
         return;
       }
-      for (const f of playlistFiles) await importFile(f);
+      if (playlistFiles.length) {
+        const { importFile } = await import("./importer");
+        for (const f of playlistFiles) await importFile(f);
+      }
       if (audioFiles.length && onAudioRef.current) await onAudioRef.current(audioFiles);
     };
     window.addEventListener("dragenter", enter);

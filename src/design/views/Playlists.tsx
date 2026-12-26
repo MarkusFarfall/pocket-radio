@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
 import { Disc3, Filter, FolderPlus, Grid3x3, ImagePlus, LayoutGrid, List, ListMusic, Loader2, Mic2, Plus, SearchX, Upload, X } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -6,8 +6,7 @@ import type { Playlist } from "../types";
 import { dropStep, pushStep, replaceCurrentUrl, useOverlayStep } from "../../lib/appHistory";
 import { playlistToPath, tabToPath } from "../../lib/appRoutes";
 import { imageFileToDataUrl } from "../../lib/images";
-import { addLocalFiles } from "../../lib/localFiles";
-import { offlineLibrary, normalizeMusicSearch } from "../../lib/offlineLibrary";
+import { offlineLibrary, normalizeMusicSearch, type OfflineTrack } from "../../lib/offlineLibrary";
 import { addItems, createPlaylist, downloadable, isLocalItem, playlistSeconds } from "../../lib/playlists";
 import { Modal, toast } from "../ui/Modal";
 import { PlCover, PlaylistCard, PlaylistCompactCard, PlaylistRow, isPodcast, missingLocalCount, offlineCount } from "../ui/Playlist";
@@ -25,8 +24,10 @@ import {
   readSaved,
   type PlaylistsProps,
 } from "./playlists/shared";
-import { OfflineHub } from "./playlists/OfflineHub";
 import { PlaylistDetail } from "./playlists/PlaylistDetail";
+const OfflineHub = lazy(() => import("./playlists/OfflineHub").then((m) => ({ default: m.OfflineHub })));
+const EMPTY_OFFLINE_TRACKS: OfflineTrack[] = [];
+const EMPTY_PLAYLISTS: Playlist[] = [];
 export type { PlaylistsProps };
 
 type PlaylistsViewMode = "grid" | "compact" | "list";
@@ -72,7 +73,7 @@ function matchLength(pl: Playlist, l: LengthFilter): boolean {
   return true;
 }
 
-export function Playlists(p: PlaylistsProps) {
+export const Playlists = memo(function Playlists(p: PlaylistsProps) {
   const { playlists, stations, offlineItems = [], go, nowId, nowItemId, nowPlaying, cachedIds } = p;
   const [section, setSectionState] = useState<PlaylistsSection>(() =>
     readSaved(PLAYLISTS_SECTION_KEY, ["playlists", "offline"] as const, "playlists")
@@ -85,6 +86,7 @@ export function Playlists(p: PlaylistsProps) {
 
   // Фильтры и сортировка плейлистов (сохраняются между переходами и перезагрузками)
   const [q, setQ] = useState("");
+  const deferredQ = useDeferredValue(q);
   const [typeFilter, setTypeFilterState] = useState<TypeFilter>(() =>
     readSaved(PLAYLISTS_TYPE_KEY, ["all", "music", "podcast", "radio", "local", "follow"] as const, "all")
   );
@@ -173,8 +175,8 @@ export function Playlists(p: PlaylistsProps) {
   }, [section]);
 
   const offlineTracks = useMemo(
-    () => offlineLibrary(stations, playlists, offlineItems),
-    [stations, playlists, offlineItems]
+    () => (open || !offlineItems.length ? EMPTY_OFFLINE_TRACKS : offlineLibrary(stations, playlists, offlineItems)),
+    [open, stations, playlists, offlineItems]
   );
 
   const offlineSizeByStationId = useMemo(
@@ -197,32 +199,35 @@ export function Playlists(p: PlaylistsProps) {
     setLengthFilter("any");
   };
 
-  const typeCounts = useMemo(
-    () => ({
+  const gridActive = !open && section === "playlists";
+
+  const typeCounts = useMemo(() => {
+    if (!gridActive) return { all: playlists.length, music: 0, podcast: 0, radio: 0, local: 0, follow: 0 };
+    return {
       all: playlists.length,
       music: playlists.filter((pl) => matchPlaylistType(pl, "music")).length,
       podcast: playlists.filter((pl) => matchPlaylistType(pl, "podcast")).length,
       radio: playlists.filter((pl) => matchPlaylistType(pl, "radio")).length,
       local: playlists.filter((pl) => matchPlaylistType(pl, "local")).length,
       follow: playlists.filter((pl) => matchPlaylistType(pl, "follow")).length,
-    }),
-    [playlists]
-  );
+    };
+  }, [gridActive, playlists]);
 
-  const readinessCounts = useMemo(
-    () => ({
+  const readinessCounts = useMemo(() => {
+    if (!gridActive) return { any: playlists.length, has_offline: 0, full_offline: 0, pending_dl: 0, other_device: 0, empty: 0 };
+    return {
       any: playlists.length,
       has_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "has_offline", cachedIds)).length,
       full_offline: playlists.filter((pl) => matchOfflineReadiness(pl, "full_offline", cachedIds)).length,
       pending_dl: playlists.filter((pl) => matchOfflineReadiness(pl, "pending_dl", cachedIds)).length,
       other_device: playlists.filter((pl) => matchOfflineReadiness(pl, "other_device", cachedIds)).length,
       empty: playlists.filter((pl) => matchOfflineReadiness(pl, "empty", cachedIds)).length,
-    }),
-    [playlists, cachedIds]
-  );
+    };
+  }, [gridActive, playlists, cachedIds]);
 
   const visible = useMemo(() => {
-    const needle = normalizeMusicSearch(q);
+    if (!gridActive) return EMPTY_PLAYLISTS;
+    const needle = normalizeMusicSearch(deferredQ);
     const words = needle.split(" ").filter(Boolean);
     const filtered = playlists.filter((pl) => {
       if (!matchPlaylistType(pl, typeFilter)) return false;
@@ -241,21 +246,29 @@ export function Playlists(p: PlaylistsProps) {
       return words.every((w) => hay.includes(w));
     });
 
+    if (sort === "duration") {
+      const durMap = new Map(filtered.map((pl) => [pl.id, playlistSeconds(pl)]));
+      return [...filtered].sort((a, b) => (durMap.get(b.id) ?? 0) - (durMap.get(a.id) ?? 0) || b.items.length - a.items.length);
+    }
+    if (sort === "offline") {
+      const offMap = new Map(filtered.map((pl) => [pl.id, offlineCount(pl, cachedIds)]));
+      return [...filtered].sort((a, b) => (offMap.get(b.id) ?? 0) - (offMap.get(a.id) ?? 0) || b.updatedAt - a.updatedAt);
+    }
     return [...filtered].sort((a, b) => {
       if (sort === "name") return a.name.localeCompare(b.name, "ru");
       if (sort === "tracks") return b.items.length - a.items.length || b.updatedAt - a.updatedAt;
-      if (sort === "duration") return playlistSeconds(b) - playlistSeconds(a) || b.items.length - a.items.length;
-      if (sort === "offline") return offlineCount(b, cachedIds) - offlineCount(a, cachedIds) || b.updatedAt - a.updatedAt;
       if (sort === "created") return b.createdAt - a.createdAt;
       return b.updatedAt - a.updatedAt;
     });
-  }, [playlists, cachedIds, q, typeFilter, readiness, lengthFilter, sort]);
+  }, [gridActive, playlists, cachedIds, deferredQ, typeFilter, readiness, lengthFilter, sort]);
 
   const handleLocalAudioPick = async (files: FileList | null, targetPlaylistId?: string) => {
     if (!files || files.length === 0) return;
+    const pickedFiles = Array.from(files);
     setImportingLocal(true);
     try {
-      const { items, skipped } = await addLocalFiles(Array.from(files));
+      const { addLocalFiles } = await import("../../lib/localFiles");
+      const { items, skipped } = await addLocalFiles(pickedFiles);
       if (!items.length) return;
       if (targetPlaylistId) {
         const added = await addItems(targetPlaylistId, items);
@@ -449,24 +462,26 @@ export function Playlists(p: PlaylistsProps) {
       />
 
       {section === "offline" ? (
-        <OfflineHub
-          playlists={playlists}
-          offlineTracks={offlineTracks}
-          offlineItems={offlineItems}
-          offlineSizeByStationId={offlineSizeByStationId}
-          cachedIds={cachedIds}
-          online={p.online}
-          nowId={nowId ?? null}
-          nowPlaying={!!nowPlaying}
-          importingLocal={importingLocal}
-          onPickLocal={() => audioInputRef.current?.click()}
-          onOpenPlaylist={(plId) => {
-            setSection("playlists");
-            setOpenId(plId);
-          }}
-          onPlayPlaylist={(pl) => p.onPlayItem(pl)}
-          onGoDiscover={() => go("discover")}
-        />
+        <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Загрузка…</div>}>
+          <OfflineHub
+            playlists={playlists}
+            offlineTracks={offlineTracks}
+            offlineItems={offlineItems}
+            offlineSizeByStationId={offlineSizeByStationId}
+            cachedIds={cachedIds}
+            online={p.online}
+            nowId={nowId ?? null}
+            nowPlaying={!!nowPlaying}
+            importingLocal={importingLocal}
+            onPickLocal={() => audioInputRef.current?.click()}
+            onOpenPlaylist={(plId) => {
+              setSection("playlists");
+              setOpenId(plId);
+            }}
+            onPlayPlaylist={(pl) => p.onPlayItem(pl)}
+            onGoDiscover={() => go("discover")}
+          />
+        </Suspense>
       ) : (
         <>
           {activePlaylist && (
@@ -833,4 +848,4 @@ export function Playlists(p: PlaylistsProps) {
       {editorModal}
     </div>
   );
-}
+});

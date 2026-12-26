@@ -16,6 +16,7 @@ import {
   TERRAIN_CAMERA_NAMES,
   createSceneEngine,
   lerpNum,
+  type DynamicSceneEngine,
   type InputFrame,
   type QualityTier,
 } from "../../lib/dynamicBg";
@@ -282,7 +283,7 @@ export function DynamicBackground({
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
 
-    const engine = createSceneEngine(scene, canvas, variant);
+    const mountEngine = (engine: DynamicSceneEngine) => {
     const sampler = new AudioReactiveSampler();
     const smoothPal = smoothPalRef.current!;
 
@@ -946,6 +947,25 @@ export function DynamicBackground({
         wrap.removeEventListener("focusin", previewWake);
       }
       engine.dispose();
+    };
+    };
+
+    let disposed = false;
+    let cleanupLoop: (() => void) | null = null;
+    void createSceneEngine(scene, canvas, variant)
+      .then((engine) => {
+        if (disposed) {
+          engine.dispose();
+          return;
+        }
+        cleanupLoop = mountEngine(engine);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      cleanupLoop?.();
+      cleanupLoop = null;
     };
   }, [scene, variant, interactiveContainerRef]);
 

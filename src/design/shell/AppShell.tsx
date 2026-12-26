@@ -72,6 +72,7 @@ export function useDesktopSidebarCollapsed(): boolean {
 export interface ShellProps {
   tab: Tab;
   onTab: (t: Tab) => void;
+  onPrefetchTab?: (t: Tab) => void;
   online: boolean;
   /** в демо — переключает «офлайн»; в реальном приложении можно убрать */
   onOnlineClick?: () => void;
@@ -214,6 +215,8 @@ export function AppShell(p: ShellProps) {
                     transform: sidebarCollapsed ? "translateX(-10px)" : "translateX(0)",
                   }}
                   aria-current={p.tab === n.id ? "page" : undefined}
+                  onPointerEnter={() => p.onPrefetchTab?.(n.id)}
+                  onFocus={() => p.onPrefetchTab?.(n.id)}
                   onClick={() => p.onTab(n.id)}
                 >
                   <n.icon size={19} strokeWidth={p.tab === n.id ? 2.2 : 1.9} />
@@ -312,6 +315,8 @@ export function AppShell(p: ShellProps) {
                         aria-current={active ? "page" : undefined}
                         aria-label={n.label}
                         title={`${n.label} (${i + 1})`}
+                        onPointerEnter={() => p.onPrefetchTab?.(n.id)}
+                        onFocus={() => p.onPrefetchTab?.(n.id)}
                         onClick={() => p.onTab(n.id)}
                         className={cn(
                           "inline-flex h-8 items-center gap-1.5 rounded-full text-xs font-semibold transition-[background-color,color,transform,padding] duration-300 active:scale-95",
@@ -392,7 +397,14 @@ export function AppShell(p: ShellProps) {
             {MOBILE_PRIMARY.map((id) => {
               const n = NAV.find((x) => x.id === id)!;
               return (
-                <button key={id} className="bn-item" aria-current={p.tab === id ? "page" : undefined} onClick={() => p.onTab(id)}>
+                <button
+                  key={id}
+                  className="bn-item"
+                  aria-current={p.tab === id ? "page" : undefined}
+                  onPointerEnter={() => p.onPrefetchTab?.(id)}
+                  onFocus={() => p.onPrefetchTab?.(id)}
+                  onClick={() => p.onTab(id)}
+                >
                   <span className="bn-ico">
                     <span className="bn-pill" />
                     <n.icon size={22} strokeWidth={2} />

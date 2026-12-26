@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, FileUp, HardDrive, Link2, Stethoscope, Trash2 } from "lucide-react";
-import { clearHistory, deleteStation, exportJSON } from "../../../lib/db";
+import { clearHistory, deleteStation } from "../../../lib/db";
+import { exportJSON } from "../../../lib/backup";
 import { checkStations } from "../../../lib/health";
 import { useOfflineItems } from "../../../lib/hooks";
 import { importFile, importText, importUrl } from "../../../lib/importer";

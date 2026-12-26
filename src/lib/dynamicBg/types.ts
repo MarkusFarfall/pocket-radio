@@ -202,3 +202,6 @@ export class SmoothPalette {
     return this.state;
   }
 }
+
+export const PULSAR_SHAPE_NAMES = ["Сфера", "Галактика", "Тор-узел"] as const;
+export const TERRAIN_CAMERA_NAMES = ["Классический полёт", "Бреющий вираж", "Высокая панорама"] as const;

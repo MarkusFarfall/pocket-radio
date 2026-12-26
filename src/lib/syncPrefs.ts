@@ -1,5 +1,5 @@
 import { DEFAULT_APPEARANCE, getAppearance, normalizeAppearance, setAppearance, type Appearance } from "../design/theme";
-import { SCENES, type SceneId } from "./ambient";
+import { SCENES, type SceneId } from "./ambientMeta";
 import { DEFAULT_APP_PREFS, getAppPrefs, setAppPrefs, type AppPrefs } from "./appPrefs";
 import { defaultEqualizerSettings, normalizeEqualizerSettings, type EqualizerSettings } from "./equalizer";
 import { player } from "./player";

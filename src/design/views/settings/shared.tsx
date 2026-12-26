@@ -3,7 +3,7 @@ import { CloudOff, Database, Headphones, Palette, Smartphone, UserRound, type Lu
 import { ChevronDown } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { AuthUser, Playlist, Station } from "../../types";
-import { type SceneId } from "../../../lib/ambient";
+import { type SceneId } from "../../../lib/ambientMeta";
 
 export type Section = "profile" | "appearance" | "playback" | "offline" | "data" | "device";
 export const SECTIONS: { id: Section; label: string; hint: string; icon: LucideIcon; hue: number }[] = [
