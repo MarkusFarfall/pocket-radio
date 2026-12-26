@@ -1,7 +1,8 @@
 /**
- * КОНТРАКТЫ между дизайном и логикой.
- * Дизайн-компоненты ничего не знают про Dexie, player.ts, Supabase и т.д. — они получают данные и колбэки через эти типы.
- * При переносе в старый проект достаточно реализовать эти интерфейсы через реальные хуки (см. README.md → «Адаптеры»).
+ * КОНТРАКТЫ между общим каркасом интерфейса (AppShell / MiniPlayer / Stage / базовые ViewProps)
+ * и состоянием плеера в `App.tsx`.
+ * Примечание: часть экранов в `src/design/views/` и `src/design/player/` напрямую использует
+ * синглтоны и утилиты из `src/lib/` (player, db, playlists и т.д.).
  */
 import type { Station } from "./types";
 import type { Tab } from "./nav";
@@ -32,7 +33,8 @@ export interface ViewProps {
 }
 
 /* -------------------------------- Плеер -------------------------------- */
-/** Подмножество `PlayerState` из `lib/player.ts` + позиция/длительность из `TimeState`. */
+/** Подмножество `PlayerState` из `lib/player.ts` + позиция/длительность из `TimeState`.
+ *  Статус движка `"buffering"` отображается в `"loading"` через `toPlayStatus()`. */
 export type PlayStatus = "idle" | "loading" | "playing" | "paused" | "error";
 
 export interface PlayerSnapshot {

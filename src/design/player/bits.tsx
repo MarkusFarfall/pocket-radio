@@ -135,7 +135,7 @@ export function Waveform({ seed, position, duration, onSeek, bars = 72 }: { seed
           else if (e.key === "ArrowLeft") { e.preventDefault(); commit(Math.max(0, frac - 0.05)); }
           else if (e.key === "Home") { e.preventDefault(); commit(0); }
           // Аудит v2 m19: End не в самый конец — VOD-поток добирает хвост, отступаем 0.25 с
-          else if (e.key === "End") { e.preventDefault(); commit(Math.max(0, duration - 0.25)); }
+          else if (e.key === "End") { e.preventDefault(); if (duration > 0) onSeek(Math.max(0, duration - 0.25)); }
         }}
       >
         {Array.from({ length: bars }, (_, i) => {

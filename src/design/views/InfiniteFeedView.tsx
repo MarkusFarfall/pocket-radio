@@ -622,7 +622,7 @@ export function InfiniteFeed({
               <div className="grid gap-3.5 md:grid-cols-3">
                 <div>
                   <div className="eyebrow mb-2">Что показываем</div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div role="group" aria-label="Тип контента ленты" className="flex flex-wrap gap-1.5">
                     {(
                       [
                         ["all", "Микс"],

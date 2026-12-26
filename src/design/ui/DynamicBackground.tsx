@@ -378,7 +378,7 @@ export function DynamicBackground({
 
     const isAudioActive = () => {
       const st = player.getState().status;
-      return st === "playing" || st === "loading";
+      return st === "playing" || st === "loading" || st === "buffering";
     };
 
     // Ввод: курсор, тач, удержание, перетаскивание, колесо

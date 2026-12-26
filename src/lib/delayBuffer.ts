@@ -190,6 +190,13 @@ async function run(
   let lastDataAt = performance.now();
   let routeChangedAt = -Infinity;
   let reconnecting: AbortController | null = null;
+  let activeFetchAbort: AbortController | null = null;
+  let sbChain: Promise<unknown> = Promise.resolve();
+  const enqueueSb = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = sbChain.then(fn, fn);
+    sbChain = next.catch(() => undefined);
+    return next;
+  };
   const protection = new LiveBuffer();
   let played = false;
   let holdMs = 0;
@@ -215,17 +222,18 @@ async function run(
   let rawRingBytes = 0;
   let initHeaderBytes: Uint8Array | null = null;
   let detectedMime: SupportedStreamMime | null = null;
-  const startedWallMs = performance.now();
+  let lastMediaSec = 0;
 
   const pushRawChunk = (chunk: Uint8Array) => {
-    if (!chunk.byteLength) return;
+    if (stopped || !chunk.byteLength) return;
     const copy = new Uint8Array(chunk.byteLength);
     copy.set(chunk);
     if (!initHeaderBytes && detectedMime?.startsWith("audio/ogg")) {
       initHeaderBytes = copy.slice(0, Math.min(copy.byteLength, 24_576));
     }
-    const streamSec = (performance.now() - startedWallMs) / 1000;
-    rawRing.push({ streamSec, data: copy });
+    const streamSec = el.buffered.length ? el.buffered.end(el.buffered.length - 1) : lastMediaSec;
+    lastMediaSec = Math.max(lastMediaSec, streamSec);
+    rawRing.push({ streamSec: lastMediaSec, data: copy });
     rawRingBytes += copy.byteLength;
     while (rawRing.length > 2 && rawRingBytes > MAX_RAW_RING_BYTES) {
       const dropped = rawRing.shift()!;
@@ -311,6 +319,7 @@ async function run(
     rawRingBytes = 0;
     initHeaderBytes = null;
     ctl.abort();
+    activeFetchAbort?.abort();
     reconnecting?.abort();
     clearHold();
     el.removeEventListener("playing", onPlaying);
@@ -391,8 +400,11 @@ async function run(
     if (!detectedMime || rawRing.length === 0) return null;
     const snap = computeSnapshot();
     const latestSec = rawRing[rawRing.length - 1].streamSec;
-    // Берём срез именно вокруг точки, которую сейчас слышит слушатель (с учётом перемотки назад!)
-    const hearEndSec = Math.max(0, latestSec - snap.ahead);
+    // Берём срез именно вокруг точки, которую сейчас слышит слушатель (в медиа-шкале буфера, с учётом перемотки назад!)
+    const hearEndSec =
+      Number.isFinite(el.currentTime) && el.buffered.length
+        ? Math.min(latestSec, el.currentTime)
+        : Math.max(0, latestSec - snap.ahead);
     const hearStartSec = Math.max(0, hearEndSec - durationSec);
     let selected = rawRing.filter((c) => c.streamSec >= hearStartSec - 0.5 && c.streamSec <= hearEndSec + 0.8);
     if (selected.length < 2) {
@@ -420,28 +432,58 @@ async function run(
     return { bytes: out, mime: detectedMime };
   };
 
+  const waitUpdateEnd = (buffer: SourceBuffer) =>
+    new Promise<void>((resolve) => {
+      if (stopped || !buffer.updating) {
+        resolve();
+        return;
+      }
+      const onUpdateEnd = () => {
+        buffer.removeEventListener("updateend", onUpdateEnd);
+        ctl.signal.removeEventListener("abort", onUpdateEnd);
+        resolve();
+      };
+      buffer.addEventListener("updateend", onUpdateEnd, { once: true });
+      ctl.signal.addEventListener("abort", onUpdateEnd, { once: true });
+    });
+
   const trimOldHistory = () =>
     new Promise<void>((resolve) => {
-      if (stopped || !sb || sb.updating || !el.buffered.length) {
+      if (stopped || !sb || !el.buffered.length) {
         resolve();
         return;
       }
-      const start = el.buffered.start(0);
-      const end = el.buffered.end(el.buffered.length - 1);
-      // Храним полные 90+ секунд позади живого края (но не режем впереди текущей точки слушателя!)
-      const maxKeepCut = end - (TIME_MACHINE_HISTORY_SEC + 8);
-      const safeBeforePlayhead = el.currentTime - 6;
-      const cut = Math.min(maxKeepCut, safeBeforePlayhead);
-      if (cut <= start + 4) {
-        resolve();
-        return;
-      }
-      sb.addEventListener("updateend", () => resolve(), { once: true });
-      try {
-        sb.remove(start, cut);
-      } catch {
-        resolve();
-      }
+      const buffer = sb;
+      const runRemove = () => {
+        if (stopped || !sb || !el.buffered.length) {
+          resolve();
+          return;
+        }
+        const start = el.buffered.start(0);
+        const end = el.buffered.end(el.buffered.length - 1);
+        // Храним полные 90+ секунд позади живого края (но не режем впереди текущей точки слушателя!)
+        const maxKeepCut = end - (TIME_MACHINE_HISTORY_SEC + 8);
+        const safeBeforePlayhead = el.currentTime - 6;
+        const cut = Math.min(maxKeepCut, safeBeforePlayhead);
+        if (cut <= start + 4) {
+          resolve();
+          return;
+        }
+        const onUpdateEnd = () => {
+          buffer.removeEventListener("updateend", onUpdateEnd);
+          ctl.signal.removeEventListener("abort", onUpdateEnd);
+          resolve();
+        };
+        buffer.addEventListener("updateend", onUpdateEnd, { once: true });
+        ctl.signal.addEventListener("abort", onUpdateEnd, { once: true });
+        try {
+          buffer.remove(start, cut);
+        } catch {
+          onUpdateEnd();
+        }
+      };
+      if (buffer.updating) void waitUpdateEnd(buffer).then(runRemove);
+      else runRemove();
     });
 
   const appendRaw = (data: Uint8Array) =>
@@ -450,31 +492,29 @@ async function run(
         resolve();
         return;
       }
-      if (sb.updating) {
-        sb.addEventListener(
-          "updateend",
-          () => {
-            if (stopped || !sb) {
-              resolve();
-              return;
-            }
-            sb.addEventListener("updateend", () => resolve(), { once: true });
-            try {
-              sb.appendBuffer(data as BufferSource);
-            } catch (err) {
-              reject(err);
-            }
-          },
-          { once: true }
-        );
-        return;
-      }
-      sb.addEventListener("updateend", () => resolve(), { once: true });
-      try {
-        sb.appendBuffer(data as BufferSource);
-      } catch (e) {
-        reject(e);
-      }
+      const buffer = sb;
+      const doAppend = () => {
+        if (stopped || !sb) {
+          resolve();
+          return;
+        }
+        const onUpdateEnd = () => {
+          buffer.removeEventListener("updateend", onUpdateEnd);
+          ctl.signal.removeEventListener("abort", onUpdateEnd);
+          resolve();
+        };
+        buffer.addEventListener("updateend", onUpdateEnd, { once: true });
+        ctl.signal.addEventListener("abort", onUpdateEnd, { once: true });
+        try {
+          buffer.appendBuffer(data as BufferSource);
+        } catch (err) {
+          buffer.removeEventListener("updateend", onUpdateEnd);
+          ctl.signal.removeEventListener("abort", onUpdateEnd);
+          reject(err);
+        }
+      };
+      if (buffer.updating) void waitUpdateEnd(buffer).then(doAppend);
+      else doAppend();
     });
 
   const append = async (data: Uint8Array) => {
@@ -489,37 +529,52 @@ async function run(
           resolve();
         };
       });
-      if (stopped) return;
     }
-    pushRawChunk(data);
-    const { start, end, hasBuffer } = getBounds();
-    if (hasBuffer && end - start > TIME_MACHINE_HISTORY_SEC + 14) {
-      await trimOldHistory();
-    }
-    try {
-      await appendRaw(data);
-    } catch (e) {
-      if ((e as DOMException | undefined)?.name === "QuotaExceededError") {
-        // Экстренная расчистка старого хвоста при нехватке квоты браузера
-        if (!stopped && sb && !sb.updating && el.buffered.length) {
-          const s0 = el.buffered.start(0);
-          const emergencyCut = Math.max(s0 + 10, el.currentTime - 32);
-          if (emergencyCut > s0 + 1) {
-            await new Promise<void>((r) => {
-              sb!.addEventListener("updateend", () => r(), { once: true });
-              try {
-                sb!.remove(s0, emergencyCut);
-              } catch {
-                r();
-              }
-            });
-          }
-        }
-        await appendRaw(data);
-        return;
+    if (stopped || !sb) return;
+    await enqueueSb(async () => {
+      if (stopped || !sb) return;
+      const { start, end, hasBuffer } = getBounds();
+      if (hasBuffer && end - start > TIME_MACHINE_HISTORY_SEC + 14) {
+        await trimOldHistory();
       }
-      throw e;
-    }
+      if (stopped || !sb) return;
+      try {
+        await appendRaw(data);
+        pushRawChunk(data);
+      } catch (e) {
+        if ((e as DOMException | undefined)?.name === "QuotaExceededError") {
+          // Экстренная расчистка старого хвоста при нехватке квоты браузера
+          if (!stopped && sb && el.buffered.length) {
+            await waitUpdateEnd(sb);
+            if (!stopped && sb && el.buffered.length) {
+              const s0 = el.buffered.start(0);
+              const emergencyCut = Math.max(s0 + 10, el.currentTime - 32);
+              if (emergencyCut > s0 + 1) {
+                const buffer = sb;
+                await new Promise<void>((r) => {
+                  const onUpdateEnd = () => {
+                    buffer.removeEventListener("updateend", onUpdateEnd);
+                    ctl.signal.removeEventListener("abort", onUpdateEnd);
+                    r();
+                  };
+                  buffer.addEventListener("updateend", onUpdateEnd, { once: true });
+                  ctl.signal.addEventListener("abort", onUpdateEnd, { once: true });
+                  try {
+                    buffer.remove(s0, emergencyCut);
+                  } catch {
+                    onUpdateEnd();
+                  }
+                });
+              }
+            }
+          }
+          await appendRaw(data);
+          pushRawChunk(data);
+          return;
+        }
+        throw e;
+      }
+    });
   };
 
   try {
@@ -531,6 +586,7 @@ async function run(
     let connected = false;
     for (let attempt = 0; attempt < urls.length && !stopped && !mime; attempt++) {
       const probeAbort = new AbortController();
+      activeFetchAbort = probeAbort;
       const onMainAbort = () => probeAbort.abort();
       ctl.signal.addEventListener("abort", onMainAbort, { once: true });
       const probeTimer = window.setTimeout(() => probeAbort.abort(), 4500);
@@ -559,6 +615,7 @@ async function run(
       } finally {
         clearTimeout(probeTimer);
         ctl.signal.removeEventListener("abort", onMainAbort);
+        if (activeFetchAbort === probeAbort) activeFetchAbort = null;
       }
     }
     if (stopped) return { ok: false, reason: "unsupported" };

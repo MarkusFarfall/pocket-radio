@@ -35,7 +35,8 @@ import {
 import { reconcileOfflineCache } from "./lib/offline";
 import { closePicker, gotoPlaylist, openPicker, usePicker } from "./lib/picker";
 import { useInlinePlayer } from "./lib/inlinePlayer";
-import { player, usePlayer, type PlayerSourceContext } from "./lib/player";
+import { player, shallowEqual, usePlayerSelector, type PlayerSourceContext, type PlayerState } from "./lib/player";
+import { registerMainScroller, scrollMainToTop } from "./lib/mainScroll";
 import {
   addItems, checkDuePodcastFollows, createPlaylist, deletePlaylist, downloadItems, markFollowEpisodesSeen, moveItem, playableOffline, playPlaylist, removeItem, restorePlaylist, stationToItem, updatePlaylist, usePlaylists,
 } from "./lib/playlists";
@@ -124,6 +125,61 @@ function usePlayerDelayActive(active: boolean) {
   return useSyncExternalStore(active ? player.subscribeDelay : noopSubscribe, player.getDelay);
 }
 
+const selectAppPlayer = (s: PlayerState) => ({
+  station: s.station,
+  status: s.status,
+  meta: s.meta,
+  queue: s.queue,
+  isLive: s.isLive,
+  fallback: s.fallback,
+  sourcePlaylistId: s.sourcePlaylistId,
+  sourceContext: s.sourceContext,
+});
+
+const selectControls = (s: PlayerState) => ({
+  volume: s.volume,
+  muted: s.muted,
+  sleepAt: s.sleepAt,
+  history: s.history,
+  fromCache: s.fromCache,
+  equalizerOn: s.equalizer.enabled && !s.equalizerBypass,
+  rate: s.rate,
+  crossfadeSec: s.crossfadeSec,
+  timeMachineOn: s.timeMachine,
+  noAutoSkip: s.noAutoSkip,
+  error: s.error,
+});
+
+type PlayerControlsSnap = ReturnType<typeof selectControls>;
+
+function usePlayerControlsActive(active: boolean): PlayerControlsSnap {
+  const cacheRef = useRef<{ has: boolean; state?: PlayerState; value?: PlayerControlsSnap }>({ has: false });
+  const getSnapshot = useCallback(() => {
+    const state = player.getState();
+    if (cacheRef.current.has && cacheRef.current.state === state) {
+      return cacheRef.current.value as PlayerControlsSnap;
+    }
+    const next = selectControls(state);
+    if (cacheRef.current.has && shallowEqual(cacheRef.current.value as PlayerControlsSnap, next)) {
+      cacheRef.current.state = state;
+      return cacheRef.current.value as PlayerControlsSnap;
+    }
+    cacheRef.current = { has: true, state, value: next };
+    return next;
+  }, []);
+  return useSyncExternalStore(active ? player.subscribe : noopSubscribe, getSnapshot);
+}
+
+interface SharedPlayerSnap {
+  station: Station | null;
+  status: PlayStatus;
+  meta: PlayerSnapshot["meta"];
+  isLive: boolean;
+  queue: Station[];
+  preview: boolean;
+  sourceLabel: string;
+}
+
 function useLatchedOpen(open: boolean): boolean {
   const [latched, setLatched] = useState(open);
   if (open && !latched) setLatched(true);
@@ -188,7 +244,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const savedTracks = useSavedTracks(tab === "home" || tab === "tracks");
   const lastPlayed = useLastPlayedStation(tab === "home");
 
-  const p = usePlayer();
+  const p = usePlayerSelector(selectAppPlayer, shallowEqual);
   const ap = useAppearance();
   const savedStation = useMemo<Station | null | undefined>(() => {
     const st = p.station;
@@ -250,6 +306,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   useEffect(() => {
     initBackNav(() => toast("Нажмите «назад» ещё раз, чтобы закрыть приложение", "info"));
+    player.setDialogOpenCheck(() => Boolean(document.querySelector('[role="dialog"]:not([data-closing="true"])')));
     player.setSurpriseRefill((excludeId, excludeUrl) => import("./lib/surprise").then((m) => m.surpriseFromCatalog(excludeId, excludeUrl)));
 
     // Фоновый прогрев чанков соседних вкладок и модалок в простое браузера:
@@ -279,6 +336,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         import("./lib/starter"),
       ]);
     };
+    let disarm: (() => void) | undefined;
     const arm = () => {
       if (w.requestIdleCallback) {
         const id = w.requestIdleCallback(warm, { timeout: 4500 });
@@ -293,22 +351,42 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         window.clearTimeout(timer);
       };
     };
-    if (document.readyState === "complete") return arm();
-    window.addEventListener("load", arm, { once: true });
+    if (document.readyState === "complete") {
+      disarm = arm();
+      return () => {
+        cancelled = true;
+        disarm?.();
+      };
+    }
+    const onLoad = () => {
+      if (!cancelled) disarm = arm();
+    };
+    window.addEventListener("load", onLoad, { once: true });
     return () => {
       cancelled = true;
+      window.removeEventListener("load", onLoad);
+      disarm?.();
     };
   }, []);
 
-  // Аудит v2 A11Y-09: заголовок документа отражает активный раздел
+  // Аудит v2 A11Y-09: единый эффект заголовка документа (играющий трек не затирается сменой вкладки и наоборот)
   useEffect(() => {
+    if (p.station && p.status === "playing") {
+      document.title = `▶ ${p.meta?.title || p.station.name} — Pocket Radio`;
+      return;
+    }
     const label = NAV.find((t) => t.id === tab)?.label;
     document.title = label ? `${label} — Pocket Radio` : "Pocket Radio — интернет-радио в кармане";
-  }, [tab]);
+  }, [tab, p.station, p.status, p.meta]);
+
+  useLayoutEffect(() => {
+    registerMainScroller(mainRef.current);
+    return () => registerMainScroller(null);
+  }, []);
 
   const prevTab = useRef(tab);
   useLayoutEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    scrollMainToTop("instant");
     if (prevTab.current !== tab) {
       prevTab.current = tab;
       setStageOpen(false);
@@ -486,14 +564,6 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     window.addEventListener("pr:goto", onGoto);
     return () => window.removeEventListener("pr:goto", onGoto);
   }, [setTab]);
-
-  // Заголовок вкладки браузера
-  useEffect(() => {
-    document.title =
-      p.station && p.status === "playing"
-        ? `▶ ${p.meta?.title || p.station.name} — Pocket Radio`
-        : "Pocket Radio — интернет-радио в кармане";
-  }, [p.station, p.status, p.meta]);
 
   useHotkeys({
     openAdd,
@@ -713,28 +783,22 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const playStatus: PlayStatus = toPlayStatus(p.status);
 
-  const baseSnap: Omit<PlayerSnapshot, "position" | "duration"> = useMemo(
+  const sharedSnap: SharedPlayerSnap = useMemo(
     () => ({
       station: activeStation,
       status: playStatus,
       meta: p.meta ?? null,
-      volume: p.volume,
-      muted: p.muted,
       isLive: p.isLive,
-      sleepAt: p.sleepAt,
       queue: queueStations,
-      history: p.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
-      fromCache: p.fromCache,
       preview: isPreview,
       sourceLabel,
-      equalizerOn: p.equalizer.enabled && !p.equalizerBypass,
-      rate: p.rate,
-      crossfadeSec: p.crossfadeSec,
-      timeMachineOn: p.timeMachine,
-      noAutoSkip: p.noAutoSkip,
-      error: p.error ?? null,
     }),
-    [activeStation, playStatus, p.meta, p.volume, p.muted, p.isLive, p.sleepAt, queueStations, p.history, p.fromCache, isPreview, sourceLabel, p.equalizer.enabled, p.equalizerBypass, p.rate, p.crossfadeSec, p.timeMachine, p.noAutoSkip, p.error]
+    [activeStation, playStatus, p.meta, p.isLive, queueStations, isPreview, sourceLabel]
+  );
+
+  const globePlayer = useMemo(
+    () => ({ station: activeStation, status: playStatus }),
+    [activeStation, playStatus]
   );
 
   const actions: PlayerActions = useMemo(
@@ -754,11 +818,17 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         if (activeStation) void toggleFavoriteAny(activeStation);
       },
       retry: () => {
-        if (p.station) void player.play(p.station, p.queue);
+        const cur = player.getState();
+        if (cur.station) {
+          void player.play(cur.station, cur.queue, {
+            sourcePlaylistId: cur.sourcePlaylistId,
+            sourceContext: cur.sourceContext,
+          });
+        }
       },
       close: () => player.stop(),
     }),
-    [activeStation, p.station, p.queue]
+    [activeStation]
   );
 
   // Лёгкая фоновая проверка свежих выпусков подписок на подкасты (только JSON-метаданные, без загрузки MP3 по умолчанию)
@@ -983,7 +1053,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const recoveryEverOpen = useLatchedOpen(!!recoveryOffer || previewRecovery);
 
   const showInstallBanner = !installDismissed && inst.canInstall && !inst.installed;
-  const fallbackAmbientTitle = p.fallback?.kind === "ambient" ? p.fallback.title.replace(/^Генеративный эмбиент\s*·\s*/i, "") : null;
+  const fallbackAmbientTitle = p.fallback?.kind === "ambient" ? p.fallback.title.replace(/^(?:Генеративный\s+)?эмбиент\s*·\s*/i, "") : null;
 
   const banner = fallbackAmbientTitle ? (
     <OfflineBanner scene={fallbackAmbientTitle} onReturn={() => void resilience.returnToBroadcast()} />
@@ -1017,7 +1087,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         player={
           activeStation && !inlinePlayerOpen ? (
             <MiniPlayerConnected
-              baseSnap={baseSnap}
+              sharedSnap={sharedSnap}
               a={actions}
               onEqualizer={handleOpenEqualizer}
               onOpen={handleOpenStage}
@@ -1178,13 +1248,20 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onGoSource={handleGoSource}
         onSearchArtist={openFeedSearch}
         similar={similarStations}
-        baseSnap={baseSnap}
+        sharedSnap={sharedSnap}
         a={actions}
         onEqualizer={handleOpenEqualizer}
         onQr={setQrStation}
         onEdit={openEdit}
         onMenu={(s) => setMenuStation(s)}
-        onPlayStation={(s) => onPlay(s, p.queue)}
+        onPlayStation={(s) => {
+          const q = p.queue.includes(s.id)
+            ? p.queue
+            : stations.some((x) => x.id === s.id)
+              ? stations.map((x) => x.id)
+              : [s.id];
+          onPlay(s, q);
+        }}
         onSaveTrack={(tr) => {
           const title = tr?.title ?? p.meta?.title;
           const artist = tr?.artist ?? p.meta?.artist;
@@ -1210,7 +1287,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       )}
 
       {/* ---------- Глобус эфира (открывается с мини-витрины на Главной) ---------- */}
-      <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={baseSnap} stations={stations} initialQuery={globeQuery} />
+      <GlobeOverlay open={globeOpen} onClose={closeGlobe} p={globePlayer} stations={stations} initialQuery={globeQuery} />
 
       {menuEverOpen && (
         <Suspense fallback={null}>
@@ -1230,7 +1307,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
           }}
           onStop={() => {
-            void resilience.returnToBroadcast();
+            void resilience.leave(false);
             player.stop();
             setStageOpen(false);
           }}
@@ -1386,7 +1463,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
           onAmbient={(scene: SceneId) => {
             setPreviewOffline(false);
             if (offlineOffer) {
-              void resilience.chooseAmbient().then(() => resilience.switchScene(scene));
+              void resilience.chooseAmbient(scene);
             } else {
               void resilience.startManual(scene);
             }
@@ -1422,38 +1499,73 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 }
 
 function MiniPlayerConnected({
-  baseSnap,
+  sharedSnap,
   a,
   onOpen,
   onEqualizer,
 }: {
-  baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
+  sharedSnap: SharedPlayerSnap;
   a: PlayerActions;
   onOpen: (origin: DOMRect) => void;
   onEqualizer?: () => void;
 }) {
-  const pt = usePlayerTimeActive(!baseSnap.isLive);
-  const delay = usePlayerDelayActive(true);
+  const ctrl = usePlayerSelector(selectControls, shallowEqual);
+  const pt = usePlayerTimeActive(!sharedSnap.isLive);
+  const delay = usePlayerDelayActive(sharedSnap.isLive);
   const snap: PlayerSnapshot = useMemo(
-    () => (baseSnap.isLive ? { ...baseSnap, delay, position: 0, duration: 0 } : { ...baseSnap, delay, position: pt.position, duration: pt.duration }),
-    [baseSnap, delay, pt.position, pt.duration]
+    () => ({
+      ...sharedSnap,
+      volume: ctrl.volume,
+      muted: ctrl.muted,
+      sleepAt: ctrl.sleepAt,
+      history: ctrl.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
+      fromCache: ctrl.fromCache,
+      equalizerOn: ctrl.equalizerOn,
+      rate: ctrl.rate,
+      crossfadeSec: ctrl.crossfadeSec,
+      timeMachineOn: ctrl.timeMachineOn,
+      noAutoSkip: ctrl.noAutoSkip,
+      error: ctrl.error ?? null,
+      delay,
+      position: sharedSnap.isLive ? 0 : pt.position,
+      duration: sharedSnap.isLive ? 0 : pt.duration,
+    }),
+    [sharedSnap, ctrl, delay, pt.position, pt.duration]
   );
   return <MiniPlayer p={snap} a={a} onOpen={onOpen} onEqualizer={onEqualizer} />;
 }
 
 function StageConnected({
-  baseSnap,
+  sharedSnap,
   ...rest
 }: Omit<React.ComponentProps<typeof StageComponent>, "p"> & {
-  baseSnap: Omit<PlayerSnapshot, "position" | "duration">;
+  sharedSnap: SharedPlayerSnap;
 }) {
+  const everOpen = useLatchedOpen(rest.open);
+  const ctrl = usePlayerControlsActive(rest.open);
   const pt = usePlayerTimeActive(rest.open);
   const delay = usePlayerDelayActive(rest.open);
   const snap: PlayerSnapshot = useMemo(
-    () => ({ ...baseSnap, delay, position: pt.position, duration: pt.duration }),
-    [baseSnap, delay, pt.position, pt.duration]
+    () => ({
+      ...sharedSnap,
+      volume: ctrl.volume,
+      muted: ctrl.muted,
+      sleepAt: ctrl.sleepAt,
+      history: ctrl.history.map((h) => ({ title: h.title, artist: h.artist, ts: h.ts })),
+      fromCache: ctrl.fromCache,
+      equalizerOn: ctrl.equalizerOn,
+      rate: ctrl.rate,
+      crossfadeSec: ctrl.crossfadeSec,
+      timeMachineOn: ctrl.timeMachineOn,
+      noAutoSkip: ctrl.noAutoSkip,
+      error: ctrl.error ?? null,
+      delay,
+      position: pt.position,
+      duration: pt.duration,
+    }),
+    [sharedSnap, ctrl, delay, pt.position, pt.duration]
   );
-  return rest.open ? (
+  return everOpen ? (
     <Suspense fallback={null}>
       <StageLazy {...rest} p={snap} />
     </Suspense>

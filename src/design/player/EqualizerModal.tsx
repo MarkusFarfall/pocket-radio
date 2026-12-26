@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Ear, RotateCcw, Save, Trash2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { Modal, toast } from "../ui/Modal";
@@ -10,7 +10,9 @@ import {
   EQUALIZER_PREAMP_MIN_DB,
   EQUALIZER_PRESETS,
 } from "../../lib/equalizer";
-import { player, usePlayer } from "../../lib/player";
+import { player } from "../../lib/player";
+
+const noopSubscribe = () => () => {};
 
 const MAX = EQUALIZER_MAX_DB;
 const fmt = (g: number) => (g > 0 ? "+" : g < 0 ? "−" : "") + Math.abs(g).toFixed(1).replace(/\.0$/, "");
@@ -47,8 +49,8 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
         const step = (d: number) => { e.preventDefault(); onChange(Math.max(-MAX, Math.min(MAX, value + d))); };
         if (e.key === "ArrowUp" || e.key === "ArrowRight") step(+0.5);
         else if (e.key === "ArrowDown" || e.key === "ArrowLeft") step(-0.5);
-        else if (e.key === "Home") step(MAX);
-        else if (e.key === "End") step(-MAX);
+        else if (e.key === "Home") { e.preventDefault(); onChange(MAX); }
+        else if (e.key === "End") { e.preventDefault(); onChange(-MAX); }
       }}
     >
       <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-surface-2" />
@@ -61,7 +63,7 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
 }
 
 export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const p = usePlayer();
+  const p = useSyncExternalStore(open ? player.subscribe : noopSubscribe, player.getState);
   const eq = p.equalizer;
   const [name, setName] = useState("");
 

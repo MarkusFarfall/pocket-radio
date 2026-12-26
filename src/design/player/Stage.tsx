@@ -28,7 +28,7 @@ import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
 import { useOverlayStep } from "../../lib/appHistory";
 import { artistOfMeta } from "../../lib/text";
-import { useOverlayLock } from "../ui/overlayKernel";
+import { INTERACTIVE_SELECTOR, useOverlayFocus, useOverlayLock } from "../ui/overlayKernel";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
 function StageQualityRow({ quality }: { quality: DynamicBgQuality }) {
@@ -100,8 +100,6 @@ function copyToClipboard(text: string, okMsg: string) {
     .catch(() => toast("Не удалось скопировать", "error"));
 }
 
-const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'], [role='slider']";
-
 /**
  * «Сцена» — полноэкранный плеер. Цвет фона = оттенок станции (меняется плавно при переключении).
  * Обложка с кольцами / дрейфом, большая живая лента вместо перемотки, крупные кнопки,
@@ -120,6 +118,7 @@ export function Stage(props: StageProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const ran = useRef(false);
   const [dy, setDy] = useState(0);
+  const dyRef = useRef(0);
   const drag = useRef<{ startY: number; pointerId: number; captured: boolean } | null>(null);
   const originRef = useRef<DOMRect | null>(origin);
   if (origin) originRef.current = origin;
@@ -128,7 +127,8 @@ export function Stage(props: StageProps) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useOverlayStep(open, () => closeRef.current(), { overlay: false });
-  useOverlayLock(present);
+  useOverlayLock(open);
+  useOverlayFocus(root, open && present);
 
   if (open && !present) setPresent(true);
 
@@ -137,9 +137,11 @@ export function Stage(props: StageProps) {
     if (!el) return;
     let fallbackTimer = 0;
     let cancelled = false;
+    let closeAnim: Animation | null = null;
 
     if (open && present && !ran.current) {
       ran.current = true;
+      dyRef.current = 0;
       setDy(0);
       el.getAnimations().forEach((anim) => anim.cancel());
       inner.current?.getAnimations().forEach((anim) => anim.cancel());
@@ -156,6 +158,7 @@ export function Stage(props: StageProps) {
       inner.current?.getAnimations().forEach((anim) => anim.cancel());
       const reduced = isMotionReduced(); // аудит v2 A11Y-17: общая логика auto/off/on
       if (reduced) {
+        dyRef.current = 0;
         setPresent(false);
         setDy(0);
       } else {
@@ -165,10 +168,12 @@ export function Stage(props: StageProps) {
           easing: "cubic-bezier(.6,0,.2,1)",
           fill: "forwards",
         });
+        closeAnim = an;
         const finish = () => {
           if (cancelled) return;
           cancelled = true;
           clearTimeout(fallbackTimer);
+          dyRef.current = 0;
           setPresent(false);
           setDy(0);
         };
@@ -179,8 +184,28 @@ export function Stage(props: StageProps) {
     return () => {
       cancelled = true;
       clearTimeout(fallbackTimer);
+      if (closeAnim) closeAnim.onfinish = null;
     };
   }, [open, present]);
+
+  const keyStateRef = useRef({
+    a,
+    volume: p.volume,
+    isLive: p.isLive,
+    vizMenuOpen,
+    zen,
+    dynamicBg: ap.dynamicBg,
+    hardwareVolumeOnly,
+  });
+  keyStateRef.current = {
+    a,
+    volume: p.volume,
+    isLive: p.isLive,
+    vizMenuOpen,
+    zen,
+    dynamicBg: ap.dynamicBg,
+    hardwareVolumeOnly,
+  };
 
   useEffect(() => {
     if (!open) {
@@ -195,33 +220,51 @@ export function Stage(props: StageProps) {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (document.querySelector('[role="dialog"]:not([data-closing="true"]):not(.stage)')) return;
+      const st = keyStateRef.current;
       if (e.key === "Escape") {
-        if (vizMenuOpen) {
+        if (st.vizMenuOpen) {
           setVizMenuOpen(false);
           return;
         }
-        if (zen) {
+        if (st.zen) {
           setZen(false);
           return;
         }
-        if (document.querySelector('[role="dialog"]:not([data-closing="true"]):not(.stage)')) return;
         closeRef.current();
         return;
       }
-      if (e.code === "KeyF" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === "Space" && !target?.closest("button, a, [role='button']")) {
+        e.preventDefault();
+        st.a.toggle();
+      } else if (e.code === "KeyP") {
+        e.preventDefault();
+        closeRef.current();
+      } else if (e.code === "KeyM" && !st.hardwareVolumeOnly) {
+        e.preventDefault();
+        st.a.toggleMute();
+      } else if (e.code === "KeyF") {
         e.preventDefault();
         toggleFullscreen();
-      } else if (e.code === "KeyH" && !e.metaKey && !e.ctrlKey && !e.altKey && ap.dynamicBg) {
+      } else if (e.code === "KeyH" && st.dynamicBg) {
         e.preventDefault();
         setZen((z) => !z);
-      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !target?.closest("[role='slider']")) {
+        e.preventDefault();
+        if (!st.isLive) st.a.seekBy(e.key === "ArrowRight" ? 30 : -15);
+        else if (e.key === "ArrowRight") st.a.next();
+        else st.a.prev();
+      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !st.hardwareVolumeOnly && !target?.closest("[role='slider']")) {
         // Аудит v2 A11Y-02: громкость сцены доступна с клавиатуры
         e.preventDefault();
         const step = e.shiftKey ? 0.1 : 0.05;
-        const next = Math.min(1, Math.max(0, Number((p.volume + (e.key === "ArrowUp" ? step : -step)).toFixed(2))));
-        a.setVolume(next);
+        const next = Math.min(1, Math.max(0, Number((st.volume + (e.key === "ArrowUp" ? step : -step)).toFixed(2))));
+        st.a.setVolume(next);
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
@@ -230,7 +273,7 @@ export function Stage(props: StageProps) {
       document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, vizMenuOpen, zen, ap.dynamicBg, a, p.volume]);
+  }, [open]);
 
   const toggleFullscreen = () => {
     const doc = document as Document & {
@@ -252,22 +295,6 @@ export function Stage(props: StageProps) {
       }
     }
   };
-
-  // Аудит №9: фокус переводится в слой при открытии и возвращается к инициатору при закрытии
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const t = setTimeout(() => {
-      const el = root.current;
-      if (!el) return;
-      const target = [...el.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].find((n) => !n.hasAttribute("disabled") && n.tabIndex >= 0);
-      (target ?? el).focus();
-    }, 80);
-    return () => {
-      clearTimeout(t);
-      if (prev && prev.isConnected) prev.focus();
-    };
-  }, [open]);
 
   const s = p.station ?? lastStation.current;
   if (!present || !s) return null;
@@ -295,7 +322,9 @@ export function Stage(props: StageProps) {
         /* ignore */
       }
     }
-    setDy(Math.max(0, delta));
+    const nextDy = Math.max(0, delta);
+    dyRef.current = nextDy;
+    setDy(nextDy);
   };
 
   const onUp = (e: React.PointerEvent<HTMLElement>) => {
@@ -308,9 +337,13 @@ export function Stage(props: StageProps) {
       } catch {
         /* ignore */
       }
-      if (dy > 120) onClose();
-      else setDy(0);
+      if (dyRef.current > 120) onClose();
+      else {
+        dyRef.current = 0;
+        setDy(0);
+      }
     } else {
+      dyRef.current = 0;
       setDy(0);
     }
   };
@@ -334,6 +367,7 @@ export function Stage(props: StageProps) {
   return createPortal(
     <div
       ref={root}
+      tabIndex={-1}
       aria-hidden={!open}
       role={open ? "dialog" : undefined}
       aria-modal={open ? true : undefined}

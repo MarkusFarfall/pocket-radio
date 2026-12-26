@@ -6,6 +6,7 @@ import { setAppearance, useAppearance, useResolvedTheme, type ThemeMode } from "
 import type { OfflineItem, PlayEvent, SavedTrack, Session, Station, StationFolder } from "./types";
 import { fixText } from "./text";
 import { toast } from "./toast";
+import { getMainScroller } from "./mainScroll";
 
 export function useStations(): Station[] | undefined {
   return useLiveQuery(async () =>
@@ -234,7 +235,7 @@ export function useCollapseOnScroll(open: boolean, close: () => void, threshold 
   closeRef.current = close;
   useEffect(() => {
     if (!open) return;
-    const main = document.querySelector("main");
+    const main = getMainScroller();
     if (!main) return;
     const start = main.scrollTop;
     const onScroll = () => {

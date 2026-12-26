@@ -77,13 +77,13 @@ test("Tint desktop: Stage player collapse, actions, modals, QR, playlists, and c
   await page.waitForTimeout(1200);
   await page.getByRole("button", { name: "Открыть плейлист Тестовый микс" }).click({ force: true });
   await page.waitForTimeout(800);
-  const playBtn = page.getByRole("button", { name: /Слушать Тестовый микс/ }).first();
+  const playBtn = page.locator("main").getByRole("button", { name: /^Слушать$/i }).first();
   await expect(playBtn).toBeVisible({ timeout: 20_000 });
   await playBtn.click({ force: true });
   const pauseBtn = page.locator("main").getByRole("button", { name: /^Пауза$/i }).first();
   await expect(pauseBtn).toBeVisible({ timeout: 20_000 });
   await pauseBtn.click({ force: true });
-  await expect(page.getByRole("button", { name: /Слушать Тестовый микс/ }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("main").getByRole("button", { name: /^Слушать$/i }).first()).toBeVisible({ timeout: 20_000 });
 });
 
 test("Tint mobile: sheet close button and Stage top-left collapse button respond on first tap", async ({ browser }) => {
@@ -378,7 +378,13 @@ test("Sidebar collapse animation, signature deletion motion, DynamicBG glass bar
   await expect(feedPanel.getByText("Офлайн", { exact: true }).first()).toBeVisible();
 
   // Filter to Podcasts only
-  await feedPanel.locator('[aria-label="Тип контента ленты"]').getByRole("button", { name: "Подкасты" }).click();
+  await page.locator("main").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await feedPanel.getByRole("button", { name: "Фильтры ленты" }).click();
+  const contentGroup = feedPanel.locator('[aria-label="Тип контента ленты"]');
+  await expect(contentGroup).toBeVisible();
+  await contentGroup.getByRole("button", { name: "Подкасты" }).click();
   await expect.poll(() => cards.count()).toBeGreaterThan(0);
 
   // 4. Verify Podcasts show detail '.btn-back' contrast & floating '.seg-dock' capsule

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { db, draftToStation } from "./db";
-import { player } from "./player";
+import { player, type PlayerSourceContext } from "./player";
 import { connectivity } from "./connectivity";
 import { hasCachedAudio } from "./offline";
 import { ambient, sceneFor, sceneInfo, type SceneId } from "./ambient";
@@ -308,21 +308,39 @@ class Resilience {
     const since = Date.now();
     const choices = await this.offlinePlaylists();
     const current = player.getState();
-    if (connectivity.isOnline() || current.station !== orig || current.fallback ||
+    if (connectivity.isOnline() || current.station?.id !== orig.id || current.fallback ||
         current.status === "paused" || current.status === "idle") return;
     if (choices.length) {
-      const info: FallbackInfo = { kind: "library", title: "Выберите офлайн-плейлист", original: orig, since, manual: false };
+      const info: FallbackInfo = {
+        kind: "library",
+        title: "Выберите офлайн-плейлист",
+        original: orig,
+        originalQueue: [...current.queue],
+        originalPlaylistId: current.sourcePlaylistId,
+        originalContext: current.sourceContext,
+        pendingChoice: true,
+        since,
+        manual: false,
+      };
       player.enterFallback(info, orig, "paused");
       connectivity.setFast(true);
       setOffer({ original: orig, playlists: choices });
       return;
     }
-    await this.startAmbient(orig, since, false);
+    await this.startAmbient(orig, since, false, undefined, {
+      originalQueue: [...current.queue],
+      originalPlaylistId: current.sourcePlaylistId,
+      originalContext: current.sourceContext,
+    });
   }
 
   private async toAmbient(): Promise<void> {
     const fb = player.getState().fallback;
-    await this.startAmbient(fb?.original ?? null, fb?.since ?? Date.now(), false);
+    await this.startAmbient(fb?.original ?? null, fb?.since ?? Date.now(), false, undefined, {
+      originalQueue: fb?.originalQueue,
+      originalPlaylistId: fb?.originalPlaylistId,
+      originalContext: fb?.originalContext,
+    });
   }
 
   private async offlinePlaylists(): Promise<{ playlist: Playlist; available: number }[]> {
@@ -334,10 +352,43 @@ class Resilience {
       .sort((a, b) => Number(b.available === b.playlist.items.length) - Number(a.available === a.playlist.items.length) || b.available - a.available);
   }
 
-  private async startAmbient(orig: Station | null, since: number, manual: boolean, force?: SceneId): Promise<void> {
+  private async startAmbient(
+    orig: Station | null,
+    since: number,
+    manual: boolean,
+    force?: SceneId,
+    originMeta?: { originalQueue?: string[]; originalPlaylistId?: string | null; originalContext?: PlayerSourceContext | null }
+  ): Promise<void> {
     const scene: SceneId = force ?? (settings.scene === "auto" ? sceneFor(orig ?? {}) : settings.scene);
     const info = sceneInfo(scene);
-    const fb: FallbackInfo = { kind: "ambient", scene, title: `Эмбиент · ${info.title}`, original: orig, since, manual };
+    const cur = player.getState();
+    const curFb = cur.fallback;
+    const originalQueue = originMeta?.originalQueue ?? curFb?.originalQueue ?? (orig && !manual ? [...cur.queue] : undefined);
+    const originalPlaylistId =
+      originMeta?.originalPlaylistId !== undefined
+        ? originMeta.originalPlaylistId
+        : curFb?.originalPlaylistId !== undefined
+          ? curFb.originalPlaylistId
+          : orig && !manual
+            ? cur.sourcePlaylistId
+            : null;
+    const originalContext =
+      originMeta?.originalContext !== undefined
+        ? originMeta.originalContext
+        : curFb?.originalContext !== undefined
+          ? curFb.originalContext
+          : orig && !manual
+            ? cur.sourceContext
+            : null;
+    const fb: FallbackInfo = {
+      kind: "ambient",
+      scene,
+      title: `Эмбиент · ${info.title}`,
+      original: orig,
+      ...(orig && !manual ? { originalQueue, originalPlaylistId, originalContext } : {}),
+      since,
+      manual,
+    };
     player.enterFallback(fb, manual ? pseudoStation(scene) : (orig ?? undefined));
     connectivity.setFast(!manual);
     try {
@@ -403,7 +454,12 @@ class Resilience {
     // Снимаем fallback синхронно. Зависший play() не должен блокировать следующий обрыв.
     player.leaveFallback("paused");
     if (fb.manual) player.stop();
-    else if (resume && fb.original) await player.play(fb.original, state.queue, { sourcePlaylistId: state.sourcePlaylistId, sourceContext: state.sourceContext });
+    else if (resume && fb.original) {
+      await player.play(fb.original, fb.originalQueue ?? state.queue, {
+        sourcePlaylistId: fb.originalPlaylistId ?? null,
+        sourceContext: fb.originalContext ?? null,
+      });
+    }
   }
 
   /* ----------------------------- действия из интерфейса ----------------------------- */
@@ -426,24 +482,37 @@ class Resilience {
     if (!original) return;
     setOffer(null);
     setRecovery(null);
-    const info: FallbackInfo = { kind: "library", title: pl.name, original, since: fb?.since ?? Date.now(), manual: false };
+    const info: FallbackInfo = {
+      kind: "library",
+      title: pl.name,
+      original,
+      originalQueue: fb?.originalQueue,
+      originalPlaylistId: fb?.originalPlaylistId,
+      originalContext: fb?.originalContext,
+      since: fb?.since ?? Date.now(),
+      manual: false,
+    };
     await playPlaylist(pl, { fallback: info });
   }
 
-  async chooseAmbient(): Promise<void> {
+  async chooseAmbient(scene?: SceneId): Promise<void> {
     const current = offer;
     const fb = player.getState().fallback;
     const original = current?.original ?? fb?.original ?? null;
     setOffer(null);
     setRecovery(null);
-    await this.startAmbient(original, fb?.since ?? Date.now(), false);
+    await this.startAmbient(original, fb?.since ?? Date.now(), false, scene, {
+      originalQueue: fb?.originalQueue,
+      originalPlaylistId: fb?.originalPlaylistId,
+      originalContext: fb?.originalContext,
+    });
   }
 
   dismissOffer() {
     setOffer(null);
     const fb = player.getState().fallback;
-    if (fb && fb.title === "Выберите офлайн-плейлист") {
-      const next: FallbackInfo = { ...fb, title: "Трансляция приостановлена" };
+    if (fb && fb.pendingChoice === true) {
+      const next: FallbackInfo = { ...fb, pendingChoice: false, title: "Трансляция приостановлена" };
       player.enterFallback(next, fb.original ?? undefined, "paused");
     }
   }
@@ -464,7 +533,11 @@ class Resilience {
   async switchScene(id: SceneId): Promise<void> {
     const fb = player.getState().fallback;
     if (!fb || fb.kind !== "ambient") return;
-    await this.startAmbient(fb.original, fb.since, fb.manual, id);
+    await this.startAmbient(fb.original, fb.since, fb.manual, id, {
+      originalQueue: fb.originalQueue,
+      originalPlaylistId: fb.originalPlaylistId,
+      originalContext: fb.originalContext,
+    });
   }
 
   /** Включить эмбиент вручную (когда интернет есть): для фона, работы или сна. */

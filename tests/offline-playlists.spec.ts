@@ -311,8 +311,9 @@ test("FullPlayer lists the unsaved album tracks in its queue", async ({ page }) 
 
   await expect(page.getByRole("heading", { name: "Unsaved Track" })).toBeVisible();
   await page.locator(".stage").getByRole("button", { name: "Далее" }).click({ force: true });
-  // в очереди — оба трека альбома: текущий (h1 + строка очереди) и следующий
-  await expect(page.locator(".stage").getByText("Unsaved Track", { exact: true })).toHaveCount(2);
+  // в очереди — оба трека альбома: текущий (шапка + h1 + строка очереди) и следующий
+  await expect(page.locator(".stage").getByText("Unsaved Track", { exact: true })).toHaveCount(3);
+  await expect(page.locator(".stage ul").getByText("Unsaved Track", { exact: true })).toBeVisible();
   await expect(page.locator(".stage").getByText("Next Track", { exact: true })).toBeVisible();
 });
 

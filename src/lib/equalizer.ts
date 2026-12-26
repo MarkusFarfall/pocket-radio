@@ -256,7 +256,12 @@ function loadOutputProcessor(context: EqContext): Promise<void> {
     promise = Promise.race([
       context.audioWorklet.addModule(new URL('./equalizer-processor.worklet.js', import.meta.url).href),
       new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('EQ processor load timed out')), 8_000); }),
-    ]).finally(() => clearTimeout(timer));
+    ])
+      .catch((err) => {
+        workletLoads.delete(context);
+        throw err;
+      })
+      .finally(() => clearTimeout(timer));
     workletLoads.set(context, promise);
   }
   return promise;

@@ -274,7 +274,7 @@ export function createFeedCursor(): FeedCursor {
   return { step: 0, seen: new Set<string>(), exhaustedCount: 0 };
 }
 
-function normKey(s?: string | null): string {
+function normUrlKey(s?: string | null): string {
   return (s ?? "")
     .toLowerCase()
     .replace(/^https?:\/\//, "")
@@ -283,11 +283,18 @@ function normKey(s?: string | null): string {
     .trim();
 }
 
+function normTextKey(s?: string | null): string {
+  return (s ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
 function fingerprintOf(item: FeedItem): string[] {
   const keys = [item.uid];
   if (item.kind === "episode" || item.kind === "track") {
-    if (item.playlistItem.url) keys.push("u:" + normKey(item.playlistItem.url));
-    keys.push(`t:${normKey(item.title)}::${normKey(item.subtitle)}`);
+    if (item.playlistItem.url) keys.push("u:" + normUrlKey(item.playlistItem.url));
+    keys.push(`t:${normTextKey(item.title)}::${normTextKey(item.subtitle)}`);
   } else if (item.kind === "show") {
     keys.push(`show:${item.show.id}`);
   } else if (item.kind === "album") {
@@ -579,7 +586,11 @@ export async function fetchNextFeedBatch(
     const personalStep = personalMusic.length > 0 && step % 3 === 2;
     const personalTerm = personalStep ? personalMusic[Math.floor(step / 3) % personalMusic.length] : "";
     const musicTerm = q || personalTerm || musDeck[step % musDeck.length];
-    const musicPage = q ? step + 1 : Math.floor(step / musDeck.length) + 1;
+    const musicPage = q
+      ? step + 1
+      : personalStep
+        ? Math.floor(step / (3 * personalMusic.length)) + 2
+        : Math.floor(step / musDeck.length) + 1;
     const altMusicTerm = !q ? musDeck[(step + 3) % musDeck.length] : "";
     // Жанр Audius для genre-фильтра: только у известных жанров (электроника/джаз/эмбиент/…)
     const audiusGenre = !q ? audiusGenreForStationGenre(personalTerm) ?? audiusGenreForStationGenre(musicTerm) : undefined;

@@ -1,3 +1,5 @@
+import type { PlayerSourceContext } from "./player/types";
+
 export type StreamKind = "http" | "icecast" | "shoutcast" | "hls" | "lan" | "vod";
 
 export interface Health {
@@ -109,6 +111,12 @@ export interface FallbackInfo {
   title: string;
   /** станция, к которой вернёмся, когда связь появится */
   original: Station | null;
+  /** исходная очередь, плейлист и контекст на момент входа в fallback */
+  originalQueue?: string[];
+  originalPlaylistId?: string | null;
+  originalContext?: PlayerSourceContext | null;
+  /** true — ожидается выбор офлайн-плейлиста в диалоге обрыва */
+  pendingChoice?: boolean;
   since: number;
   /** запущено вручную (не из-за обрыва) */
   manual: boolean;

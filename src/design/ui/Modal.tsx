@@ -71,7 +71,11 @@ export function Modal({
       if (e.key !== "Escape") return;
       const dialogs = document.querySelectorAll('[role="dialog"]:not([data-closing="true"])');
       const topDialog = dialogs[dialogs.length - 1];
-      if (!topDialog || topDialog === panelRef.current) closeRef.current();
+      if (!topDialog || topDialog === panelRef.current) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeRef.current();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
