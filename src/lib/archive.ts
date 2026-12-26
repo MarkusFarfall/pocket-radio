@@ -260,11 +260,19 @@ function toAlbum(d: Doc, match?: AlbumSearchMatch, verifiedFiles?: VerifiedAlbum
   };
 }
 
-async function requestAlbumDocs(query: string, page: number, rows: number, signal?: AbortSignal): Promise<{ docs: Doc[]; total: number }> {
+export type ArchiveSort = "downloads desc" | "week desc" | "avg_rating desc";
+
+async function requestAlbumDocs(
+  query: string,
+  page: number,
+  rows: number,
+  signal?: AbortSignal,
+  sort: ArchiveSort = "downloads desc"
+): Promise<{ docs: Doc[]; total: number }> {
   const p = new URLSearchParams();
   p.set("q", `(${query}) AND mediatype:audio`);
   for (const f of ["identifier", "title", "creator", "artist", "subject", "description", "collection", "year", "downloads"]) p.append("fl[]", f);
-  p.append("sort[]", "downloads desc");
+  p.append("sort[]", sort);
   p.set("rows", String(rows));
   // Archive отвечает 400 на page=undefined/0 — всегда валидный номер
   p.set("page", String(Math.max(1, Math.floor(page) || 1)));
@@ -461,14 +469,19 @@ function getAlbumQueryStream(query: string): AlbumQueryStream {
   return created;
 }
 
-export async function searchAlbums(query: string, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
+export async function searchAlbums(
+  query: string,
+  page: number,
+  signal?: AbortSignal,
+  sort: ArchiveSort = "downloads desc"
+): Promise<AlbumSearchPage> {
   const start = (Math.max(1, page) - 1) * SEARCH_PAGE_SIZE;
   const needed = start + SEARCH_PAGE_SIZE + 1;
-  const stream = getAlbumQueryStream(query);
+  const stream = getAlbumQueryStream(`${sort}|${query}`);
 
   while (!stream.exhausted && stream.nextRawPage <= MAX_SEARCH_BATCHES && stream.docs.length < needed) {
     const rawPage = stream.nextRawPage;
-    const result = await requestAlbumDocs(query, rawPage, SEARCH_BATCH_SIZE, signal);
+    const result = await requestAlbumDocs(query, rawPage, SEARCH_BATCH_SIZE, signal, sort);
     for (const doc of result.docs) {
       if (isSpokenWordArchiveItem(doc) || stream.seen.has(doc.identifier)) continue;
       stream.seen.add(doc.identifier);

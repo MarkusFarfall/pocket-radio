@@ -1,4 +1,4 @@
-import { ARCHIVE_GENRES, COLLECTIONS, findArchiveGenre, searchAlbums, searchArchiveAudio, type Album } from "./archive";
+import { ARCHIVE_GENRES, COLLECTIONS, findArchiveGenre, searchAlbums, searchArchiveAudio, type Album, type ArchiveSort } from "./archive";
 import { audiusCanDownload, searchAudiusTracks } from "./audius";
 import { searchCommonsTracks } from "./commons";
 import type { DiscoveredMusicTrack } from "./discoveredMusic";
@@ -301,6 +301,34 @@ export interface FeedQueryConfig {
   sources: FeedSourceId[];
   /** Персональные семена из избранного: жанры любимых станций (музыка) и темы (подкасты). */
   personal?: FeedPersonalSeeds;
+  /** Зерно перемешивания текущей волны ленты: меняем при «Обновить» / «Перемешать». */
+  seed?: number;
+}
+
+const ARCHIVE_FEED_SORTS: ArchiveSort[] = ["downloads desc", "week desc", "avg_rating desc"];
+
+export function randomFeedSeed(): number {
+  return Math.floor(Math.random() * 1_000_000) + 1;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle<T>(list: readonly T[], seed: number): T[] {
+  const out = [...list];
+  const rand = mulberry32(seed);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 export interface FeedCursor {
@@ -522,7 +550,7 @@ const BATCH_CACHE_LIMIT = 18;
 
 function sessionPrefix(cfg: FeedQueryConfig): string {
   const personal = cfg.personal ? cfg.personal.music.join(",") : "";
-  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), personal].join("|");
+  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), personal, cfg.seed ?? 0].join("|");
 }
 
 function batchCacheKey(cfg: FeedQueryConfig, step: number): string {
@@ -624,10 +652,13 @@ export async function fetchNextFeedBatch(
   const iaOnly = isIaOnlyMode([...activeSources], cfg.content);
 
   const q = cfg.query.trim();
+  const seed = cfg.seed ?? 0;
+  const useRandom = !q && seed > 0;
   const useRuSeeds = cfg.country === "ru" || cfg.country === "kz";
-  const podDeck = useRuSeeds ? cat.podcastSeedsRu : cat.podcastSeedsGlobal;
-  const musDeck = cat.musicSeeds;
-  const iaDeck = cat.archiveQueries;
+  const rawPodDeck = useRuSeeds ? cat.podcastSeedsRu : cat.podcastSeedsGlobal;
+  const podDeck = useRandom ? seededShuffle(rawPodDeck, seed + 11) : rawPodDeck;
+  const musDeck = useRandom ? seededShuffle(cat.musicSeeds, seed + 23) : cat.musicSeeds;
+  const iaDeck = useRandom ? seededShuffle(cat.archiveQueries, seed + 37) : cat.archiveQueries;
 
   const epJobs: Promise<FeedJobResult>[] = [];
   const trJobs: Promise<FeedJobResult>[] = [];
@@ -662,7 +693,7 @@ export async function fetchNextFeedBatch(
       const seedA = podDeck[(step * 2) % podDeck.length];
       const seedB = podDeck[(step * 2 + 1) % podDeck.length];
       const round = Math.floor((step * 2) / podDeck.length);
-      const offset = (round % 4) * 28;
+      const offset = ((round + (useRandom ? seed % 3 : 0)) % 4) * 28;
       epJobs.push(
         runFeedJob(
           "podcasts",
@@ -686,8 +717,8 @@ export async function fetchNextFeedBatch(
       spotJobs.push(
         runFeedJob(
           "podcasts",
-          searchPodcasts(seedA, cfg.country, signal, 12, (round % 3) * 12).then((list) => ({
-            items: list.slice(0, 5).map((s) => mapShowToFeed(s, cfg.country)),
+          searchPodcasts(seedA, cfg.country, signal, 12, ((round + (useRandom ? seed : 0)) % 3) * 12).then((list) => ({
+            items: (useRandom ? seededShuffle(list, seed + step * 5) : list).slice(0, 5).map((s) => mapShowToFeed(s, cfg.country)),
           })),
           8000
         )
@@ -701,11 +732,12 @@ export async function fetchNextFeedBatch(
     const personalStep = personalMusic.length > 0 && step % 3 === 2;
     const personalTerm = personalStep ? personalMusic[Math.floor(step / 3) % personalMusic.length] : "";
     const musicTerm = q || personalTerm || musDeck[step % musDeck.length];
-    const musicPage = q
+    const basePage = q
       ? step + 1
       : personalStep
         ? Math.floor(step / (3 * personalMusic.length)) + 2
         : Math.floor(step / musDeck.length) + 1;
+    const musicPage = useRandom ? basePage + ((seed + step) % 2) : basePage;
     const altMusicTerm = !q ? musDeck[(step + 3) % musDeck.length] : "";
     // personalTerm уже в формате жанра Audius (Electronic, Jazz, Ambient…), а musicTerm — строка из seed-списка
     const audiusGenre = !q ? (personalTerm || audiusGenreForStationGenre(musicTerm)) : undefined;
@@ -714,7 +746,14 @@ export async function fetchNextFeedBatch(
       trJobs.push(
         runFeedJob(
           "audius",
-          searchAudiusTracks({ text: musicTerm, page: musicPage, limit: 22, signal, sort: "popular", genre: audiusGenre }).then((r) => ({
+          searchAudiusTracks({
+            text: musicTerm,
+            page: musicPage,
+            limit: 22,
+            signal,
+            sort: useRandom && (seed + step) % 3 === 0 ? "latest" : "popular",
+            genre: audiusGenre,
+          }).then((r) => ({
             items: r.tracks.filter((t) => !(t.duration && t.duration > 20 * 60)).map(mapTrackToFeed),
             hasMoreHint: r.hasMore,
           })),
@@ -767,14 +806,17 @@ export async function fetchNextFeedBatch(
       } else if (iaDeck.length > 0) {
         const personalIaGenre = personalTerm ? findArchiveGenre(personalTerm) : undefined;
         const iaQuery = personalIaGenre ? personalIaGenre.query : iaDeck[step % iaDeck.length];
-        const iaPage = personalIaGenre
+        const iaBasePage = personalIaGenre
           ? Math.floor(step / (3 * personalMusic.length)) + 1
           : Math.floor(step / iaDeck.length) + 1;
+        const iaSort: ArchiveSort = useRandom
+          ? ARCHIVE_FEED_SORTS[(seed + step) % ARCHIVE_FEED_SORTS.length]
+          : "downloads desc";
         spotJobs.push(
           runFeedJob(
             "ia",
-            searchAlbums(iaQuery, iaPage, signal).then((p) => ({
-              items: p.albums.slice(0, iaLimit).map(mapAlbumToFeed),
+            searchAlbums(iaQuery, iaBasePage, signal, iaSort).then((p) => ({
+              items: (useRandom ? seededShuffle(p.albums, seed + step * 17) : p.albums).slice(0, iaLimit).map(mapAlbumToFeed),
               hasMoreHint: p.hasMore,
             })),
             iaTimeout
@@ -799,8 +841,8 @@ export async function fetchNextFeedBatch(
   const failedSources = [...new Set(allResults.filter((r) => !r.ok).map((r) => r.source))];
   const allFailed = allResults.length > 0 && allResults.every((r) => !r.ok);
 
-  // Ранжирование порции: свежие выпуски выше старых, популярные треки выше случайных.
-  const flatEps = epResults
+  // Ранжирование порции: в поиске — по свежести/популярности, в обзорной волне — живой перемешанный порядок.
+  const sortedEps = epResults
     .flatMap((r) => r.items)
     .sort((a, b) => {
       const da = a.kind === "episode" ? a.publishedAt : "";
@@ -810,13 +852,24 @@ export async function fetchNextFeedBatch(
       if (db) return 1;
       return 0;
     });
-  const flatTracks = trResults
+  const flatEps = useRandom ? seededShuffle(sortedEps, seed + step * 31) : sortedEps;
+
+  const sortedTracks = trResults
     .flatMap((r) => r.items)
     .sort((a, b) => {
       const pa = a.kind === "track" ? a.track.popularity ?? 0 : 0;
       const pb = b.kind === "track" ? b.track.popularity ?? 0 : 0;
       return pb - pa;
     });
+  const flatTracks = useRandom
+    ? sortedTracks.length > 6
+      ? [
+          ...seededShuffle(sortedTracks.slice(0, 12), seed + step * 41),
+          ...seededShuffle(sortedTracks.slice(12), seed + step * 43),
+        ]
+      : seededShuffle(sortedTracks, seed + step * 41)
+    : sortedTracks;
+
   const flatSpots = interleaveSpotlights(spotResults.map((r) => r.items));
 
   const uniqueEps = registerUnique(cursor, flatEps);

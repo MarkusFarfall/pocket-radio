@@ -21,7 +21,7 @@ function makeArchiveDocs(prefix: string, count: number, startIdx = 1) {
   });
 }
 
-test("Archive.org-only mode loads rich batches, paginates without duplicates, searches with fallback, and handles format filters", async ({ page }) => {
+test("1-click Only Archive.org chip loads 18 albums, randomizes on refresh, paginates, plays directly, searches, and handles format filters", async ({ page }) => {
   const seenArchiveUrls: string[] = [];
 
   await page.route("https://archive.org/advancedsearch.php*", async (route) => {
@@ -32,7 +32,6 @@ test("Archive.org-only mode loads rich batches, paginates without duplicates, se
     const pageNum = Number(parsed.searchParams.get("page") ?? "1");
 
     if (q.includes("space") && q.includes("rock")) {
-      // Simulate strict exact phrase returning empty, AND/OR returning real releases
       const isExactPhrase = q.includes('"space rock"');
       const docs = isExactPhrase ? [] : makeArchiveDocs("SpaceRock", 5, 1);
       await route.fulfill({
@@ -43,8 +42,9 @@ test("Archive.org-only mode loads rich batches, paginates without duplicates, se
       return;
     }
 
-    const tag = q.includes("jazz") ? "Jazz" : q.includes("electronic") ? "Elec" : q.includes("rock") ? "Rock" : "IA";
-    const docs = makeArchiveDocs(`${tag}-P${pageNum}`, 30, 1);
+    const qHash = [...q].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 997, 7);
+    const sortTag = (parsed.searchParams.get("sort[]") ?? "dl").slice(0, 4);
+    const docs = makeArchiveDocs(`IA-${qHash}-${sortTag}-P${pageNum}`, 30, 1);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -65,7 +65,6 @@ test("Archive.org-only mode loads rich batches, paginates without duplicates, se
     });
   });
 
-  // Return fast empty responses for other providers during initial mount
   await page.route("https://itunes.apple.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
   await page.route("https://api.audius.co/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) }));
   await page.route("**/api/openverse**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
@@ -74,33 +73,42 @@ test("Archive.org-only mode loads rich batches, paginates without duplicates, se
   await page.setViewportSize({ width: 1280, height: 800 });
   const feed = await openFeed(page);
 
-  // Open filters and select ONLY Archive.org
-  await feed.getByRole("button", { name: "Фильтры ленты" }).click();
-  for (const name of ["Apple Podcasts", "Audius", "Openverse · CC", "Wikimedia"]) {
-    const chip = feed.getByRole("button", { name, exact: true });
-    await expect(chip).toHaveAttribute("aria-pressed", "true");
-    await chip.click();
-    await expect(chip).toHaveAttribute("aria-pressed", "false");
-  }
+  // 1-click "Только Archive.org" chip right on the main bar
+  const onlyIaChip = feed.getByRole("button", { name: "Только Archive.org" }).first();
+  await expect(onlyIaChip).toBeVisible();
+  await onlyIaChip.click();
+  await expect(onlyIaChip).toHaveAttribute("aria-pressed", "true");
 
-  // Hero indicates Archive.org-only mode with album playback actions
+  // Hero shows Archive.org mode with play & random buttons
   await expect(feed.getByText(/Archive\.org · Микс для вас · 18 альбомов/)).toBeVisible();
-  await expect(feed.getByRole("button", { name: "Слушать альбом" })).toBeVisible();
-  await expect(feed.getByRole("button", { name: "Случайный" })).toBeVisible();
+  await expect(feed.getByRole("button", { name: "Слушать альбом", exact: true })).toBeVisible();
+  await expect(feed.getByRole("button", { name: "Случайный", exact: true })).toBeVisible();
 
   const iaCards = feed.locator('article[data-feed-source="ia"]');
   await expect(iaCards).toHaveCount(18);
   expect(await feed.locator('article:not([data-feed-source="ia"])').count()).toBe(0);
+
+  // Direct 1-click "Слушать" button exists on album cards
+  await expect(iaCards.first().getByRole("button", { name: /^Слушать альбом / })).toBeVisible();
+
+  // Refresh re-rolls seed and produces a different album order/selection
+  const firstTitlesBefore = await iaCards.locator("h3").allTextContents();
+  await feed.getByRole("button", { name: "Обновить ленту" }).click();
+  await expect(iaCards).toHaveCount(18);
+  await expect
+    .poll(async () => JSON.stringify(await iaCards.locator("h3").allTextContents()))
+    .not.toBe(JSON.stringify(firstTitlesBefore));
 
   // Load next batch via button
   await feed.getByRole("button", { name: "Показать ещё" }).click();
   await expect(iaCards).toHaveCount(36);
 
   // Switching format to "Только аудиодорожки" shows clear Archive.org explanation (no runaway refetch loop)
+  await feed.getByRole("button", { name: "Фильтры ленты" }).click();
   const reqCountBeforeFilter = seenArchiveUrls.length;
   await feed.getByRole("button", { name: "Только аудиодорожки", exact: true }).click();
   await expect(feed.getByText("В Archive.org — альбомы и сборники")).toBeVisible();
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(300);
   expect(seenArchiveUrls.length).toBe(reqCountBeforeFilter);
 
   await feed.getByRole("button", { name: "Показать альбомы" }).click();

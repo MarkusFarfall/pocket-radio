@@ -36,6 +36,7 @@ import {
   isIaOnlyMode,
   MUSIC_FEED_SOURCES,
   prefetchNextFeedBatch,
+  randomFeedSeed,
   isFeedItemCached,
   setSavedFeedSession,
   type FeedCategoryId,
@@ -163,6 +164,12 @@ function QuickOfflineBtn({
   );
 }
 
+let lastFeedSeed = 0;
+function getInitialFeedSeed(): number {
+  if (!lastFeedSeed) lastFeedSeed = randomFeedSeed();
+  return lastFeedSeed;
+}
+
 export function InfiniteFeed({
   online,
   cachedIds,
@@ -180,6 +187,7 @@ export function InfiniteFeed({
   const [category, setCategory] = useState<FeedCategoryId>("all");
   const [country, setCountry] = useState("ru");
   const [sources, setSources] = useState<FeedSourceId[]>(ALL_FEED_SOURCES);
+  const [feedSeed, setFeedSeed] = useState<number>(getInitialFeedSeed);
 
   // Клиентские мгновенные фильтры и вид
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -212,8 +220,8 @@ export function InfiniteFeed({
   const personalKey = personal ? personal.music.join(",") : "";
 
   const sessionKey = useMemo(
-    () => [debouncedQ.toLowerCase(), category, content, country, [...sources].sort().join(","), personalKey].join("|"),
-    [debouncedQ, category, content, country, sources, personalKey]
+    () => [debouncedQ.toLowerCase(), category, content, country, [...sources].sort().join(","), personalKey, feedSeed].join("|"),
+    [debouncedQ, category, content, country, sources, personalKey, feedSeed]
   );
 
   const cachedSession = getSavedFeedSession(sessionKey);
@@ -242,7 +250,7 @@ export function InfiniteFeed({
         abortRef.current?.abort();
         autoFillCountRef.current = 0;
         if (forceRefresh) {
-          clearFeedBatchCache({ query: debouncedQ, category, content, country, sources, personal });
+          clearFeedBatchCache({ query: debouncedQ, category, content, country, sources, personal, seed: feedSeed });
         }
       }
       const ctl = new AbortController();
@@ -256,6 +264,7 @@ export function InfiniteFeed({
         setFeedLoadError(false);
         setHasMore(true);
       } else {
+        lastAppendAtRef.current = Date.now();
         setLoadingMore(true);
       }
 
@@ -268,6 +277,7 @@ export function InfiniteFeed({
             country,
             sources,
             personal,
+            seed: feedSeed,
           },
           cursorRef.current,
           ctl.signal
@@ -285,7 +295,7 @@ export function InfiniteFeed({
 
         // Прогреваем следующую порцию заранее только в смешанном режиме (IA-only не перегружаем)
         if (res.hasMore && offlineFilter !== "cached" && !iaOnly) {
-          prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources, personal }, cursorRef.current);
+          prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources, personal, seed: feedSeed }, cursorRef.current);
         }
 
         setItems((prev) => {
@@ -317,7 +327,7 @@ export function InfiniteFeed({
         }
       }
     },
-    [online, debouncedQ, category, content, country, sources, personal, sessionKey, offlineFilter, iaOnly]
+    [online, debouncedQ, category, content, country, sources, personal, feedSeed, sessionKey, offlineFilter, iaOnly]
   );
 
   // Перезапуск потока при смене поискового запроса, темы, типа контента или источников
@@ -369,26 +379,31 @@ export function InfiniteFeed({
     }
   }, [online, initialLoading, loadingMore, hasMore, feedLoadError, appendError, visibleItems.length, items.length, offlineFilter, iaOnly, format, duration, fetchBatch]);
 
-  // IntersectionObserver внутри скролл-контейнера <main> с опережением 700px
+  const hasVisibleItems = visibleItems.length > 0;
+  const lastAppendAtRef = useRef(0);
+
+  // IntersectionObserver внутри скролл-контейнера <main> с опережением 320px
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !online || !hasMore || initialLoading) return;
+    if (!el || !online || !hasMore || initialLoading || !hasVisibleItems || appendError || feedLoadError) return;
     const scrollRoot = el.closest("main");
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !inFlightRef.current && hasMore) {
-          void fetchBatch(false);
-        }
+        if (!entries.some((e) => e.isIntersecting) || inFlightRef.current || !hasMore) return;
+        const now = Date.now();
+        if (now - lastAppendAtRef.current < 400) return;
+        lastAppendAtRef.current = now;
+        void fetchBatch(false);
       },
       {
         root: scrollRoot ?? null,
-        rootMargin: "0px 0px 700px 0px",
+        rootMargin: "0px 0px 320px 0px",
         threshold: 0.01,
       }
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [online, hasMore, initialLoading, fetchBatch, visibleItems.length]);
+  }, [online, hasMore, initialLoading, hasVisibleItems, appendError, feedLoadError, fetchBatch]);
 
   // Непрерывная очередь всех проигрываемых элементов текущей ленты
   const playableQueue = useMemo<PlaylistItem[]>(
@@ -567,6 +582,27 @@ export function InfiniteFeed({
     }
   };
 
+  const toggleOnlyArchive = () => {
+    if (iaOnly) {
+      setSources(ALL_FEED_SOURCES);
+      setContent("all");
+      return;
+    }
+    setSources(["ia"]);
+    setContent("music");
+    if (format === "playable") setFormat("all");
+    if (duration !== "any") setDuration("any");
+  };
+
+  const rerollFeed = () => {
+    clearFeedBatchCache();
+    const next = randomFeedSeed();
+    lastFeedSeed = next;
+    setFeedSeed(next);
+    setFeedLoadError(false);
+    setAppendError(false);
+  };
+
   const activeFilterCount =
     (content !== "all" ? 1 : 0) +
     (format !== "all" ? 1 : 0) +
@@ -680,6 +716,13 @@ export function InfiniteFeed({
           >
             <Download size={13} /> Можно офлайн
           </Chip>
+          <Chip
+            tint
+            active={iaOnly}
+            onClick={toggleOnlyArchive}
+          >
+            <Disc3 size={13} /> Только Archive.org
+          </Chip>
         </div>
 
         {/* Раскрывающаяся панель точной фильтрации */}
@@ -765,9 +808,36 @@ export function InfiniteFeed({
                 </div>
               </div>
 
-              <div className="grid gap-3 border-t border-line/60 pt-3 sm:grid-cols-[minmax(0,1fr)_11rem_12rem]">
+              <div className="grid gap-3 border-t border-line/60 pt-3 sm:grid-cols-[minmax(0,1fr)_13.5rem_12.5rem]">
                 <div>
-                  <div className="eyebrow mb-2">Источники потока</div>
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <span className="eyebrow">Источники потока</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSources(["ia"]);
+                        setContent("music");
+                      }}
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[0.68rem] font-semibold transition",
+                        iaOnly ? "bg-tint text-tint-ink" : "bg-surface-2 text-muted hover:text-ink"
+                      )}
+                    >
+                      Только Archive.org
+                    </button>
+                    {sources.length < ALL_FEED_SOURCES.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSources(ALL_FEED_SOURCES);
+                          setContent("all");
+                        }}
+                        className="rounded-full bg-surface-2 px-2 py-0.5 text-[0.68rem] font-semibold text-muted transition hover:text-ink"
+                      >
+                        Все
+                      </button>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {SOURCE_LABELS.map(([id, label]) => (
                       <Chip key={id} tint active={sources.includes(id)} onClick={() => toggleSource(id)}>
@@ -882,10 +952,10 @@ export function InfiniteFeed({
           <button
             type="button"
             className="btn btn-sm btn-pill btn-icon bg-current/10"
-            title="Обновить ленту"
+            title="Новая случайная подборка"
             aria-label="Обновить ленту"
             disabled={initialLoading}
-            onClick={() => void fetchBatch(true, true)}
+            onClick={rerollFeed}
           >
             <RotateCcw size={15} className={cn(initialLoading && "animate-spin")} />
           </button>
@@ -975,6 +1045,8 @@ export function InfiniteFeed({
               onOpenShow={(show, c) => setOpenedShow({ show, country: c })}
               onOpenEpisodeShow={openPodcastByEpisode}
               onOpenAlbum={setOpenedAlbum}
+              onPlayAlbum={(album) => void launchAlbumPlayback(album)}
+              launchingAlbumId={launchingAlbumId}
             />
           ))}
         </div>
@@ -991,6 +1063,8 @@ export function InfiniteFeed({
               onPlayItem={handlePlayEntry}
               onOpenShow={(show, c) => setOpenedShow({ show, country: c })}
               onOpenAlbum={setOpenedAlbum}
+              onPlayAlbum={(album) => void launchAlbumPlayback(album)}
+              launchingAlbumId={launchingAlbumId}
             />
           ))}
         </div>
@@ -1329,6 +1403,8 @@ function FeedCard({
   onOpenShow,
   onOpenEpisodeShow,
   onOpenAlbum,
+  onPlayAlbum,
+  launchingAlbumId,
 }: {
   entry: FeedItem;
   idx: number;
@@ -1340,6 +1416,8 @@ function FeedCard({
   onOpenShow: (show: Show, country: string) => void;
   onOpenEpisodeShow: (ep: Episode, country: string) => void;
   onOpenAlbum: (album: Album) => void;
+  onPlayAlbum: (album: Album) => void;
+  launchingAlbumId: string | null;
 }) {
   const albumMeta = useAlbumMeta(entry.kind === "album" ? entry.album : null);
   // Витринные карточки целых шоу и альбомов
@@ -1393,16 +1471,35 @@ function FeedCard({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-line/55 px-4 py-3 max-sm:mt-0 sm:col-span-2 sm:border-0 sm:px-0 sm:pt-1">
-          <span className="text-xs font-semibold opacity-70">
-            {isShow ? "Подписка и все серии внутри" : "Доступно прослушивание и скачивание"}
+          <span className="truncate text-xs font-semibold opacity-70">
+            {isShow ? "Подписка и все серии внутри" : "Слушайте сразу или откройте треклист"}
           </span>
-          <button
-            type="button"
-            onClick={() => (isShow ? onOpenShow(entry.show, entry.country) : onOpenAlbum(entry.album))}
-            className="btn btn-sm btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.97_0.03_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
-          >
-            {isShow ? "К выпускам" : "Открыть альбом"}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!isShow && (
+              <button
+                type="button"
+                disabled={launchingAlbumId !== null}
+                onClick={() => onPlayAlbum(entry.album)}
+                aria-label={`Слушать альбом ${entry.title}`}
+                className="btn btn-sm btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.97_0.03_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+              >
+                {launchingAlbumId === entry.album.id ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="currentColor" strokeWidth={0} />}
+                Слушать
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (isShow ? onOpenShow(entry.show, entry.country) : onOpenAlbum(entry.album))}
+              className={cn(
+                "btn btn-sm btn-pill",
+                isShow
+                  ? "bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.97_0.03_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+                  : "bg-current/12"
+              )}
+            >
+              {isShow ? "К выпускам" : "Открыть альбом"}
+            </button>
+          </div>
         </div>
       </article>
     );
@@ -1553,6 +1650,8 @@ function FeedListRow({
   onPlayItem,
   onOpenShow,
   onOpenAlbum,
+  onPlayAlbum,
+  launchingAlbumId,
 }: {
   entry: FeedItem;
   idx: number;
@@ -1562,6 +1661,8 @@ function FeedListRow({
   onPlayItem: (item: PlaylistItem) => void;
   onOpenShow: (show: Show, country: string) => void;
   onOpenAlbum: (album: Album) => void;
+  onPlayAlbum: (album: Album) => void;
+  launchingAlbumId: string | null;
 }) {
   const albumMeta = useAlbumMeta(entry.kind === "album" ? entry.album : null);
   if (entry.kind === "show" || entry.kind === "album") {
@@ -1596,6 +1697,17 @@ function FeedListRow({
             </span>
           </span>
         </button>
+        {!isShow && (
+          <button
+            type="button"
+            disabled={launchingAlbumId !== null}
+            onClick={() => onPlayAlbum(entry.album)}
+            aria-label={`Слушать альбом ${entry.title}`}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition active:scale-90"
+          >
+            {launchingAlbumId === entry.album.id ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => (isShow ? onOpenShow(entry.show, entry.country) : onOpenAlbum(entry.album))}
