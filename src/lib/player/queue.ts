@@ -155,7 +155,8 @@ export class PlayerQueue {
           playlists.find(containsCurrent);
         if (playlist) {
           const items = playlist.items.filter((item) => item && typeof item.id === "string" && typeof item.url === "string");
-          const progress = await loadProgress(items.map((item) => item.id));
+          const progressIds = items.length > 80 ? [id.slice(4)] : items.map((item) => item.id);
+          const progress = await loadProgress(progressIds);
           const stations = items.map((item) =>
             itemToStation(
               { ...item, logo: artworkUrl(item.logo) || artworkUrl(playlist.cover) || artworkUrl(playlist.follow?.art) },

@@ -172,6 +172,7 @@ export class SevenZipStreamPlayer {
   private basePosition = 0;
   private anchorCtxTime = 0;
   private lastKnownDuration: number;
+  private seekGen = 0;
 
   constructor(ref: SevenZipTrackRef, cb: SevenZipCallbacks, initialVolume = 1, muted = false) {
     this.ref = ref;
@@ -201,6 +202,7 @@ export class SevenZipStreamPlayer {
 
   async start(startAtSec = 0): Promise<void> {
     if (this.destroyed) return;
+    const gen = this.seekGen;
     this.cb.onStatus("loading");
     if (!this.ctx) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -212,6 +214,7 @@ export class SevenZipStreamPlayer {
     if (this.ctx.state === "suspended") {
       await this.ctx.resume().catch(() => undefined);
     }
+    if (gen !== this.seekGen || this.destroyed) return;
     if (startAtSec > 0) {
       const frac = Math.min(0.98, Math.max(0, startAtSec / this.lastKnownDuration));
       this.cursor = Math.floor(this.ref.start + frac * (this.ref.end - this.ref.start));
@@ -255,7 +258,10 @@ export class SevenZipStreamPlayer {
 
   async seek(targetSec: number): Promise<void> {
     if (this.destroyed) return;
-    const clamped = Math.max(0, Math.min(this.lastKnownDuration - 5, targetSec));
+    this.seekGen++;
+    const clamped = Math.max(0, Math.min(Math.max(0, this.lastKnownDuration - 5), targetSec));
+    this.basePosition = clamped;
+    this.cb.onTime(clamped, this.lastKnownDuration);
     this.abortCtl?.abort();
     this.abortCtl = null;
     if (this.loopTimer !== null) {
@@ -273,6 +279,7 @@ export class SevenZipStreamPlayer {
 
   destroy() {
     this.destroyed = true;
+    this.seekGen++;
     this.abortCtl?.abort();
     this.abortCtl = null;
     if (this.loopTimer !== null) {
@@ -324,6 +331,7 @@ export class SevenZipStreamPlayer {
       return;
     }
 
+    const gen = this.seekGen;
     this.pumping = true;
     const ctl = new AbortController();
     this.abortCtl = ctl;
@@ -340,6 +348,7 @@ export class SevenZipStreamPlayer {
         ext: this.ref.ext,
       });
       const r = await fetch(`/api/archive-file?${params.toString()}`, { signal: ctl.signal });
+      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
       if (!r.ok) throw new Error(`7z-поток ответил ${r.status}`);
 
       const nextOff = Number(r.headers.get("X-7z-Next-Offset")) || this.cursor + 1_400_000;
@@ -351,7 +360,7 @@ export class SevenZipStreamPlayer {
       }
 
       const chunk = new Uint8Array(await r.arrayBuffer());
-      if (this.destroyed || ctl.signal.aborted) return;
+      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
 
       this.cursor = nextOff;
       if (isEnd) this.endedFetching = true;
@@ -409,11 +418,12 @@ export class SevenZipStreamPlayer {
       try {
         decoded = await ctx.decodeAudioData(copy);
       } catch {
+        if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
         // Если на границе попал неполный/битый кадр — тихо пересинхронизируемся на следующем чанке
         this.needSync = true;
         this.leftover = new Uint8Array(0);
       }
-      if (this.destroyed || ctl.signal.aborted) return;
+      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
 
       if (decoded && decoded.duration > 0) {
         const src = ctx.createBufferSource();
@@ -441,14 +451,16 @@ export class SevenZipStreamPlayer {
         this.loopTimer = window.setTimeout(() => void this.pump(), delay);
       }
     } catch (e) {
-      if (this.destroyed || ctl.signal.aborted) return;
+      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
       if (!this.playingStarted) {
         this.cb.onStatus("error", (e as Error).message || "Ошибка потока .7z");
       } else {
         this.loopTimer = window.setTimeout(() => void this.pump(), 1500);
       }
     } finally {
-      this.pumping = false;
+      if (gen === this.seekGen) {
+        this.pumping = false;
+      }
       if (this.abortCtl === ctl) this.abortCtl = null;
     }
   }

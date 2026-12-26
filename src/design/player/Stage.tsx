@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, ListStart, Maximize2, Minimize2, Moon, Pencil, QrCode, Radio, RotateCcw, RotateCw,
-  SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X, Search } from "lucide-react";
+  Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Trash2, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X, Search } from "lucide-react";
 import { player } from "../../lib/player";
 import { resilience } from "../../lib/resilience";
 import type { RecognizedTrackPayload } from "../../../api/recognize";
@@ -932,6 +932,7 @@ function readStagePanelTab(): StagePanelTab {
 function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist, onGoSource }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
   const [tab, setTabState] = useState<StagePanelTab>(readStagePanelTab);
   const [queueLimit, setQueueLimit] = useState(QUEUE_PAGE_SIZE);
+  const [queueQ, setQueueQ] = useState("");
   const similarList = similar ?? [];
 
   const setTab = (next: StagePanelTab) => {
@@ -945,10 +946,18 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
 
   useEffect(() => {
     setQueueLimit(QUEUE_PAGE_SIZE);
-  }, [s.id]);
+  }, [s.id, queueQ]);
 
-  const visibleQueue = p.queue.slice(0, queueLimit);
-  const remainingQueue = p.queue.length - visibleQueue.length;
+  useEffect(() => {
+    if (p.queue.length === 0 && queueQ) setQueueQ("");
+  }, [p.queue.length, queueQ]);
+
+  const trimmedQ = queueQ.trim().toLowerCase();
+  const filteredQueue = trimmedQ
+    ? p.queue.filter((q) => `${q.name} ${q.genre ?? ""} ${q.city ?? ""} ${q.note ?? ""}`.toLowerCase().includes(trimmedQ))
+    : p.queue;
+  const visibleQueue = filteredQueue.slice(0, queueLimit);
+  const remainingQueue = filteredQueue.length - visibleQueue.length;
   const visibleHistory = p.history.slice(0, 40);
 
   return (
@@ -988,18 +997,71 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
       )}
       {tab === "queue" && (
         <div key="q" className="space-y-2">
-          {(p.sourceLabel || onGoSource) && (
+          {(p.sourceLabel || onGoSource || p.queue.length > 0) && (
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="min-w-0 truncate text-xs font-semibold opacity-70">
                 {p.sourceLabel || "Очередь"}
               </div>
-              {onGoSource && (
+              <div className="flex shrink-0 items-center gap-1">
+                {p.queue.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label="Перемешать очередь"
+                    title="Перемешать оставшиеся"
+                    onClick={() => {
+                      player.shuffleRemainingQueue();
+                      toast("Очередь перемешана", "ok");
+                    }}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-current/10 transition hover:bg-current/18 active:scale-95"
+                  >
+                    <Shuffle size={12} />
+                  </button>
+                )}
+                {p.queue.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Очистить очередь"
+                    title="Очистить очередь"
+                    onClick={() => {
+                      player.clearQueue();
+                      toast("Очередь очищена", "info");
+                    }}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-current/10 transition hover:bg-bad/20 hover:text-bad active:scale-95"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
+                {onGoSource && (
+                  <button
+                    type="button"
+                    onClick={onGoSource}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-current/10 px-2.5 py-1 text-[0.7rem] font-bold transition hover:bg-current/18 active:scale-95"
+                  >
+                    <ExternalLink size={12} /> Открыть
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {p.queue.length >= 12 && (
+            <div className="relative px-0.5">
+              <Search size={14} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 opacity-55" />
+              <input
+                type="text"
+                value={queueQ}
+                onChange={(e) => setQueueQ(e.target.value)}
+                aria-label="Поиск в очереди"
+                placeholder="Найти в очереди…"
+                className="h-9 w-full rounded-full border border-current/12 bg-current/[0.06] pl-9 pr-8 text-xs font-medium text-current placeholder:text-current/50 focus:border-current/30 focus:outline-none"
+              />
+              {queueQ && (
                 <button
                   type="button"
-                  onClick={onGoSource}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-current/10 px-2.5 py-1 text-[0.7rem] font-bold transition hover:bg-current/18 active:scale-95"
+                  aria-label="Сбросить поиск в очереди"
+                  onClick={() => setQueueQ("")}
+                  className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full opacity-65 transition hover:bg-current/15 hover:opacity-100"
                 >
-                  <ExternalLink size={12} /> Открыть
+                  <X size={13} />
                 </button>
               )}
             </div>
@@ -1011,6 +1073,14 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
               <Eq active={playing} className="mr-2" />
             </li>
             {p.queue.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">В очереди больше ничего нет. Добавьте станции в избранное или запустите плейлист.</li>}
+            {p.queue.length > 0 && trimmedQ && filteredQueue.length === 0 && (
+              <li className="px-3 py-5 text-center text-sm opacity-75">
+                <div>По запросу в очереди ничего не найдено</div>
+                <button type="button" className="btn btn-sm btn-pill mt-2.5 bg-current/12 hover:bg-current/20" onClick={() => setQueueQ("")}>
+                  Сбросить
+                </button>
+              </li>
+            )}
             {visibleQueue.map((q, i) => (
               <li key={q.id} className="group flex items-center gap-1 rounded-2xl pr-1 transition hover:bg-current/[0.07]">
                 <button type="button" onClick={() => onPlayStation(q)} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2.5 text-left">
@@ -1018,7 +1088,7 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
                   <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
                 </button>
                 <div className="flex shrink-0 items-center gap-0.5 opacity-80 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-                  {i > 0 && (
+                  {(i > 0 || trimmedQ.length > 0) && (
                     <button
                       type="button"
                       className="stage-btn !h-8 !w-8"

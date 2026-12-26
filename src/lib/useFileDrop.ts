@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { importFile } from "./importer";
 import { toast } from "./toast";
 
 const SUPPORTED_DROP_RE = /\.(?:m3u8?|pls|json)$/i;
+const AUDIO_DROP_RE = /\.(?:mp3|m4a|aac|ogg|oga|opus|flac|wav|weba)$/i;
+const isDroppedAudio = (f: File) => f.type.startsWith("audio/") || AUDIO_DROP_RE.test(f.name);
 
-/** Перетаскивание файлов плейлиста (M3U, M3U8, PLS, JSON) в окно. Возвращает true, пока файл над окном. */
-export function useFileDrop(): boolean {
+/** Перетаскивание аудиофайлов и файлов плейлиста (M3U, M3U8, PLS, JSON) в окно. Возвращает true, пока файл над окном. */
+export function useFileDrop(onAudioFiles?: (files: File[]) => void | Promise<void>): boolean {
   const [dragging, setDragging] = useState(false);
+  const onAudioRef = useRef(onAudioFiles);
+  onAudioRef.current = onAudioFiles;
 
   useEffect(() => {
     let depth = 0;
@@ -29,12 +33,15 @@ export function useFileDrop(): boolean {
       depth = 0;
       setDragging(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
-      const accepted = files.filter((f) => SUPPORTED_DROP_RE.test(f.name));
-      if (!accepted.length) {
-        if (files.length) toast("Поддерживаются только файлы M3U, M3U8, PLS или JSON", "info");
+      const playlistFiles = files.filter((f) => SUPPORTED_DROP_RE.test(f.name));
+      const playlistSet = new Set(playlistFiles);
+      const audioFiles = files.filter((f) => !playlistSet.has(f) && isDroppedAudio(f));
+      if (!playlistFiles.length && !audioFiles.length) {
+        if (files.length) toast("Поддерживаются аудиофайлы (MP3, FLAC, WAV, M4A, OGG) и плейлисты M3U, PLS, JSON", "info");
         return;
       }
-      for (const f of accepted) await importFile(f);
+      for (const f of playlistFiles) await importFile(f);
+      if (audioFiles.length && onAudioRef.current) await onAudioRef.current(audioFiles);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", over);

@@ -2,12 +2,20 @@ import type { Draft, Station } from "./types";
 import { guessKind, validUrl } from "./templates";
 import { guessGenre } from "./genres";
 
+function isAbsoluteStreamUrl(raw: string): boolean {
+  return /^https?:\/\/\S+$/i.test(raw) && validUrl(raw);
+}
+
 export function parseM3U(text: string): Draft[] {
   const lines = text.replace(/\r/g, "").split("\n").map((l) => l.trim());
   const out: Draft[] = [];
 
+  const firstLine = lines.find((l) => l.length > 0) ?? "";
+  if (!firstLine) return out;
+  if (/^<(?:!doctype|html|head|body|\?xml|rss|feed)\b/i.test(firstLine)) return out;
+
   // PLS
-  if (/^\[playlist\]/i.test(lines[0] ?? "")) {
+  if (/^\[playlist\]/i.test(firstLine)) {
     const files: Record<string, string> = {};
     const titles: Record<string, string> = {};
     for (const l of lines) {
@@ -17,9 +25,15 @@ export function parseM3U(text: string): Draft[] {
       if (t) titles[t[1]] = t[2];
     }
     Object.keys(files).forEach((k) => {
-      if (validUrl(files[k])) out.push({ name: titles[k], url: files[k], kind: guessKind(files[k]) });
+      if (isAbsoluteStreamUrl(files[k])) out.push({ name: titles[k], url: files[k], kind: guessKind(files[k]) });
     });
     return out;
+  }
+
+  const hasM3uMarkers = lines.some((l) => /^#EXT(?:M3U|INF)\b/i.test(l));
+  if (!hasM3uMarkers) {
+    const nonComments = lines.filter((l) => l.length > 0 && !l.startsWith("#"));
+    if (!nonComments.length || nonComments.some((l) => !isAbsoluteStreamUrl(l))) return out;
   }
 
   let pending: Draft | null = null;
@@ -44,7 +58,7 @@ export function parseM3U(text: string): Draft[] {
         logo: /^https:\/\//i.test(logo) && !/\.(ico|svg)(\?|$)/i.test(logo) ? logo : undefined,
       };
     } else if (!line.startsWith("#")) {
-      if (validUrl(line)) out.push({ ...(pending ?? {}), url: line, kind: guessKind(line) });
+      if (isAbsoluteStreamUrl(line)) out.push({ ...(pending ?? {}), url: line, kind: guessKind(line) });
       pending = null;
     }
   }

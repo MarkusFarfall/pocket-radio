@@ -479,7 +479,7 @@ test("stale download metadata is repaired and deleting a playlist frees its unus
     await cache.delete(`${location.origin}/__pocket_radio_audio__/local-radio/${encodeURIComponent(stationId)}`);
   }, missingId);
   await page.reload();
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Плейлисты", exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => (await offlineState(page)).offline.filter((row) => row.stationId.startsWith("pli:")).length).toBe(1);
 
   await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
@@ -521,8 +521,8 @@ test("uploaded covers persist in the playlist and local songs remain playable of
   await expect.poll(async () => (await offlineState(page)).playlists.some((row) => String((row.value as { name?: string; cover?: string }).name) === "Weekend Mix")).toBe(true);
 
   await page.reload();
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Weekend Mix" })).toBeVisible({ timeout: 60_000 });
+  await page.locator("main").getByRole("button", { name: "Плейлисты", exact: true }).click();
   await expect(page.locator('main .art img[src^="data:image/jpeg"]')).toBeVisible();
   await page.getByRole("button", { name: "Открыть плейлист Weekend Mix" }).click();
 
@@ -580,8 +580,7 @@ test("offline music playlists persist one main cover from the first track", asyn
     db.close();
   }, { firstCover: first, secondCover: second });
   await page.reload();
-  await expect(page.getByRole("button", { name: /Быстрый старт/ }).first()).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Плейлисты", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Плейлисты" })).toBeVisible({ timeout: 60_000 });
 
   const card = page.getByRole("button", { name: "Открыть плейлист Cover selection fixture" });
   await expect(card).toBeVisible();

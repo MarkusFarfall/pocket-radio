@@ -276,7 +276,39 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     const targetUrl = st.url ? cleanUrl(st.url) : "";
     return stations.find((x) => x.id === st.id || (targetUrl && cleanUrl(x.url) === targetUrl)) ?? null;
   }, [p.station, stations, loaded]);
-  const dragging = useFileDrop();
+  const dropCtxRef = useRef({ tab, openPlaylistId: null as string | null, playlists });
+  const handleDroppedAudioFiles = useCallback(async (files: File[]) => {
+    const { addLocalFiles } = await import("./lib/localFiles");
+    const { items, skipped } = await addLocalFiles(files);
+    if (!items.length) return;
+    const { tab: curTab, openPlaylistId: curOpenId, playlists: curPlaylists } = dropCtxRef.current;
+    if (curTab === "playlists" && curOpenId && curPlaylists.some((x) => x.id === curOpenId)) {
+      const added = await addItems(curOpenId, items);
+      toast(`Добавлено файлов: ${added}${skipped ? ` (пропущено: ${skipped})` : ""}`, "ok");
+      return;
+    }
+    const existing = curPlaylists.find((x) => x.name === "Свои песни" && !x.follow);
+    if (existing) {
+      const added = await addItems(existing.id, items);
+      toast(`Добавлено в «Свои песни»: ${added}`, "ok", {
+        label: "Открыть",
+        run: () => {
+          setOpenPlaylistId(existing.id);
+          setTab("playlists");
+        },
+      });
+    } else {
+      const created = await createPlaylist("Свои песни", items, { desc: "Аудиофайлы с этого устройства" });
+      toast(`Создан плейлист «Свои песни» (${items.length})`, "ok", {
+        label: "Открыть",
+        run: () => {
+          setOpenPlaylistId(created.id);
+          setTab("playlists");
+        },
+      });
+    }
+  }, [setTab]);
+  const dragging = useFileDrop(handleDroppedAudioFiles);
   const pickerReq = usePicker();
   // модалка релиза играет сама — мини-остров прячется, чтобы звук не «двоился» в UI
   const inlinePlayerOpen = useInlinePlayer();
@@ -322,6 +354,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (id) safeStorage.removeSession("pr.openPlaylist");
     return id;
   });
+  dropCtxRef.current = { tab, openPlaylistId, playlists };
   const [installDismissed, setInstallDismissed] = useState(() => safeStorage.getItem("pr.installDismissed") === "1");
 
   const restored = useRef(false);

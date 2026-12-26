@@ -551,7 +551,7 @@ export function DropOverlay({ show }: { show: boolean }) {
           <Plus size={32} />
         </div>
         <div className="font-display text-2xl font-bold tracking-tight">Отпустите файл для импорта</div>
-        <div className="text-sm text-white/75">M3U, M3U8, PLS или JSON-резервная копия</div>
+        <div className="text-sm text-white/75">Аудиофайлы (MP3, FLAC, WAV, M4A, OGG) или плейлисты M3U, PLS, JSON</div>
       </div>
     </div>
   );

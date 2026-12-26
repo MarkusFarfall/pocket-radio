@@ -14,6 +14,7 @@ import { StreamSourceController, isHlsStream, isInfiniteLiveRadio, type StreamAt
 import { MetaPoller } from "./player/metaPoller";
 import { PlaybackTimers, describeMediaErrorCode, isFiniteEndedTrack } from "./player/recovery";
 import { SevenZipStreamPlayer, parse7zTrackUrl } from "./sevenZipStream";
+import { loadProgress } from "./playlistModel";
 import { fixText } from "./text";
 import { markSyncKey } from "./syncBus";
 import { stationDocKey, prefDocKey } from "./syncKeys";
@@ -75,6 +76,9 @@ class Engine {
   private unsubscribeRoute?: () => void;
   private unsubscribeVolume?: () => void;
   private healthTimer: number | null = null;
+  private lastQueueTimer: number | null = null;
+  private pendingLastQueue: string[] | null = null;
+  private lastSavedQueueRef: string[] | null = null;
   private dialogOpenCheck: () => boolean = () => false;
   private progressSink: ((st: Station, pos: number) => void) | null = null;
   private fallbackStop: ((resume: boolean) => void) | null = null;
@@ -415,9 +419,37 @@ class Engine {
     }
   };
 
+  private scheduleLastQueueSave(queue: string[]) {
+    this.pendingLastQueue = queue;
+    if (this.lastQueueTimer !== null) clearTimeout(this.lastQueueTimer);
+    this.lastQueueTimer = window.setTimeout(() => {
+      this.lastQueueTimer = null;
+      const q = this.pendingLastQueue;
+      this.pendingLastQueue = null;
+      if (q !== null) {
+        this.lastSavedQueueRef = q;
+        void setSetting("lastQueue", q);
+      }
+    }, 600);
+  }
+
+  private flushLastQueueSave() {
+    if (this.lastQueueTimer !== null) {
+      clearTimeout(this.lastQueueTimer);
+      this.lastQueueTimer = null;
+    }
+    if (this.pendingLastQueue !== null) {
+      const q = this.pendingLastQueue;
+      this.pendingLastQueue = null;
+      this.lastSavedQueueRef = q;
+      void setSetting("lastQueue", q);
+    }
+  }
+
   private onPageHide = () => {
     this.markHidden();
     this.persistResume();
+    this.flushLastQueueSave();
     void this.flush(false);
   };
 
@@ -574,6 +606,7 @@ class Engine {
     const restored = await this.queueStore.restoreLast();
     if (restored && !this.state.station) {
       this.audio.muted = false;
+      this.lastSavedQueueRef = restored.queue;
       this.set({
         station: restored.station,
         status: "paused",
@@ -701,10 +734,18 @@ class Engine {
     this.applyAudioSettings(this.audio);
     const persistedSettings: Array<readonly [string, unknown]> = [
       ["lastStationId", station.id],
-      ["lastQueue", this.state.queue],
       ["lastSourcePlaylistId", this.state.sourcePlaylistId],
       ["lastSourceContext", this.state.sourceContext],
     ];
+    if (this.state.queue !== this.lastSavedQueueRef) {
+      if (this.lastQueueTimer !== null) {
+        clearTimeout(this.lastQueueTimer);
+        this.lastQueueTimer = null;
+      }
+      this.pendingLastQueue = null;
+      this.lastSavedQueueRef = this.state.queue;
+      persistedSettings.push(["lastQueue", this.state.queue]);
+    }
     this.saveStationOnPlay = !!opts?.autoSkipped;
     if (!station.id.startsWith("ambient:") && !this.saveStationOnPlay) {
       const now = Date.now();
@@ -713,6 +754,20 @@ class Engine {
     }
     void setSettingsBulk(persistedSettings);
     this.updateMediaSession();
+    let effectiveResumePos = station.resumePos;
+    if (station.kind === "vod" && station.id.startsWith("pli:") && effectiveResumePos === undefined) {
+      try {
+        const loaded = await loadProgress([station.id.slice(4)]);
+        if (my !== this.token) return;
+        const saved = loaded.get(station.id.slice(4));
+        if (saved && saved > 3) {
+          effectiveResumePos = saved;
+          this.setTime({ position: saved, duration: 0 });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     const szRef = station.kind === "vod" ? parse7zTrackUrl(station.url) : null;
     if (szRef && szRef.codec === "zstd") {
       this.switching = false;
@@ -741,19 +796,22 @@ class Engine {
             if (my !== this.token || this.sevenZip !== sz) return;
             this.setTime({ position, duration });
             updateMediaPositionState(duration, position, 1);
+            if (Date.now() - this.lastResumeSave > 15000 && position > 1) {
+              this.persistResume();
+            }
           },
         },
         this.state.volume,
         this.state.muted,
       );
       this.sevenZip = sz;
-      await sz.start(station.resumePos ?? 0);
+      await sz.start(effectiveResumePos ?? 0);
       return;
     }
 
     if (!opts?.fallback) this.armConnectWatchdog(station, my);
     try {
-      await this.attach(station, my);
+      await this.attach(station, my, effectiveResumePos);
       if (my !== this.token) return;
       this.switching = false;
       await this.playAudio();
@@ -1035,6 +1093,12 @@ class Engine {
       equalizerComparison: emptyEqualizerComparison(),
     });
     clearMediaSession();
+    if (this.lastQueueTimer !== null) {
+      clearTimeout(this.lastQueueTimer);
+      this.lastQueueTimer = null;
+    }
+    this.pendingLastQueue = null;
+    this.lastSavedQueueRef = [];
     void setSetting("lastStationId", null);
     void setSetting("lastStationSnapshot", null);
     void setSetting("lastQueue", []);
@@ -1051,7 +1115,7 @@ class Engine {
     const currentId = this.state.station?.id;
     const nextQueue = currentId && !queue.includes(currentId) ? [currentId, ...queue] : queue;
     this.set({ sourcePlaylistId: null, sourceContext, queue: nextQueue });
-    void setSetting("lastQueue", nextQueue);
+    this.scheduleLastQueueSave(nextQueue);
     void setSetting("lastSourcePlaylistId", null);
   }
 
@@ -1066,7 +1130,7 @@ class Engine {
     const nextQueue = this.state.queue.filter((qid) => qid !== id);
     if (nextQueue.length === this.state.queue.length) return;
     this.set({ queue: nextQueue });
-    void setSetting("lastQueue", nextQueue);
+    this.scheduleLastQueueSave(nextQueue);
   }
 
   /** Переставляет трек из очереди сразу после текущего играющего. */
@@ -1080,7 +1144,30 @@ class Engine {
       ? [...without.slice(0, curIdx + 1), id, ...without.slice(curIdx + 1)]
       : [curId, id, ...without];
     this.set({ queue: nextQueue });
-    void setSetting("lastQueue", nextQueue);
+    this.scheduleLastQueueSave(nextQueue);
+  }
+
+  /** Перемешивает оставшиеся элементы очереди, оставляя текущий трек на месте. */
+  shuffleRemainingQueue() {
+    const curId = this.state.station?.id;
+    const rest = this.state.queue.filter((qid) => qid !== curId);
+    if (rest.length <= 1) return;
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const nextQueue = curId ? [curId, ...rest] : rest;
+    this.set({ queue: nextQueue });
+    this.scheduleLastQueueSave(nextQueue);
+  }
+
+  /** Очищает очередь воспроизведения, оставляя только текущий трек (если он играет). */
+  clearQueue() {
+    const curId = this.state.station?.id;
+    const nextQueue = curId ? [curId] : [];
+    if (nextQueue.length === this.state.queue.length) return;
+    this.set({ queue: nextQueue });
+    this.scheduleLastQueueSave(nextQueue);
   }
 
   /* ------------------------------ настройки и перемотка ------------------------------ */
@@ -1841,7 +1928,7 @@ class Engine {
   private persistResume() {
     const st = this.state.station;
     if (!st || this.state.isLive) return;
-    const pos = this.audio.currentTime;
+    const pos = this.sevenZip ? this.sevenZip.currentTime : this.audio.currentTime;
     if (!Number.isFinite(pos) || pos <= 1) return;
     if (Date.now() - this.lastResumeSave < 1000) return;
     this.lastResumeSave = Date.now();
