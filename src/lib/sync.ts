@@ -202,12 +202,13 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export function startSync(userId: string, force = false): () => void {
   if (!force && !syncAvailable()) return () => undefined;
-  if (engine && engine.userId === userId && !engine.stopped) return () => stopSync();
+  const dbName = activeDbName();
+  if (engine && engine.userId === userId && engine.dbName === dbName && !engine.stopped) return () => stopSync();
   stopSync();
   const buffered = consumePendingSyncKeys();
   const created: Engine = {
     userId,
-    dbName: activeDbName(),
+    dbName,
     stopped: false,
     pending: new Set(buffered),
     cursor: readCursor(userId),
@@ -231,8 +232,8 @@ export function startSync(userId: string, force = false): () => void {
   });
 
   created.unsubscribe = onSyncSignal((keys) => {
-    if (!engine || engine.stopped) return;
-    keys.forEach((key) => engine!.pending.add(key));
+    if (created.stopped || engine !== created) return;
+    keys.forEach((key) => created.pending.add(key));
     emit({ pending: created.pending.size });
     void queueCycle("signal");
   });
@@ -608,43 +609,43 @@ async function pushDocs(current: Engine, full: boolean): Promise<void> {
   const pending = [...current.pending];
   current.pending.clear();
   emit({ pending: 0 });
-  const needFull = full || pending.includes("*") || pending.length === 0;
-  let local: Map<string, { data: unknown | null; deleted?: boolean }> | null = null;
-
-  if (needFull) {
-    local = new Map([...(await buildAllDocs()).values()].map((doc) => [doc.key, { data: doc.data, deleted: doc.deleted }]));
-  }
-
-  const docs: SyncDoc[] = [];
-  const keysToCheck = new Set<string>(pending.filter((key) => key !== "*"));
-  if (needFull) {
-    const all = local!;
-    const metas = await db.syncMeta.toArray();
-    for (const key of all.keys()) keysToCheck.add(key);
-    for (const meta of metas) {
-      if (!all.has(meta.key) && meta.deleted !== 1) keysToCheck.add(meta.key);
-    }
-  }
-
-  for (const key of keysToCheck) {
-    const built = needFull && local!.has(key) ? { key, ...local!.get(key)! } : await buildDoc(key);
-    if (!built) {
-      // Запись исчезла — это удаление.
-      docs.push({ key, data: null, deleted: true });
-      continue;
-    }
-    const meta = await db.syncMeta.get(built.key);
-    const hash = built.data === null && built.deleted ? "" : hashDoc(built.data);
-    if (meta && meta.hash === hash && (meta.deleted === 1) === !!built.deleted) continue;
-    docs.push({ key: built.key, data: built.data, deleted: built.deleted });
-  }
-
-  if (!docs.length) return;
   try {
+    const needFull = full || pending.includes("*") || pending.length === 0;
+    let local: Map<string, { data: unknown | null; deleted?: boolean }> | null = null;
+
+    if (needFull) {
+      local = new Map([...(await buildAllDocs()).values()].map((doc) => [doc.key, { data: doc.data, deleted: doc.deleted }]));
+    }
+
+    const docs: SyncDoc[] = [];
+    const keysToCheck = new Set<string>(pending.filter((key) => key !== "*"));
+    if (needFull) {
+      const all = local!;
+      const metas = await db.syncMeta.toArray();
+      for (const key of all.keys()) keysToCheck.add(key);
+      for (const meta of metas) {
+        if (!all.has(meta.key) && meta.deleted !== 1) keysToCheck.add(meta.key);
+      }
+    }
+
+    for (const key of keysToCheck) {
+      const built = needFull && local!.has(key) ? { key, ...local!.get(key)! } : await buildDoc(key);
+      if (!built) {
+        // Запись исчезла — это удаление.
+        docs.push({ key, data: null, deleted: true });
+        continue;
+      }
+      const meta = await db.syncMeta.get(built.key);
+      const hash = built.data === null && built.deleted ? "" : hashDoc(built.data);
+      if (meta && meta.hash === hash && (meta.deleted === 1) === !!built.deleted) continue;
+      docs.push({ key: built.key, data: built.data, deleted: built.deleted });
+    }
+
+    if (!docs.length) return;
     await pushChunks(current, docs);
   } catch (error) {
-    // Не теряем очередь: при следующем цикле эти документы уйдут повторно.
-    docs.forEach((doc) => current.pending.add(doc.key));
+    // Не теряем очередь: при следующем цикле эти ключи уйдут повторно.
+    pending.forEach((key) => current.pending.add(key));
     emit({ pending: current.pending.size });
     throw error;
   }

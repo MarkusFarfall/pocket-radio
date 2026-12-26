@@ -53,6 +53,18 @@ export function useThemeTokens(ref: React.RefObject<HTMLElement | null>, onChang
     const el = ref.current;
     if (!el || !enabled) return;
     let last: ThemeTokens | null = null;
+    let pollIv: number | null = null;
+    let stopTimer: number | null = null;
+    const stopBurst = () => {
+      if (pollIv !== null) {
+        clearInterval(pollIv);
+        pollIv = null;
+      }
+      if (stopTimer !== null) {
+        clearTimeout(stopTimer);
+        stopTimer = null;
+      }
+    };
     const read = () => {
       if (document.hidden) return;
       const t = readTokens(el);
@@ -61,16 +73,22 @@ export function useThemeTokens(ref: React.RefObject<HTMLElement | null>, onChang
         cb.current(t);
       }
     };
-    read();
-    // CSS-переходы @property --tint дают плавные промежуточные значения → опрос 5 Гц + взгляд на события
-    const iv = window.setInterval(read, 200);
-    const mo = new MutationObserver(read);
+    // CSS-переходы @property --tint дают плавные промежуточные значения → опрашиваем 5 Гц только
+    // короткое окно (1,2 с) после смены сцены/класса/pocket:tint, а не постоянно в простое.
+    const burst = () => {
+      read();
+      if (pollIv === null) pollIv = window.setInterval(read, 200);
+      if (stopTimer !== null) clearTimeout(stopTimer);
+      stopTimer = window.setTimeout(stopBurst, 1200);
+    };
+    burst();
+    const mo = new MutationObserver(burst);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class", "data-scene"] });
-    window.addEventListener("pocket:tint", read);
+    window.addEventListener("pocket:tint", burst);
     return () => {
-      clearInterval(iv);
+      stopBurst();
       mo.disconnect();
-      window.removeEventListener("pocket:tint", read);
+      window.removeEventListener("pocket:tint", burst);
     };
   }, [ref, enabled]);
 }

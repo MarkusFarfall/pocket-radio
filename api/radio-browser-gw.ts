@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isPrivateHostname } from "../src/lib/netGuard.js";
 
 interface VercelRequest extends IncomingMessage {
   /** Vercel кладёт динамические сегменты пути ([action]) и параметры запроса сюда. */
@@ -118,7 +119,7 @@ const ACTIONS: Record<string, ActionConfig> = {
         return "Некорректный адрес потока";
       }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "Поддерживаются только http(s)-адреса";
-      if (/^(localhost|127\.|0\.|10\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|\[)/i.test(parsed.hostname)) {
+      if (isPrivateHostname(parsed.hostname)) {
         return { status: 422, error: "Внутренние адреса не ищутся в каталоге" };
       }
       return null;
@@ -238,14 +239,23 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    let over = false;
+    let settled = false;
+    const finish = (value: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > maxBytes) over = true;
-      if (!over) chunks.push(chunk);
+      if (size > maxBytes) {
+        req.destroy();
+        finish("");
+        return;
+      }
+      chunks.push(chunk);
     });
-    req.on("end", () => resolve(over ? "" : Buffer.concat(chunks).toString("utf8")));
-    req.on("error", () => resolve(""));
+    req.on("end", () => finish(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => finish(""));
   });
 }
 
@@ -267,7 +277,20 @@ function validateAddBody(raw: string): string | URLSearchParams {
   if (!/^https?:\/\/\S{4,}$/i.test(url) || url.length > 500) return "Некорректный адрес потока";
   if (!/^[A-Z]{2}$/.test(countrycode)) return "Код страны обязателен (2 символа, ISO 3166-1 alpha-2)";
   const form = new URLSearchParams({ name, url, countrycode });
-  for (const key of ["homepage", "favicon", "tags", "state", "language"]) {
+  for (const key of ["homepage", "favicon"]) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) {
+      const trimmed = value.trim().slice(0, 500);
+      try {
+        const u = new URL(trimmed);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return `Некорректный адрес ${key}`;
+        form.set(key, trimmed);
+      } catch {
+        return `Некорректный адрес ${key}`;
+      }
+    }
+  }
+  for (const key of ["tags", "state", "language"]) {
     const value = obj[key];
     if (typeof value === "string" && value.trim()) form.set(key, value.trim().slice(0, 500));
   }

@@ -200,6 +200,7 @@ const toUser = (u: SbUser): AuthUser => {
 
 let refreshInFlight: Promise<SbSession> | null = null;
 let refreshTokenInFlight: string | null = null;
+let sessionGen = 0;
 
 function rememberSession(): boolean {
   try {
@@ -211,10 +212,13 @@ function rememberSession(): boolean {
 
 async function refresh(s: SbSession): Promise<SbSession> {
   if (refreshInFlight && refreshTokenInFlight === s.refresh_token) return refreshInFlight;
+  const gen = sessionGen;
   const p = (async () => {
     const raw = await call<Record<string, unknown>>("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: s.refresh_token } });
     const next = normalizeSession(raw);
-    save(next, rememberSession());
+    if (gen === sessionGen && load()?.refresh_token === s.refresh_token) {
+      save(next, rememberSession());
+    }
     return next;
   })();
   refreshInFlight = p;
@@ -234,8 +238,10 @@ export async function getAccessToken(): Promise<string | null> {
   const s = load();
   if (!s) return null;
   if (s.expires_at - Math.floor(Date.now() / 1000) > 60) return s.access_token;
+  const gen = sessionGen;
   try {
-    return (await refresh(s)).access_token;
+    const next = await refresh(s);
+    return gen === sessionGen ? next.access_token : null;
   } catch {
     return null;
   }
@@ -271,8 +277,10 @@ export const supabaseProvider: AuthProvider = {
       const fresh = s.expires_at - Math.floor(Date.now() / 1000) > 60 ? s : await refresh(s);
       return toUser(fresh.user);
     } catch (e) {
-      // без сети остаёмся в аккаунте по сохранённой сессии — приложение должно работать офлайн
-      if (e instanceof AuthError && e.code === "network") return toUser(s.user);
+      // без сети или при временном 5xx/rate-limit остаёмся в аккаунте по сохранённой сессии
+      if (e instanceof AuthError && (e.code === "network" || e.code === "unknown" || e.code === "locked")) {
+        return toUser(s.user);
+      }
       save(null);
       return null;
     }
@@ -322,6 +330,7 @@ export const supabaseProvider: AuthProvider = {
 
   async signOut() {
     const s = load();
+    sessionGen++;
     refreshInFlight = null;
     refreshTokenInFlight = null;
     save(null);
@@ -411,6 +420,7 @@ export const supabaseProvider: AuthProvider = {
     const fresh = normalizeSession(verified);
     save(fresh, rememberSession());
     await call("/rest/v1/rpc/delete_my_account", { method: "POST", token: fresh.access_token, body: {} });
+    sessionGen++;
     refreshInFlight = null;
     refreshTokenInFlight = null;
     save(null);

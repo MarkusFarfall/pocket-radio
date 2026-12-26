@@ -51,11 +51,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
   }
 
+  const readLimitedBytes = async (upstream: Response, maxBytes: number): Promise<Buffer | null> => {
+    const declared = Number(upstream.headers.get("content-length")) || 0;
+    if (declared > maxBytes || !upstream.body) {
+      await upstream.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const reader = upstream.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return total > 0 ? Buffer.concat(chunks, total) : null;
+  };
+
   // cover: превью релиза services/img/{id} — same-origin, чтобы Cover не ловил CORS
   // (crossOrigin-запрос к archive.org падает и шумит консоль) и canvas оставался чистым.
   if (mode === "cover") {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
+    const abortOnClose = () => { if (!res.writableEnded) controller.abort(); };
+    res.once("close", abortOnClose);
     try {
       const upstream = await fetch(`https://archive.org/services/img/${encodeURIComponent(identifier)}`, {
         headers: { Accept: "image/*" },
@@ -67,8 +95,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await upstream.body?.cancel().catch(() => undefined);
         return res.status(502).json({ error: "Обложка релиза недоступна" });
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      if (!buf.length || buf.length > 2_000_000) return res.status(502).json({ error: "Обложка недоступна" });
+      const buf = await readLimitedBytes(upstream, 2_000_000);
+      if (!buf) return res.status(502).json({ error: "Обложка недоступна" });
       res.setHeader("Content-Type", type);
       res.setHeader("Cache-Control", "public, max-age=604800");
       res.status(200);
@@ -76,6 +104,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch {
       return res.status(502).json({ error: "Обложка недоступна" });
     } finally {
+      res.off("close", abortOnClose);
       clearTimeout(timeout);
     }
   }
@@ -87,6 +116,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const upstreamUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${file.split("/").map(encodeURIComponent).join("/")}`;
     const ctl = new AbortController();
     const timeout = setTimeout(() => ctl.abort(), mode === "zipdir" ? 30_000 : 90_000);
+    const abortOnClose = () => { if (!res.writableEnded) ctl.abort(); };
+    res.once("close", abortOnClose);
     try {
       const headers: Record<string, string> = { Accept: "application/octet-stream" };
       if (typeof req.headers.range === "string" && /^bytes=/i.test(req.headers.range)) headers.Range = req.headers.range;
@@ -96,8 +127,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(502).json({ error: `Internet Archive ответил ${upstream.status}` });
       }
       if (mode === "zipdir") {
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        if (!buf.length || buf.length > 1_048_576) return res.status(502).json({ error: "ZIP слишком большой" });
+        const buf = await readLimitedBytes(upstream, 1_048_576);
+        if (!buf) return res.status(502).json({ error: "ZIP слишком большой" });
         res.status(upstream.status);
         const pass = ["Content-Range", "Accept-Ranges", "Content-Type"];
         for (const h of pass) { const v = upstream.headers.get(h); if (v) res.setHeader(h, v); }
@@ -111,11 +142,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!res.getHeader("Content-Type")) res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Cache-Control", "public, max-age=86400");
       const { Readable } = await import("node:stream");
-      return Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream).pipe(res);
+      await new Promise<void>((resolve) => {
+        const pipe = Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream);
+        const onPipeClose = () => {
+          try { pipe.destroy(); } catch { /* ignore */ }
+          resolve();
+        };
+        pipe.on("error", () => {
+          res.off("close", onPipeClose);
+          if (!res.writableEnded) res.end();
+          resolve();
+        });
+        pipe.on("end", () => {
+          res.off("close", onPipeClose);
+          resolve();
+        });
+        res.once("close", onPipeClose);
+        pipe.pipe(res);
+      });
+      return;
     } catch {
       if (!res.headersSent) return res.status(502).json({ error: "ZIP-источник недоступен" });
       return res.end();
     } finally {
+      res.off("close", abortOnClose);
       clearTimeout(timeout);
     }
   }

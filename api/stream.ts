@@ -25,7 +25,7 @@ export function isProxyable(target: URL): boolean {
 
 /** Фолбэк для классических Shoutcast DNAS v1 («ICY 200 OK»), которые отвергает парсер HTTP в fetch().
  *  Вход только после того, как основной путь упал на parse-error/ICY; TLS-сертификат не отключается. */
-function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean> {
+function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false): Promise<boolean> {
   return new Promise((resolve) => {
     void (async () => {
       let addr: { ip: string; family: 4 | 6 };
@@ -33,6 +33,10 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
         addr = await resolvePublicAddress(target.hostname);
       } catch {
         resolve(false);
+        return;
+      }
+      if (res.destroyed || res.writableEnded) {
+        resolve(true);
         return;
       }
       const isTls = target.protocol === "https:";
@@ -46,7 +50,20 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
       let headerBuf = Buffer.alloc(0);
       let headersParsed = false;
 
+      const onClientClose = () => {
+        try { sock.destroy(); } catch { /* ignore */ }
+        if (!settled) {
+          settled = true;
+          resolve(true);
+        }
+      };
+      const cleanup = () => {
+        res.off("close", onClientClose);
+      };
+      res.once("close", onClientClose);
+
       const fail = () => {
+        cleanup();
         if (!settled) {
           settled = true;
           try { sock.destroy(); } catch { /* ignore */ }
@@ -54,8 +71,24 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
         }
       };
 
+      const writeWithBackpressure = (chunk: Buffer) => {
+        if (res.destroyed || res.writableEnded || !chunk.length) return;
+        const ok = res.write(chunk);
+        if (!ok && !sock.destroyed) {
+          sock.pause();
+          res.once("drain", () => {
+            if (!sock.destroyed && !res.destroyed) sock.resume();
+          });
+        }
+      };
+
       sock.setTimeout(8000, () => {
         if (!headersParsed) fail();
+        else {
+          cleanup();
+          try { sock.destroy(); } catch { /* ignore */ }
+          if (!res.writableEnded) res.end();
+        }
       });
 
       sock.once("connect", () => {
@@ -74,7 +107,7 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
 
       sock.on("data", (chunk: Buffer) => {
         if (headersParsed) {
-          if (!res.writableEnded) res.write(chunk);
+          writeWithBackpressure(chunk);
           return;
         }
         headerBuf = Buffer.concat([headerBuf, chunk]);
@@ -87,7 +120,7 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
           return;
         }
         headersParsed = true;
-        sock.setTimeout(0);
+        sock.setTimeout(30_000);
         const rawHead = headerBuf.subarray(0, sepPos).toString("latin1");
         const lines = rawHead.split(/\r?\n/);
         const statusLine = lines[0] ?? "";
@@ -104,6 +137,13 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
           fail();
           return;
         }
+        if (res.destroyed || res.writableEnded) {
+          cleanup();
+          settled = true;
+          try { sock.destroy(); } catch { /* ignore */ }
+          resolve(true);
+          return;
+        }
         settled = true;
         res.writeHead(200, {
           "Content-Type": contentType,
@@ -111,21 +151,31 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse): Promise<boolean>
           "X-Content-Type-Options": "nosniff",
           "X-Accel-Buffering": "no",
         });
+        if (headOnly) {
+          cleanup();
+          try { sock.destroy(); } catch { /* ignore */ }
+          res.end();
+          resolve(true);
+          return;
+        }
         const bodyRest = headerBuf.subarray(sepPos + sepLen);
         headerBuf = Buffer.alloc(0);
-        if (bodyRest.length > 0) res.write(bodyRest);
-        res.on("close", () => {
-          try { sock.destroy(); } catch { /* ignore */ }
-        });
+        if (bodyRest.length > 0) writeWithBackpressure(bodyRest);
       });
 
       sock.on("end", () => {
         if (!headersParsed) fail();
-        else if (!res.writableEnded) res.end();
+        else {
+          cleanup();
+          if (!res.writableEnded) res.end();
+        }
       });
       sock.on("error", () => {
         if (!headersParsed) fail();
-        else if (!res.writableEnded) res.end();
+        else {
+          cleanup();
+          if (!res.writableEnded) res.end();
+        }
       });
     })();
   });
@@ -197,6 +247,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
     res.writeHead(upstream.status, out);
     if (!upstream.body || req.method === "HEAD") {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
       res.end();
       return;
     }
@@ -218,7 +269,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const msg = e instanceof Error ? e.message : String(e);
     const parseLike = /parse error|hpe_|icy/i.test(`${code} ${msg}`);
     if (!res.headersSent && parseLike) {
-      const legacyOk = await pipeLegacyIcyStream(target, res);
+      const legacyOk = await pipeLegacyIcyStream(target, res, req.method === "HEAD");
       if (legacyOk) return;
       res.writeHead(502, HEADERS);
       res.end("upstream failed");

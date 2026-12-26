@@ -43,6 +43,9 @@ export interface CloudRequest {
 }
 
 async function request(path: string, init: CloudRequest = {}): Promise<Response> {
+  if (!supabaseConfig.url) {
+    throw new CloudError("Облачный адрес не настроен (VITE_SUPABASE_URL)", "table", 0);
+  }
   const access = await token();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), init.timeout ?? TIMEOUT);

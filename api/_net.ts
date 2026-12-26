@@ -21,11 +21,12 @@ export class GuardError extends Error {
 /** Резолвит hostname и возвращает первый публичный адрес. Любой приватный в ответе DNS — отказ. */
 export async function resolvePublicAddress(hostname: string): Promise<{ ip: string; family: 4 | 6 }> {
   if (isPrivateHostname(hostname)) throw new GuardError("forbidden_host");
-  // литеральный IP
-  if (/^[0-9a-f:.]+$/i.test(hostname) && (hostname.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname))) {
-    if (isPrivateIpLiteral(hostname)) throw new GuardError("forbidden_host");
-    const family = hostname.includes(":") ? 6 : 4;
-    return { ip: hostname.replace(/^\[|\]$/g, ""), family };
+  // литеральный IP (в Node URL.hostname для IPv6 сохраняет квадратные скобки)
+  const bare = hostname.replace(/^\[|\]$/g, "");
+  if (/^[0-9a-f:.]+$/i.test(bare) && (bare.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(bare))) {
+    if (isPrivateIpLiteral(bare)) throw new GuardError("forbidden_host");
+    const family = bare.includes(":") ? 6 : 4;
+    return { ip: bare, family };
   }
   const all = await new Promise<dns.LookupAddress[]>((resolve, reject) => {
     dns.lookup(hostname, { all: true, verbatim: true }, (err, addresses) => (err ? reject(err) : resolve(addresses)));
@@ -44,6 +45,7 @@ interface GuardedOptions {
   headers?: Record<string, string>;
   headerTimeoutMs?: number; // сколько ждём заголовки ответа
   idleTimeoutMs?: number; // максимум тишины в потоке
+  signal?: AbortSignal;
 }
 
 interface GuardedResponse {
@@ -51,6 +53,15 @@ interface GuardedResponse {
   headers: IncomingMessage["headers"];
   req: http.ClientRequest;
   res: IncomingMessage;
+}
+
+function toHeaders(raw: IncomingMessage["headers"]): Headers {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string") headers.set(k, v);
+    else if (Array.isArray(v)) headers.set(k, v.join(", "));
+  }
+  return headers;
 }
 
 /** http(s).request с фиксированным (проверенным) IP и ручными редиректами ≤3. */
@@ -61,6 +72,10 @@ function requestPinned(
   onRes: (r: GuardedResponse) => void,
   onErr: (e: Error) => void,
 ): void {
+  if (opts.signal?.aborted) {
+    onErr(new GuardError("aborted"));
+    return;
+  }
   const isTls = target.protocol === "https:";
   const port = target.port ? Number(target.port) : isTls ? 443 : 80;
   const lib = isTls ? https : http;
@@ -77,11 +92,28 @@ function requestPinned(
     // TLS: SNI и проверка сертификата по настоящему имени (не по IP)
     ...(isTls ? { servername: target.hostname } : {}),
   });
+  let activeRes: IncomingMessage | null = null;
+  const onAbort = () => {
+    const err = new GuardError("aborted");
+    if (activeRes) activeRes.destroy(err);
+    req.destroy(err);
+  };
+  const detachAbort = () => {
+    opts.signal?.removeEventListener("abort", onAbort);
+  };
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
   req.setTimeout(opts.headerTimeoutMs ?? 10_000, () => {
     req.destroy(new GuardError("header_timeout"));
   });
-  req.on("error", (e) => onErr(e));
+  req.on("error", (e) => {
+    detachAbort();
+    onErr(e);
+  });
   req.on("response", (res) => {
+    activeRes = res;
+    res.once("close", detachAbort);
+    res.once("end", detachAbort);
+    res.once("error", detachAbort);
     res.setTimeout(opts.idleTimeoutMs ?? 0, () => {
       res.destroy(new GuardError("idle_timeout"));
     });
@@ -115,7 +147,7 @@ export async function guardedFetch(target: URL, opts: GuardedOptions = {}): Prom
       if (!loc) {
         // 3xx без Location — отдадим как есть (пустое тело)
         result.res.destroy();
-        return new Response(null, { status: result.status, headers: new Headers(result.headers as Record<string, string>) });
+        return new Response(null, { status: result.status, headers: toHeaders(result.headers) });
       }
       result.res.destroy();
       let next: URL;
@@ -136,11 +168,7 @@ export async function guardedFetch(target: URL, opts: GuardedOptions = {}): Prom
     res.once("end", clearHeaderTimeout);
     res.once("error", clearHeaderTimeout);
     res.once("close", clearHeaderTimeout);
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(result.headers)) {
-      if (typeof v === "string") headers.set(k, v);
-      else if (Array.isArray(v)) headers.set(k, v.join(", "));
-    }
+    const headers = toHeaders(result.headers);
     const status = result.status;
     const web = toNodeWeb(res);
     return new Response(status === 204 || status === 304 ? null : (web as unknown as BodyInit), { status, headers });

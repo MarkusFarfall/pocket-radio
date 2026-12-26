@@ -273,7 +273,9 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
       if (event?.id !== undefined) await db.events.delete(event.id);
     } else if (kind === "folders") {
       // Надгробие реестра = папок больше нет (станции остаются в каталоге).
-      await applyStationFoldersDoc({ folders: [], updatedAt: Date.now() });
+      // Используем серверный updated_at, чтобы старое удаление не перетёрло более свежие локальные папки.
+      const parsed = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
+      await applyStationFoldersDoc({ folders: [], updatedAt: Number.isFinite(parsed) ? parsed : 0 });
     }
     keys.push(doc.key);
   }

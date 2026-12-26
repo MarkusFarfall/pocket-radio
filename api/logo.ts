@@ -57,19 +57,44 @@ export default async function logoHandler(req: IncomingMessage, res: ServerRespo
       `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`,
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) },
     );
-    const body = await upstream.arrayBuffer();
-    if (!upstream.ok || body.byteLength < 24 || body.byteLength > 200_000) {
-      remember(domain, false);
+    const type = (upstream.headers.get("content-type") ?? "").toLowerCase();
+    const declared = Number(upstream.headers.get("content-length")) || 0;
+    if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => undefined);
+      if (upstream.status === 404) remember(domain, false);
       return notFound(res);
     }
+    if (!type.startsWith("image/") || !upstream.body || declared > 200_000) {
+      await upstream.body?.cancel().catch(() => undefined);
+      return notFound(res);
+    }
+    const reader = upstream.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > 200_000) {
+          await reader.cancel().catch(() => undefined);
+          return notFound(res);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (total < 24) return notFound(res);
+    const buf = Buffer.concat(chunks, total);
+    const body = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     if (PLACEHOLDER_SHA.has(await sha256(body))) {
       remember(domain, false);
       return notFound(res);
     }
     remember(domain, true);
-    const type = upstream.headers.get("content-type") ?? "image/png";
     res.writeHead(200, { "Content-Type": type, "Cache-Control": "public, max-age=604800" });
-    res.end(Buffer.from(body));
+    res.end(buf);
   } catch {
     // сеть моргнула — Cover покажет букву-плитку, в следующий раз попробует снова
     notFound(res);

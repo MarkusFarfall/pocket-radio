@@ -29,8 +29,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!ALLOWED_QUERY.has(key)) return fail(res, 400, "Параметр запроса не поддерживается");
     if (value.length > 200) return fail(res, 400, "Слишком длинное значение параметра");
   }
-  if (Number(query.get("page") ?? 1) > MAX_PAGE) return fail(res, 400, "Некорректное значение page");
-  if (Number(query.get("page_size") ?? 20) > MAX_PAGE_SIZE) return fail(res, 400, "Некорректное значение page_size");
+  const page = Number(query.get("page") ?? 1);
+  const pageSize = Number(query.get("page_size") ?? 20);
+  if (!Number.isInteger(page) || page < 1 || page > MAX_PAGE) return fail(res, 400, "Некорректное значение page");
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) return fail(res, 400, "Некорректное значение page_size");
 
   res.setHeader("Cache-Control", "no-store");
   try {
@@ -38,14 +40,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       headers: { Accept: "application/json", "User-Agent": "PocketRadio/1.0 (open music discovery)" },
       signal: AbortSignal.timeout(8_000),
     });
-    const payload: unknown = await response.json();
     if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
       const message =
         response.status === 429
           ? "Openverse временно ограничил частоту поиска. Подождите немного и повторите."
           : `Openverse ответил ${response.status}`;
       return fail(res, response.status, message);
     }
+    const payload: unknown = await response.json();
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
     return res.status(200).json(payload);

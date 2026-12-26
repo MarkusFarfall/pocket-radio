@@ -558,11 +558,12 @@ export async function refreshFollow(
   // podcasts/sources грузим лениво: они нужны только при обновлении подписки, а playlists.ts попадает в стартовый чанк.
   const { episodeToItem, showEpisodes } = await import("./podcasts");
   const eps = await showEpisodes({ id: f.showId, name: f.name, artist: f.artist, art: f.art, genre: f.genre, episodes: 0 }, f.country, undefined, 60);
-  const have = new Set(p.items.map((i) => i.id));
-  const fresh = eps.filter((e) => !have.has(e.id)).map(episodeToItem);
+  let fresh: ReturnType<typeof episodeToItem>[] = [];
   let coverCandidate: string | undefined;
   let autoDlMode: PodcastAutoDownloadMode = f.autoDownload ?? "off";
   await mutate(p.id, (pl) => {
+    const have = new Set(pl.items.map((i) => i.id));
+    fresh = eps.filter((e) => !have.has(e.id)).map(episodeToItem);
     pl.items = [...fresh, ...pl.items];
     if (!pl.cover && f.art) {
       pl.cover = f.art;

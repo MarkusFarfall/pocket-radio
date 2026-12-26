@@ -528,6 +528,8 @@ class AmbientEngine {
   private eqSettings: EqualizerSettings = defaultEqualizerSettings();
   private eqBypass = false;
   private gen = 0;
+  private gestureBound = false;
+  private cleanupTimers = new Set<number>();
   onEqualizerChange?: () => void;
 
   get equalizerAvailability(): "idle" | "checking" | "available" | "unsupported" {
@@ -686,6 +688,9 @@ class AmbientEngine {
     this.cleanup = () => {
       env.stops.forEach((f) => f());
       try {
+        dry.disconnect();
+        wet.disconnect();
+        send.disconnect();
         bus.disconnect();
         conv.disconnect();
       } catch {
@@ -722,7 +727,11 @@ class AmbientEngine {
       bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
       bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + fade);
     }
-    setTimeout(() => cleanup?.(), fade * 1000 + 200);
+    const tid = window.setTimeout(() => {
+      this.cleanupTimers.delete(tid);
+      cleanup?.();
+    }, fade * 1000 + 200);
+    this.cleanupTimers.add(tid);
     // без звука контекст усыпляем, чтобы не тратить батарею
     if (this.idle) clearTimeout(this.idle);
     this.idle = window.setTimeout(() => {
@@ -731,7 +740,10 @@ class AmbientEngine {
   }
 
   private resumeOnGesture() {
+    if (this.gestureBound) return;
+    this.gestureBound = true;
     const go = () => {
+      this.gestureBound = false;
       void this.ac?.resume().catch(() => undefined);
       document.removeEventListener("pointerdown", go);
       document.removeEventListener("keydown", go);

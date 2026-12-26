@@ -106,7 +106,7 @@ self.addEventListener("fetch", (event) => {
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(SHELL).then((c) => c.put("./", copy));
+            caches.open(SHELL).then((c) => c.put("./", copy)).catch(() => undefined);
           }
           return res;
         })
@@ -142,8 +142,12 @@ self.addEventListener("fetch", (event) => {
               (req.destination === "manifest" && type.includes("json")) ||
               (/\.mjs$|\.js$/.test(url.pathname) ? type.includes("javascript") : true);
             if (res && res.ok && !volatile && mimeOk) {
-              await cache.put(req, res.clone());
-              await trimShellCache(cache);
+              try {
+                await cache.put(req, res.clone());
+                await trimShellCache(cache);
+              } catch {
+                /* переполнение квоты не должно ломать успешный сетевой ответ */
+              }
             }
             return res;
           })

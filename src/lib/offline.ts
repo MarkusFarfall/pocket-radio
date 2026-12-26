@@ -264,13 +264,16 @@ async function saveVod(station: Station, onProgress: (loaded: number, total: num
 }
 
 export async function removeVod(station: Pick<Station, "id" | "url">) {
-  if (cacheSupported()) {
-    const cache = await caches.open(CACHE);
-    await cache.delete(audioCacheKey(station.id));
-    // миграция со старой версии, где ключом был URL
-    if (station.url) await cache.delete(station.url);
-  }
-  await db.offline.delete(station.id);
+  const scope = activeDbName();
+  await writing(scope, station.id, async () => {
+    if (cacheSupported()) {
+      const cache = await caches.open(CACHE);
+      await cache.delete(audioCacheKeyFor(scope, station.id));
+      // миграция со старой версии, где ключом был URL
+      if (station.url && scope === activeDbName()) await cache.delete(station.url);
+    }
+    if (scope === activeDbName()) await db.offline.delete(station.id);
+  });
 }
 
 export async function cachedBlobUrl(station: Station): Promise<string | null> {

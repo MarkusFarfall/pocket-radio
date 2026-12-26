@@ -379,7 +379,7 @@ test("Sidebar collapse animation, signature deletion motion, DynamicBG glass bar
 
   // Filter to Podcasts only
   await page.locator("main").evaluate((el) => {
-    el.scrollTop = 0;
+    el.scrollTo({ top: 0, behavior: "instant" });
   });
   await feedPanel.getByRole("button", { name: "Фильтры ленты" }).click();
   const contentGroup = feedPanel.locator('[aria-label="Тип контента ленты"]');

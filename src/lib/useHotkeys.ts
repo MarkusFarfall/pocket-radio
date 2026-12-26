@@ -25,7 +25,7 @@ export function useHotkeys(actions: HotkeyActions) {
       const a = ref.current;
       const t = e.target instanceof HTMLElement ? e.target : document.body; // target бывает document — guard (аудит №101)
       const typing = !!t.closest("input, textarea, select, [contenteditable=true]");
-      const dialog = !!document.querySelector('[role="dialog"]');
+      const dialog = !!document.querySelector('[role="dialog"]:not([data-closing="true"])');
       if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         if (typing || dialog) return;
         e.preventDefault();

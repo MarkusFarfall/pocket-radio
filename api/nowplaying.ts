@@ -143,8 +143,10 @@ async function probeIcecast(origin: string, pathname: string): Promise<{ title: 
     const rawTitle = mount?.title || mount?.yp_currently_playing;
     if (!rawTitle) return null;
     if (mount?.artist && mount.artist.trim()) {
-      const title = rawTitle.replace(new RegExp(`^${mount.artist.trim()}\\s*-\\s*`), "").trim() || rawTitle;
-      return { artist: mount.artist.trim(), title };
+      const artist = mount.artist.trim();
+      const escaped = artist.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const title = rawTitle.replace(new RegExp(`^${escaped}\\s*-\\s*`), "").trim() || rawTitle;
+      return { artist, title };
     }
     return splitTitle(rawTitle);
   } catch {
@@ -183,20 +185,23 @@ async function probeShoutcast(origin: string): Promise<{ title: string; artist?:
 async function probeIcy(url: string): Promise<{ title: string; artist?: string } | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
+  let res: Response | null = null;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
-    const res = await guardedFetch(new URL(url), {
+    res = await guardedFetch(new URL(url), {
       headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
       headerTimeoutMs: 7000,
       idleTimeoutMs: 8000,
+      signal: ctl.signal,
     });
     const metaint = Number(res.headers.get("icy-metaint") || 0);
     if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
 
-    const reader = res.body.getReader();
+    reader = res.body.getReader();
     let buffer = new Uint8Array(0);
     const read = async (need: number): Promise<Uint8Array | null> => {
       while (buffer.length < need) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader!.read();
         if (done) return null;
         const merged = new Uint8Array(buffer.length + value.length);
         merged.set(buffer);
@@ -221,25 +226,18 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
       if (!meta) return null;
       const m = decoder.decode(meta).match(/StreamTitle\s*=\s*'([^']*)'/i);
       const raw = m?.[1]?.trim();
-      if (raw) {
-        try {
-          await reader.cancel();
-        } catch {
-          /* ignore */
-        }
-        return splitTitle(raw);
-      }
-    }
-    try {
-      await reader.cancel();
-    } catch {
-      /* ignore */
+      if (raw) return splitTitle(raw);
     }
     return null;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
+    if (reader) {
+      await reader.cancel().catch(() => undefined);
+    } else if (res?.body) {
+      await res.body.cancel().catch(() => undefined);
+    }
   }
 }
 
