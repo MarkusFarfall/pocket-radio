@@ -4,7 +4,7 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v36"; // обновлённая лента и быстрый режим Archive.org
+const VERSION = "v37"; // потоковое чтение RAR/TAR/7z и поиск играемых версий Archive.org
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";

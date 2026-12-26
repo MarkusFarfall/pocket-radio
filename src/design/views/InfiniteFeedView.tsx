@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { albumTracks, ensureAlbumMeta, type Album, type AlbumContents } from "../../lib/archive";
+import { ArchiveIssuePanel } from "../ui/ArchiveIssuePanel";
 import {
   ALL_FEED_SOURCES,
   appendUniqueFeedItems,
@@ -321,6 +322,7 @@ export function InfiniteFeed({
         }
       } finally {
         if (abortRef.current === ctl) {
+          if (!reset) lastAppendAtRef.current = Date.now();
           inFlightRef.current = false;
           setInitialLoading(false);
           setLoadingMore(false);
@@ -539,18 +541,26 @@ export function InfiniteFeed({
   }, [openedAlbum]);
 
   const [launchingAlbumId, setLaunchingAlbumId] = useState<string | null>(null);
-  const launchAlbumPlayback = useCallback(async (album: Album) => {
+  const launchAlbumPlayback = useCallback(async (album: Album, fallbackCandidates?: Album[]) => {
     if (launchingAlbumId) return;
+    const queue = [album, ...(fallbackCandidates ?? []).filter((a) => a.id !== album.id).slice(0, 4)];
     setLaunchingAlbumId(album.id);
     try {
-      const data = await albumTracks(album.id, undefined, album);
-      if (!data.tracks.length) {
-        toast(data.issue?.title || "В этом релизе нет доступных аудиодорожек", "info");
-        setOpenedAlbum(album);
-        return;
+      let lastAlbum = album;
+      let lastIssueTitle: string | undefined;
+      for (const candidate of queue) {
+        setLaunchingAlbumId(candidate.id);
+        lastAlbum = candidate;
+        const data = await albumTracks(candidate.id, undefined, candidate);
+        if (data.tracks.length) {
+          playFeedQueue(data.tracks, data.tracks[0], data.title || candidate.title, false);
+          toast(`Включён альбом «${data.title || candidate.title}»`, "ok");
+          return;
+        }
+        lastIssueTitle = data.issue?.title;
       }
-      playFeedQueue(data.tracks, data.tracks[0], data.title || album.title, false);
-      toast(`Включён альбом «${data.title || album.title}»`, "ok");
+      toast(lastIssueTitle || "В этом релизе нет доступных аудиодорожек", "info");
+      setOpenedAlbum(lastAlbum);
     } catch (e) {
       toast((e as Error).message || "Не удалось загрузить альбом Archive.org", "error");
     } finally {
@@ -929,7 +939,7 @@ export function InfiniteFeed({
                 type="button"
                 disabled={launchingAlbumId !== null}
                 className="btn btn-sm btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.97_0.03_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
-                onClick={() => void launchAlbumPlayback(visibleAlbums[0])}
+                onClick={() => void launchAlbumPlayback(visibleAlbums[0], visibleAlbums.slice(1))}
               >
                 {launchingAlbumId === visibleAlbums[0].id ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} fill="currentColor" strokeWidth={0} />}
                 Слушать альбом
@@ -940,8 +950,8 @@ export function InfiniteFeed({
                   disabled={launchingAlbumId !== null}
                   className="btn btn-sm btn-pill bg-current/12"
                   onClick={() => {
-                    const pick = visibleAlbums[Math.floor(Math.random() * visibleAlbums.length)];
-                    void launchAlbumPlayback(pick);
+                    const pool = [...visibleAlbums].sort(() => Math.random() - 0.5);
+                    void launchAlbumPlayback(pool[0], pool.slice(1));
                   }}
                 >
                   <Shuffle size={14} /> Случайный
@@ -1256,10 +1266,17 @@ export function InfiniteFeed({
                 <Loader2 size={18} className="animate-spin" /> Читаем список дорожек…
               </div>
             ) : albumData?.issue ? (
-              <div className="rounded-2xl bg-warn/12 p-4 text-sm">
-                <div className="font-bold">{albumData.issue.title}</div>
-                <p className="mt-1 text-muted">{albumData.issue.detail}</p>
-              </div>
+              <ArchiveIssuePanel
+                albumId={openedAlbum.id}
+                albumTitle={albumData.title || openedAlbum.title}
+                albumCreator={albumData.creator || openedAlbum.creator}
+                issue={albumData.issue}
+                onOpenAlternative={(alt) => setOpenedAlbum(alt)}
+                onPlayAlternative={(alt) => {
+                  playFeedQueue(alt.tracks, alt.tracks[0], alt.album.title, false);
+                  toast(`Включён альбом «${alt.album.title}»`, "ok");
+                }}
+              />
             ) : albumData && albumData.tracks.length > 0 ? (
               <>
                 <div className="flex flex-wrap gap-2">

@@ -992,33 +992,84 @@ async function cueAudioTracks(id: string, files: FileRow[], signal?: AbortSignal
   return [];
 }
 
+export interface ArchiveMemberInfo {
+  name: string;
+  size: number;
+}
+export type ArchiveProbeStatus = "ok" | "empty" | "html" | "error" | "no-audio";
 export interface AlbumIssue {
   kind: "archive" | "restricted" | "unsupported" | "empty";
   label: string;
   title: string;
   detail: string;
+  archiveSize?: number;
+  archiveUrl?: string;
+  archiveName?: string;
+  torrentUrl?: string;
+  probeStatus?: ArchiveProbeStatus;
+  totalMembers?: number;
+  members?: ArchiveMemberInfo[];
 }
 export interface AlbumInspection {
   count: number;
   cover?: string;
-  source?: "files" | "cd-image" | "zip";
+  source?: "files" | "cd-image" | "zip" | "archive";
   issue?: AlbumIssue;
 }
 export interface AlbumContents {
   title: string;
   creator: string;
   cover?: string;
-  source: "files" | "cd-image" | "zip";
+  source: "files" | "cd-image" | "zip" | "archive";
   tracks: PlaylistItem[];
   issue?: AlbumIssue;
 }
+export interface PlayableAlternative {
+  album: Album;
+  trackCount: number;
+  source: AlbumContents["source"];
+  cover?: string;
+  tracks: PlaylistItem[];
+}
 
-function unavailableAudio(meta: MetaData): AlbumIssue {
-  if (meta.restricted || meta.files.some((f) => f.private === true || f.private === "true" || f.private === "1")) {
+const PACKED_ARCHIVE_RE = /\.(rar|7z|tar(?:\.gz)?|tgz)$/i;
+
+function encodeArchivePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function fileDownloadUrl(id: string, name: string): string {
+  return `${BASE}/download/${encodeURIComponent(id)}/${encodeArchivePath(name)}`;
+}
+
+function isPublicFile(f: FileRow): boolean {
+  return f.private !== true && f.private !== "true" && f.private !== "1";
+}
+
+function findTorrentUrl(id: string, files: FileRow[]): string | undefined {
+  const t = files.find((f) => /\.torrent$/i.test(f.name) && isPublicFile(f));
+  return t ? fileDownloadUrl(id, t.name) : undefined;
+}
+
+function unavailableAudio(id: string, meta: MetaData): AlbumIssue {
+  if (meta.restricted || meta.files.some((f) => !isPublicFile(f))) {
     return { kind: "restricted", label: "Ограничен доступ", title: "Источник ограничил доступ", detail: "Карточка есть в каталоге, но аудио не открыто для воспроизведения. Условия доступа можно посмотреть на странице источника." };
   }
-  const formats = [...new Set(meta.files.map((f) => f.name.match(/\.(rar|7z|tar(?:\.gz)?|tgz)$/i)?.[1]?.toUpperCase()).filter(Boolean))];
-  if (formats.length) return { kind: "archive", label: formats.join(" / "), title: `Аудио упаковано в ${formats.join(" / ")}`, detail: "Источник не выложил отдельные аудиофайлы, а этот формат (RAR/7z/tar) не открывается в браузере. Если у вас есть право скачать запись, распакуйте архив на устройстве и добавьте аудиофайлы через «На устройстве → Добавить файлы»." };
+  const packed = meta.files.filter((f) => PACKED_ARCHIVE_RE.test(f.name) && isPublicFile(f));
+  const formats = [...new Set(packed.map((f) => f.name.match(PACKED_ARCHIVE_RE)?.[1]?.toUpperCase()).filter(Boolean))];
+  if (formats.length) {
+    const first = packed[0];
+    return {
+      kind: "archive",
+      label: formats.join(" / "),
+      title: `Аудио упаковано в ${formats.join(" / ")}`,
+      detail: "Отдельные аудиофайлы не выложены в открытом виде. Ниже можно посмотреть содержимое архива, скачать его или сразу открыть играемую версию на Archive.org.",
+      archiveName: first?.name,
+      archiveSize: first?.size ? Number(first.size) || undefined : undefined,
+      archiveUrl: first ? fileDownloadUrl(id, first.name) : undefined,
+      torrentUrl: findTorrentUrl(id, meta.files),
+    };
+  }
   if (meta.files.some((f) => audioFormat(f) || /\.(wma|ape|wv|aif|aiff|shn|bin|img|iso|cue)$/i.test(f.name))) {
     return { kind: "unsupported", label: "Не поддерживается", title: "Нет аудио для этого браузера", detail: "В релизе есть звук или образ диска, но нет поддерживаемой версии либо пригодной разметки CUE. Попробуйте другой релиз или конвертируйте свой файл в MP3, M4A, OGG или WAV перед импортом." };
   }
@@ -1030,7 +1081,7 @@ export async function inspectAlbum(id: string): Promise<AlbumInspection> {
   const direct = audioFiles(meta.files);
   if (direct.length) return { count: direct.length, cover: imageUrl(id, meta.files), source: "files" };
   const discTracks = await cueAudioTracks(id, meta.files);
-  return { count: discTracks.length, cover: imageUrl(id, meta.files), source: discTracks.length ? "cd-image" : undefined, issue: discTracks.length ? undefined : unavailableAudio(meta) };
+  return { count: discTracks.length, cover: imageUrl(id, meta.files), source: discTracks.length ? "cd-image" : undefined, issue: discTracks.length ? undefined : unavailableAudio(id, meta) };
 }
 
 /* --- Ленивая дозагрузка меты альбома для карточек ленты: «сколько треков» + честная обложка --- */
@@ -1345,7 +1396,7 @@ async function buildAlbumTracks(
   // ZIP-релиз: отдельного аудио нет, но звук упакован в ZIP — читаем центральный
   // каталог каждого архива и стримим членов (Archive распаковывает на своей стороне).
   if (!tracks.length) {
-    const zips = meta.files.filter((f) => /\.zip$/i.test(f.name) && f.private !== true && f.private !== "true" && f.private !== "1");
+    const zips = meta.files.filter((f) => /\.zip$/i.test(f.name) && isPublicFile(f));
     if (zips.length) {
       // Дискография без вложенных картинок: одна попытка найти обложку релиза в каталоге —
       // параллельно с чтением архивов, чтобы не добавлять задержку.
@@ -1361,8 +1412,243 @@ async function buildAlbumTracks(
         // обложку даёт embeddedCover/каталог (zipCover выше); иначе Cover рисует плитку.
         return { title: album, creator, cover: zipCover, source: "zip", tracks: zipTracks };
       }
-      return { title: album, creator, cover, source: "zip", tracks: [], issue: { kind: "archive", label: "ZIP", title: "В ZIP нет поддерживаемого аудио", detail: "Архив прочитан, но внутри нет файлов MP3/FLAC/OGG/M4A/WAV. Возможно, звук лежит в другом формате или в другом архиве." } };
+      return { title: album, creator, cover, source: "zip", tracks: [], issue: { kind: "archive", label: "ZIP", title: "В ZIP нет поддерживаемого аудио", detail: "Архив прочитан, но внутри нет файлов MP3/FLAC/OGG/M4A/WAV. Возможно, звук лежит в другом формате или в другом архиве.", archiveName: zips[0]?.name, archiveSize: zips[0]?.size ? Number(zips[0].size) || undefined : undefined, archiveUrl: zips[0] ? fileDownloadUrl(id, zips[0].name) : undefined, torrentUrl: findTorrentUrl(id, meta.files) } };
+    }
+
+    // RAR / TAR / 7z: читаем оглавление через server-side прокси view_archive.php
+    // с проверкой первых 64 байт аудиочлена. RAR/TAR (и часть 7z) реально стримятся
+    // с Archive.org — сразу отдаём готовый треклист! Для нестримящихся .7z (0 байт)
+    // возвращаем реальное содержимое архива и ссылки для скачивания / поиска копий.
+    const packed = meta.files
+      .filter((f) => PACKED_ARCHIVE_RE.test(f.name) && isPublicFile(f))
+      .sort((a, b) => {
+        const rank = (name: string) => (/\.rar$/i.test(name) ? 0 : /\.(?:tar|tar\.gz|tgz)$/i.test(name) ? 1 : 2);
+        return rank(a.name) - rank(b.name);
+      });
+    if (packed.length) {
+      const archCatalogPromise = cover
+        ? Promise.resolve(null)
+        : lookupArchiveAlbumBriefly(creator, fixText(meta.album) || album, hint?.year, undefined);
+      const { tracks: archTracksRaw, fallbackIssue } = await packedArchiveTracks(id, meta, packed, album, cover, signal);
+      const archCatalog = await archCatalogPromise;
+      const archCover = cover || archCatalog?.cover;
+      const archTracks = archCover ? archTracksRaw.map((t) => (t.logo ? t : { ...t, logo: archCover })) : archTracksRaw;
+      if (archTracks.length) {
+        return { title: album, creator, cover: archCover, source: "archive", tracks: archTracks };
+      }
+      if (fallbackIssue) {
+        return { title: album, creator, cover: archCover, source: "archive", tracks: [], issue: fallbackIssue };
+      }
     }
   }
-  return { title: album, creator, cover, source: "files", tracks, issue: tracks.length ? undefined : unavailableAudio(meta) };
+  return { title: album, creator, cover, source: "files", tracks, issue: tracks.length ? undefined : unavailableAudio(id, meta) };
+}
+
+/* --------------------- RAR / TAR / 7z: оглавление + живой стрим --------------------- */
+
+interface ArchiveDirResponse {
+  playable: boolean;
+  probeStatus: ArchiveProbeStatus;
+  archiveSize?: number;
+  totalMembers: number;
+  members: ArchiveMemberInfo[];
+}
+
+async function archiveDirMembers(id: string, archiveName: string, signal?: AbortSignal): Promise<ArchiveDirResponse> {
+  const url = `/api/archive-file?mode=archivedir&identifier=${encodeURIComponent(id)}&file=${encodeURIComponent(archiveName)}`;
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error(`Оглавление архива недоступно (${r.status})`);
+  const data = (await r.json()) as Partial<ArchiveDirResponse>;
+  return {
+    playable: data.playable === true,
+    probeStatus: data.probeStatus ?? "error",
+    archiveSize: typeof data.archiveSize === "number" ? data.archiveSize : undefined,
+    totalMembers: typeof data.totalMembers === "number" ? data.totalMembers : (Array.isArray(data.members) ? data.members.length : 0),
+    members: Array.isArray(data.members) ? data.members : [],
+  };
+}
+
+function archiveProbeDetail(formatLabel: string, status: ArchiveProbeStatus): string {
+  if (status === "empty") {
+    return `Сервер Archive.org отдаёт 0 байт при попытке открыть ${formatLabel} на лету (частая проблема для больших solid-архивов 7z). Ниже видно реальное содержимое архива и готовые играемые версии этого исполнителя.`;
+  }
+  if (status === "html") {
+    return `Archive.org вернул страницу ошибки вместо аудиопотока из ${formatLabel}. Ниже можно открыть содержимое архива, скачать его или перейти к рабочей версии.`;
+  }
+  if (status === "no-audio") {
+    return `Архив ${formatLabel} прочитан, но внутри не нашлось поддерживаемых аудиофайлов (MP3/FLAC/OGG/M4A/WAV).`;
+  }
+  return `Не удалось проверить потоковое чтение ${formatLabel} на стороне Archive.org. Ниже можно скачать архив или выбрать уже играемую версию.`;
+}
+
+async function packedArchiveTracks(
+  id: string,
+  meta: MetaData,
+  archives: FileRow[],
+  album: string,
+  cover: string | undefined,
+  signal?: AbortSignal,
+): Promise<{ tracks: PlaylistItem[]; fallbackIssue?: AlbumIssue }> {
+  const batch = archives.slice(0, 6);
+  const results = await pooledMap(4, batch, async (arch) => {
+    try {
+      const dir = await archiveDirMembers(id, arch.name, signal);
+      return { arch, dir, failed: false as const };
+    } catch {
+      return { arch, dir: null, failed: true as const };
+    }
+  });
+
+  const playableResults = results.filter((r) => !r.failed && r.dir && r.dir.playable);
+  const tracks: PlaylistItem[] = [];
+  if (playableResults.length) {
+    const multiArch = playableResults.length > 1;
+    for (const { arch, dir } of playableResults) {
+      if (!dir) continue;
+      const audioMembers = dir.members
+        .filter((m) => PLAYABLE_ZIP_EXT.test(m.name))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      const archLabel = arch.name.replace(PACKED_ARCHIVE_RE, "").trim();
+      for (const member of audioMembers) {
+        const parts = member.name.split("/");
+        const base = parts.pop() || member.name;
+        const folder = parts.length ? parts[parts.length - 1] : "";
+        let title = stripHostPrefix(cleanTitle(base)) || `Трек ${tracks.length + 1}`;
+        if (archLabel) {
+          const labelPrefix = new RegExp(`^${archLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—]?\\s*`, "i");
+          title = title.replace(labelPrefix, "").trim() || title;
+        }
+        const sub = folder && folder !== archLabel ? fixText(folder) : (multiArch && archLabel ? fixText(archLabel) : undefined);
+        tracks.push({
+          id: `ia-${hash36(`${id}/${arch.name}/${member.name}`)}`,
+          title,
+          subtitle: sub,
+          url: `${BASE}/download/${encodeURIComponent(id)}/${encodeArchivePath(arch.name)}/${encodeArchivePath(member.name)}`,
+          kind: "vod",
+          logo: cover,
+          genre: "Музыка",
+          size: member.size || undefined,
+          note: album,
+          album,
+          addedAt: Date.now(),
+        });
+      }
+    }
+    if (tracks.length) return { tracks };
+  }
+
+  const formats = [...new Set(archives.map((f) => f.name.match(PACKED_ARCHIVE_RE)?.[1]?.toUpperCase()).filter(Boolean))];
+  const formatLabel = formats.join(" / ") || "ARCHIVE";
+  const firstWithDir = results.find((r) => r.dir && r.dir.members.length > 0) ?? results.find((r) => r.dir) ?? results[0];
+  const archFile = firstWithDir.arch;
+  const dir = firstWithDir.dir;
+  const probeStatus: ArchiveProbeStatus = dir?.probeStatus ?? "error";
+
+  return {
+    tracks: [],
+    fallbackIssue: {
+      kind: "archive",
+      label: formatLabel,
+      title: `Аудио упаковано в ${formatLabel}`,
+      detail: archiveProbeDetail(formatLabel, probeStatus),
+      archiveName: archFile.name,
+      archiveSize: dir?.archiveSize ?? (archFile.size ? Number(archFile.size) || undefined : undefined),
+      archiveUrl: fileDownloadUrl(id, archFile.name),
+      torrentUrl: findTorrentUrl(id, meta.files),
+      probeStatus,
+      totalMembers: dir?.totalMembers ?? 0,
+      members: dir?.members ?? [],
+    },
+  };
+}
+
+/** Очищает «торрент-образные» заголовки Archive.org для поиска играемой копии. */
+export function extractReleaseSearchQuery(title: string, creator?: string): string {
+  const genericCreator = /^(?:various(?:\s+artists)?|va|сборник|разные\s+исполнители|unknown)$/i;
+  const cleanCreator = fixText(creator ?? "").trim();
+  const stripped = fixText(title)
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\b(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\b/g, " ")
+    .replace(/\b(?:19|20)\d{2}\b/g, " ")
+    .replace(
+      /\b(?:дискография|discography|anthology|антология|полное\s+собрание|собрание\s+сочинений|collection|box\s*set|lossless|flac|mp3|ape|wv|wav|ogg|opus|aac|m4a|cue|image|kbps|cdrip|web[-\s]?dl|vinyl|remaster(?:ed)?|deluxe|edition|greatest\s+hits|best\s+of|lp|ep|cd\d*|\d+\s*cd)\b/gi,
+      " ",
+    )
+    .replace(/[.,;:!?/\\+|_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleanCreator && cleanCreator.length >= 2 && !genericCreator.test(cleanCreator)) {
+    return cleanCreator;
+  }
+  const tokens = stripped.split(" ").filter((t) => t.length >= 2);
+  return tokens.slice(0, 3).join(" ").trim();
+}
+
+const alternativesCache = new Map<string, PlayableAlternative[]>();
+
+/**
+ * Ищет проверенные играемые версии (прямое аудио, CUE, ZIP, RAR, TAR)
+ * для нестримящихся .7z / архивных релизов Archive.org.
+ */
+export async function searchPlayableAlternatives(
+  currentId: string,
+  title: string,
+  creator?: string,
+  signal?: AbortSignal,
+): Promise<PlayableAlternative[]> {
+  const cacheKey = `${currentId}::${title}::${creator ?? ""}`;
+  const cached = alternativesCache.get(cacheKey);
+  if (cached) return cached;
+
+  const query = extractReleaseSearchQuery(title, creator);
+  if (!query || query.length < 2) return [];
+
+  const variants = searchVariants(query).slice(0, 2);
+  const queryExpr = variants.length
+    ? variants.map((v) => `(title:"${v}" OR creator:"${v}")`).join(" OR ")
+    : `(title:"${cleanSearchPhrase(query)}" OR creator:"${cleanSearchPhrase(query)}")`;
+
+  let docs: Doc[] = [];
+  try {
+    const res = await requestAlbumDocs(queryExpr, 1, 20, signal, "downloads desc");
+    docs = res.docs;
+  } catch {
+    if (signal?.aborted) return [];
+    return [];
+  }
+
+  const candidates = docs
+    .filter((d) => d.identifier !== currentId && !isSpokenWordArchiveItem(d))
+    .slice(0, 8)
+    .map((d) => toAlbum(d));
+
+  if (!candidates.length) return [];
+
+  const checked = await pooledMap(4, candidates, async (album): Promise<PlayableAlternative | null> => {
+    try {
+      const contents = await albumTracks(album.id, signal, album);
+      if (!contents.tracks.length) return null;
+      return {
+        album: { ...album, cover: contents.cover || album.cover, trackCount: contents.tracks.length },
+        trackCount: contents.tracks.length,
+        source: contents.source,
+        cover: contents.cover,
+        tracks: contents.tracks,
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  const playable = checked.filter((item): item is PlayableAlternative => item !== null).slice(0, 5);
+  if (!signal?.aborted) {
+    if (alternativesCache.size >= 60) {
+      const oldest = alternativesCache.keys().next().value;
+      if (oldest !== undefined) alternativesCache.delete(oldest);
+    }
+    alternativesCache.set(cacheKey, playable);
+  }
+  return playable;
 }

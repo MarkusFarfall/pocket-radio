@@ -11,6 +11,7 @@ import { searchOpenverseTracks } from "../../../lib/openverse";
 import { openPicker } from "../../../lib/picker";
 import { player } from "../../../lib/player";
 import { itemToStation } from "../../../lib/playlistModel";
+import { ArchiveIssuePanel } from "../../ui/ArchiveIssuePanel";
 import { Cover } from "../../ui/Cover";
 import { Modal, toast } from "../../ui/Modal";
 import { Chip, Disclosure, EmptyState, SearchInput, Segmented, Select } from "../../ui/primitives";
@@ -369,10 +370,21 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                 <Loader2 size={18} className="animate-spin" /> Читаем список дорожек…
               </div>
             ) : albumData?.issue ? (
-              <div className="rounded-2xl bg-warn/12 p-4 text-sm">
-                <div className="font-bold">{albumData.issue.title}</div>
-                <p className="mt-1 text-muted">{albumData.issue.detail}</p>
-              </div>
+              <ArchiveIssuePanel
+                albumId={openAlbum.id}
+                albumTitle={albumData.title || openAlbum.title}
+                albumCreator={albumData.creator || openAlbum.creator}
+                issue={albumData.issue}
+                onOpenAlternative={(alt) => {
+                  setSelecting(false);
+                  setPicked(new Set());
+                  setOpenAlbum(alt);
+                }}
+                onPlayAlternative={(alt) => {
+                  playTrackItems(alt.tracks, 0, alt.album.title);
+                  setOpenAlbum(null);
+                }}
+              />
             ) : albumData && albumData.tracks.length > 0 ? (
               <>
                 <div className="flex flex-wrap gap-2">

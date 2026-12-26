@@ -170,6 +170,159 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  // archivedir: безопасное чтение оглавления RAR/TAR/7z/ZIP через view_archive.php
+  // с серверной проверкой первых 64 байт аудиочлена (Archive умеет стримить RAR/TAR
+  // и часть 7z, но на тяжёлых solid .7z возвращает 0 байт или HTML-заглушку).
+  if (mode === "archivedir") {
+    if (!file || !/\.(?:zip|rar|7z|tar|tar\.gz|tgz)$/i.test(file)) {
+      return res.status(400).json({ error: "Неподдерживаемый формат архива" });
+    }
+    const ctl = new AbortController();
+    const timeout = setTimeout(() => ctl.abort(), 35_000);
+    const abortOnClose = () => { if (!res.writableEnded) ctl.abort(); };
+    res.once("close", abortOnClose);
+
+    const decodeEntities = (raw: string): string =>
+      raw
+        .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => {
+          const code = Number.parseInt(h, 16);
+          return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+        })
+        .replace(/&#(\d+);/g, (_, d: string) => {
+          const code = Number.parseInt(d, 10);
+          return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+        })
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;|&#39;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+
+    const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+    const AUDIO_RE = /\.(?:mp3|mp2|flac|ogg|oga|opus|m4a|mp4|aac|wav|wv)$/i;
+    const LISTABLE_RE = /\.(?:mp3|mp2|flac|ogg|oga|opus|m4a|mp4|aac|wav|wv|cue)$/i;
+
+    try {
+      const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
+        headers: { Accept: "application/json" },
+        signal: ctl.signal,
+        redirect: "follow",
+      });
+      if (!metaRes.ok) {
+        await metaRes.body?.cancel().catch(() => undefined);
+        return res.status(502).json({ error: `Internet Archive metadata: ${metaRes.status}` });
+      }
+      const metaBuf = await readLimitedBytes(metaRes, 4_000_000);
+      if (!metaBuf) return res.status(502).json({ error: "Слишком большой ответ metadata" });
+      const meta = JSON.parse(metaBuf.toString("utf8")) as {
+        server?: string;
+        dir?: string;
+        files?: { name?: string; size?: string }[];
+      };
+      const server = typeof meta.server === "string" ? meta.server.trim() : "";
+      const dir = typeof meta.dir === "string" ? meta.dir.trim() : "";
+      if (!/^[a-z0-9.-]+\.archive\.org$/i.test(server) || !/^\/[a-z0-9._/-]+$/i.test(dir) || dir.includes("..")) {
+        return res.status(502).json({ error: "Не удалось определить узел Internet Archive" });
+      }
+      const metaFile = Array.isArray(meta.files) ? meta.files.find((f) => f.name === file) : undefined;
+      const archiveSize = metaFile?.size ? Number(metaFile.size) || undefined : undefined;
+
+      const archiveParam = `${dir.replace(/\/+$/, "")}/${file}`;
+      const vaUrl = `https://${server}/view_archive.php?archive=${encodeURIComponent(archiveParam)}`;
+      const vaRes = await fetch(vaUrl, {
+        headers: { Accept: "text/html" },
+        signal: ctl.signal,
+        redirect: "follow",
+      });
+      if (!vaRes.ok) {
+        await vaRes.body?.cancel().catch(() => undefined);
+        return res.status(502).json({ error: `view_archive ответил ${vaRes.status}` });
+      }
+      const vaBuf = await readLimitedBytes(vaRes, 4_000_000);
+      if (!vaBuf) return res.status(502).json({ error: "Оглавление архива слишком большое или пустое" });
+      const html = vaBuf.toString("utf8");
+
+      const rowRe = /<tr[^>]*>[\s\S]*?<a[^>]+href="(?:https?:)?\/\/archive\.org\/download\/[^"]+"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]*id=["']size["'][^>]*>(\d*)/gi;
+      const parsed: { name: string; size: number }[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = rowRe.exec(html)) !== null) {
+        const name = decodeEntities(m[1].replace(/<[^>]+>/g, "")).trim();
+        if (!name || !LISTABLE_RE.test(name)) continue;
+        if (/(?:^|\/)__MACOSX(?:\/|$)/i.test(name) || /(?:^|\/)\._/.test(name)) continue;
+        const safe = safeFilePath(name);
+        if (!safe) continue;
+        parsed.push({ name: safe, size: m[2] ? Number(m[2]) || 0 : 0 });
+      }
+
+      const totalMembers = parsed.length;
+      const members = parsed.slice(0, 1200);
+      const firstAudio = members.find((item) => AUDIO_RE.test(item.name));
+
+      let playable = false;
+      let probeStatus: "ok" | "empty" | "html" | "error" | "no-audio" = firstAudio ? "error" : "no-audio";
+      if (firstAudio) {
+        const probeCtl = new AbortController();
+        const probeTimer = setTimeout(() => probeCtl.abort(), 12_000);
+        const onOuterAbort = () => probeCtl.abort();
+        ctl.signal.addEventListener("abort", onOuterAbort, { once: true });
+        try {
+          const probeUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodePath(file)}/${encodePath(firstAudio.name)}`;
+          const pRes = await fetch(probeUrl, {
+            headers: { Range: "bytes=0-63", Accept: "application/octet-stream, audio/*" },
+            signal: probeCtl.signal,
+            redirect: "follow",
+          });
+          const pCt = (pRes.headers.get("content-type") ?? "").toLowerCase();
+          if (!pRes.ok && pRes.status !== 206) {
+            await pRes.body?.cancel().catch(() => undefined);
+            probeStatus = "error";
+          } else if (pCt.includes("text/html")) {
+            await pRes.body?.cancel().catch(() => undefined);
+            probeStatus = "html";
+          } else if (!pRes.body) {
+            probeStatus = "empty";
+          } else {
+            const reader = pRes.body.getReader();
+            let headBytes: Uint8Array = new Uint8Array(0);
+            try {
+              const { done, value } = await reader.read();
+              if (!done && value && value.byteLength > 0) {
+                headBytes = value.subarray(0, Math.min(64, value.byteLength));
+              }
+            } finally {
+              await reader.cancel().catch(() => undefined);
+              reader.releaseLock();
+            }
+            if (headBytes.byteLength === 0) {
+              probeStatus = "empty";
+            } else {
+              const prefix = Buffer.from(headBytes).toString("utf8").trimStart().toLowerCase();
+              if (prefix.startsWith("<!doctype") || prefix.startsWith("<html")) {
+                probeStatus = "html";
+              } else {
+                playable = true;
+                probeStatus = "ok";
+              }
+            }
+          }
+        } catch {
+          probeStatus = "error";
+        } finally {
+          ctl.signal.removeEventListener("abort", onOuterAbort);
+          clearTimeout(probeTimer);
+        }
+      }
+
+      res.setHeader("Cache-Control", playable ? "public, max-age=3600, s-maxage=86400" : "public, max-age=600, s-maxage=3600");
+      return res.status(200).json({ playable, probeStatus, archiveSize, totalMembers, members });
+    } catch {
+      return res.status(502).json({ error: "Не удалось прочитать оглавление архива" });
+    } finally {
+      res.off("close", abortOnClose);
+      clearTimeout(timeout);
+    }
+  }
+
   if (!file) {
     return res.status(400).json({ error: "Некорректный адрес файла Internet Archive" });
   }
