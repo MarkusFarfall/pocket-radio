@@ -381,7 +381,12 @@ const shuffled = <T,>(a: T[]): T[] => {
 
 /** Включает плейлист как очередь: треки идут друг за другом, файлы с чужого устройства мягко пропускаются без ошибок. */
 export async function playPlaylist(pl: Playlist, o: { startId?: string; shuffle?: boolean; fallback?: FallbackInfo } = {}): Promise<void> {
-  const progressIds = pl.items.length > 80 && o.startId ? [o.startId] : pl.items.map((i) => i.id);
+  const progressIds =
+    pl.items.length > 80 && !o.shuffle
+      ? [o.startId || pl.items[0]?.id].filter((id): id is string => !!id)
+      : pl.items.length > 80
+        ? []
+        : pl.items.map((i) => i.id);
   const [offlineRows, prog] = await Promise.all([
     db.offline.toArray(),
     progressIds.length ? loadProgress(progressIds) : Promise.resolve(new Map<string, number>()),

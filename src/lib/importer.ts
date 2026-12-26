@@ -73,12 +73,17 @@ export async function importText(text: string, filename = ""): Promise<boolean> 
 }
 
 export async function importFile(file: File): Promise<boolean> {
+  const lower = file.name.toLowerCase();
+  if (!/\.(?:m3u8?|pls|json)$/i.test(lower)) {
+    toast("Поддерживаются только файлы M3U, M3U8, PLS или JSON", "info");
+    return false;
+  }
   if (file.size > MAX_IMPORT_BYTES) {
     toast("Файл слишком большой для импорта", "error");
     return false;
   }
   try {
-    return await importText(await file.text(), file.name.toLowerCase());
+    return await importText(await file.text(), lower);
   } catch (e) {
     toast(`Не удалось прочитать файл: ${(e as Error).message}`, "error");
     return false;

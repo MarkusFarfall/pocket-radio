@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { importFile } from "./importer";
+import { toast } from "./toast";
 
-/** Перетаскивание файлов плейлиста (M3U, PLS, JSON) в окно. Возвращает true, пока файл над окном. */
+const SUPPORTED_DROP_RE = /\.(?:m3u8?|pls|json)$/i;
+
+/** Перетаскивание файлов плейлиста (M3U, M3U8, PLS, JSON) в окно. Возвращает true, пока файл над окном. */
 export function useFileDrop(): boolean {
   const [dragging, setDragging] = useState(false);
 
@@ -25,7 +28,13 @@ export function useFileDrop(): boolean {
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      for (const f of Array.from(e.dataTransfer?.files ?? [])) await importFile(f);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const accepted = files.filter((f) => SUPPORTED_DROP_RE.test(f.name));
+      if (!accepted.length) {
+        if (files.length) toast("Поддерживаются только файлы M3U, M3U8, PLS или JSON", "info");
+        return;
+      }
+      for (const f of accepted) await importFile(f);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", over);
