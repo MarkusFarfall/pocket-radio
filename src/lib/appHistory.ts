@@ -1,5 +1,6 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import type { Tab } from "../design/nav";
+import { tabToPath } from "./appRoutes";
 
 /**
  * Мост между историей браузера и навигацией приложения.
@@ -68,15 +69,22 @@ export function goForward() {
   if (canGoForward()) history.forward();
 }
 
-export function pushStep(undo: () => void, redo?: () => void, overlay = false): NavStep {
+export function pushStep(undo: () => void, redo?: () => void, overlay = false, url?: string): NavStep {
   const step: NavStep = { undo, redo: redo ?? (() => undefined), overlay, stale: false };
   stack.length = cursor + 1;
   stack.push(step);
   cursor += 1;
   entry = stateOf(cursor + 1);
-  history.pushState(entry, "", location.href);
+  history.pushState(entry, "", url ?? location.href);
   notify();
   return step;
+}
+
+/** Обновляет URL текущей записи истории без создания нового шага. */
+export function replaceCurrentUrl(url: string) {
+  if (typeof window === "undefined") return;
+  const target = url.startsWith("/") || /^https?:\/\//i.test(url) ? url : `/${url}`;
+  history.replaceState(history.state ?? stateOf(cursor + 1), "", target);
 }
 
 /** Программное закрытие слоя: снимать запись истории не нужно, шаг отметится при обходе. */
@@ -177,15 +185,15 @@ export function useBackNav() {
 export function useOverlayStep(
   open: boolean,
   close: () => void,
-  opts?: { redo?: () => void; overlay?: boolean; closeOnTab?: boolean },
+  opts?: { redo?: () => void; overlay?: boolean; closeOnTab?: boolean; url?: string },
 ): void {
   const stepRef = useRef<NavStep | null>(null);
   const closeRef = useRef(close);
   closeRef.current = close;
   const redoRef = useRef(opts?.redo);
   redoRef.current = opts?.redo;
-  const cfgRef = useRef({ overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false });
-  cfgRef.current = { overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false };
+  const cfgRef = useRef({ overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false, url: opts?.url });
+  cfgRef.current = { overlay: opts?.overlay ?? true, closeOnTab: opts?.closeOnTab ?? false, url: opts?.url };
 
   useEffect(() => {
     if (open) {
@@ -198,6 +206,7 @@ export function useOverlayStep(
           },
           redo ? () => redoRef.current?.() : undefined,
           cfgRef.current.overlay,
+          cfgRef.current.url,
         );
       }
       if (!cfgRef.current.closeOnTab) return;
@@ -222,7 +231,7 @@ export function useOverlayStep(
   );
 }
 
-/** Разделы приложения живут в истории браузера: «назад» возвращает предыдущий раздел. */
+/** Разделы приложения живут в истории браузера: «назад» возвращает предыдущий раздел, перезагрузка сохраняет путь. */
 export function useTabNav(initial: Tab) {
   const [tab, setTabState] = useState<Tab>(initial);
   const tabRef = useRef(tab);
@@ -240,7 +249,9 @@ export function useTabNav(initial: Tab) {
       () => {
         tabRef.current = next;
         startTransition(() => setTabState(next));
-      }
+      },
+      false,
+      tabToPath(next),
     );
     tabRef.current = next;
     startTransition(() => setTabState(next));

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, ExternalLink, Music2, Pause, Pencil, Play, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Playlist, PlaylistItem } from "../../types";
 import { playlistItemDeleteKey, useDeleteMotion } from "../../../lib/deleteMotion";
@@ -14,6 +14,8 @@ import { useVirtualWindow } from "../../ui/virtualWindow";
 import { fmtBytes, fmtClock, fmtDuration, hueOf, plural } from "../../util";
 import { safeStorage } from "../../../lib/safeStorage";
 import { TRACKS_VIEW_KEY, readSaved, type PlaylistsProps, type TracksViewMode } from "./shared";
+
+const PlaylistQrModal = lazy(() => import("../../modals/Share").then((m) => ({ default: m.PlaylistQrModal })));
 
 /* =========================== ДЕТАЛЬНАЯ СТРАНИЦА ПЛЕЙЛИСТА =========================== */
 
@@ -78,6 +80,7 @@ export function PlaylistDetail({
       })()
     : null;
   const [actions, setActions] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   /** Защита от случайного удаления: перед «убрать трек» спрашиваем подтверждение */
   const [confirmRemove, setConfirmRemove] = useState<{ itemId: string; title: string } | null>(null);
@@ -368,6 +371,15 @@ export function PlaylistDetail({
               onClick={() => localRef.current?.click()}
             >
               {importingLocal ? <Loader2 size={17} className="animate-spin" /> : <Upload size={17} />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-lg btn-pill btn-icon"
+              aria-label="Поделиться плейлистом"
+              title="Поделиться ссылкой или QR-кодом"
+              onClick={() => setQrOpen(true)}
+            >
+              <QrCode size={18} />
             </button>
             <button className="btn btn-ghost btn-lg btn-pill btn-icon" aria-label="Действия" onClick={() => setActions(true)}>
               <Ellipsis size={19} />
@@ -660,6 +672,14 @@ export function PlaylistDetail({
                 },
               ],
               [Headphones, "Удалить загрузки", () => void handleRemoveDownloads()],
+              [
+                QrCode,
+                "Поделиться ссылкой / QR",
+                () => {
+                  setActions(false);
+                  setQrOpen(true);
+                },
+              ],
               [Music2, "Экспорт в M3U", handleExportM3U],
             ] as const
           ).map(([I, l, run]) => (
@@ -682,6 +702,12 @@ export function PlaylistDetail({
           </button>
         </div>
       </Modal>
+
+      {qrOpen && (
+        <Suspense fallback={null}>
+          <PlaylistQrModal playlist={pl} onClose={() => setQrOpen(false)} />
+        </Suspense>
+      )}
 
       <ConfirmDialog
         open={confirm}

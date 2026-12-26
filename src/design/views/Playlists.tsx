@@ -3,7 +3,8 @@ import { useCollapseOnScroll } from "../../lib/hooks";
 import { Disc3, Filter, FolderPlus, Grid3x3, ImagePlus, LayoutGrid, List, ListMusic, Loader2, Mic2, Plus, SearchX, Upload, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { Playlist } from "../types";
-import { dropStep, pushStep, useOverlayStep } from "../../lib/appHistory";
+import { dropStep, pushStep, replaceCurrentUrl, useOverlayStep } from "../../lib/appHistory";
+import { playlistToPath, tabToPath } from "../../lib/appRoutes";
 import { imageFileToDataUrl } from "../../lib/images";
 import { addLocalFiles } from "../../lib/localFiles";
 import { offlineLibrary, normalizeMusicSearch } from "../../lib/offlineLibrary";
@@ -102,12 +103,16 @@ export function Playlists(p: PlaylistsProps) {
   const setOpenId = (id: string | null) => {
     setOpenIdState(id);
     p.onOpenChange?.(id);
+    if (!id) replaceCurrentUrl(tabToPath("playlists"));
     // аудит v2 F-08: детальный экран открывается с унаследованной прокруткой — поднимаем наверх
     if (id) scrollMainToTop("instant");
   };
 
   const open = playlists.find((x) => x.id === openId) ?? null;
-  useOverlayStep(!!open, () => setOpenId(null));
+  useOverlayStep(!!open, () => {
+    setOpenIdState(null);
+    p.onOpenChange?.(null);
+  }, { url: open ? playlistToPath(open.id) : undefined });
 
   const setSectionRef = useRef(setSection);
   setSectionRef.current = setSection;

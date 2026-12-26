@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Camera, Copy, Download, Image as ImageIcon, Share2, Zap } from "lucide-react";
-import type { Station } from "../types";
+import type { Playlist, Station } from "../types";
 import { Cover } from "../ui/Cover";
 import { Modal, toast } from "../ui/Modal";
-import { buildShareLink } from "../../lib/templates";
-import { hueOf } from "../util";
+import { PlCover } from "../ui/Playlist";
+import { buildPlaylistShareLink, buildShareLink } from "../../lib/templates";
+import { hueOf, plural } from "../util";
 
 export function stationShareLink(s: Station): string {
   return buildShareLink({
@@ -136,6 +137,137 @@ export function QrShowModal({ station, onClose }: { station: Station | null; onC
             </div>
           </div>
           <p className="text-center text-xs leading-relaxed text-muted">На другом устройстве: Каталог → «+» → «Сканировать QR».</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function PlaylistQrModal({ playlist, onClose }: { playlist: Playlist | null; onClose: () => void }) {
+  const last = useRef<Playlist | null>(null);
+  if (playlist) last.current = playlist;
+  const pl = playlist ?? last.current;
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [tooLong, setTooLong] = useState(false);
+  const share = pl ? buildPlaylistShareLink(pl) : null;
+  const link = share?.url ?? "";
+
+  useEffect(() => {
+    if (!playlist || !link) return;
+    let cancelled = false;
+    QRCode.toDataURL(link, {
+      width: 232,
+      margin: 2,
+      errorCorrectionLevel: "L",
+      color: { dark: "#15140e", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (cancelled) return;
+        setQrUrl(url);
+        setTooLong(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setQrUrl(null);
+        setTooLong(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playlist, link]);
+
+  const copyLink = async () => {
+    if (!pl || !link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("Ссылка на плейлист скопирована", "ok");
+    } catch {
+      toast("Не удалось скопировать ссылку", "error");
+    }
+  };
+
+  const savePng = () => {
+    if (!pl || !qrUrl || tooLong) {
+      void copyLink();
+      return;
+    }
+    try {
+      const a = document.createElement("a");
+      a.href = qrUrl;
+      a.download = `pocket-radio-pl-${pl.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 36) || "playlist"}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast("QR-код сохранён в PNG", "ok");
+    } catch {
+      toast("Не удалось сохранить PNG", "error");
+    }
+  };
+
+  const nativeShare = async () => {
+    if (!pl || !link) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `Плейлист «${pl.name}»`, text: `Открой плейлист «${pl.name}» в Pocket Radio`, url: link });
+        return;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+      }
+    }
+    await copyLink();
+  };
+
+  return (
+    <Modal
+      open={!!playlist}
+      onClose={onClose}
+      size="sm"
+      title="Поделиться плейлистом"
+      eyebrow={pl?.name}
+      footer={
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-ghost flex-1" onClick={() => void nativeShare()}>
+            {typeof navigator !== "undefined" && "share" in navigator ? <Share2 size={16} /> : <Copy size={16} />} Ссылка
+          </button>
+          <button type="button" className="btn btn-tint flex-1" onClick={savePng}>
+            <Download size={16} /> Сохранить
+          </button>
+        </div>
+      }
+    >
+      {pl && share && (
+        <div className="flex flex-col items-center gap-4 px-5 pb-5">
+          <div className="hero relative w-full rounded-[28px] p-5" style={{ ["--h" as string]: hueOf(pl.name) }}>
+            <div className="mx-auto w-fit rounded-3xl bg-white p-3 shadow-xl" style={{ animation: "pop-in .4s var(--spring) both" }}>
+              {tooLong ? (
+                <div className="flex h-[232px] w-[232px] items-center justify-center p-5 text-center text-xs font-medium text-neutral-700">
+                  Плейлист слишком большой для QR-кода — отправьте обычной ссылкой.
+                </div>
+              ) : qrUrl ? (
+                <img src={qrUrl} alt={`QR-код ${pl.name}`} width={232} height={232} className="h-[232px] w-[232px] rounded-2xl" />
+              ) : (
+                <div className="h-[232px] w-[232px] rounded-2xl bg-neutral-100" />
+              )}
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <PlCover pl={pl} size={40} />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold">{pl.name}</div>
+                <div className="truncate text-xs opacity-65">
+                  {pl.items.length} {plural(pl.items.length, "трек", "трека", "треков")}
+                </div>
+              </div>
+            </div>
+          </div>
+          <p className="text-center text-xs leading-relaxed text-muted">
+            {share.portable
+              ? share.truncated
+                ? "Ссылка откроет плейлист на ваших устройствах; в QR поместилась только часть треков."
+                : share.skippedLocal > 0
+                  ? `Внешние треки передадутся по ссылке; локальные файлы (${share.skippedLocal}) остаются только на этом устройстве.`
+                  : "Ссылка и QR работают и для перезагрузки, и для передачи плейлиста на другое устройство."
+              : "Ссылка откроет этот плейлист на ваших синхронизированных устройствах (локальные файлы нельзя передать по ссылке)."}
+          </p>
         </div>
       )}
     </Modal>

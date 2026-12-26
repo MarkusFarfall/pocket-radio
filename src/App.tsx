@@ -16,7 +16,8 @@ import { Toasts, toast } from "./design/ui/Modal";
 import { isStaleChunkError, reloadOnceForStaleChunk } from "./design/ui/ErrorBoundary";
 import type { SceneId } from "./lib/ambient";
 import { NAV } from "./design/nav";
-import { initBackNav, useBackNav, useOverlayStep, useTabNav } from "./lib/appHistory";
+import { initBackNav, replaceCurrentUrl, useBackNav, useOverlayStep, useTabNav } from "./lib/appHistory";
+import { parseAppRoute, playlistToPath, tabToPath } from "./lib/appRoutes";
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
@@ -42,7 +43,7 @@ import {
 } from "./lib/playlists";
 import { resilience, useOfflineOffer, useRecoveryOffer } from "./lib/resilience";
 import { buildPersonalSeeds } from "./lib/feedSeeds";
-import { hueOf, normalizeUrl, parseShare } from "./lib/templates";
+import { hueOf, normalizeUrl, parsePlaylistShare, parseShare } from "./lib/templates";
 import { useFileDrop } from "./lib/useFileDrop";
 import { useHotkeys } from "./lib/useHotkeys";
 import { safeStorage } from "./lib/safeStorage";
@@ -216,7 +217,8 @@ export default function App() {
 function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const auth = useAuth();
   const inst = useInstall();
-  const history = useTabNav(getAppPrefs().startTab);
+  const [initialRoute] = useState(() => parseAppRoute(typeof location !== "undefined" ? location.pathname : "/"));
+  const history = useTabNav(initialRoute.explicit ? initialRoute.tab : getAppPrefs().startTab);
   const nav = useBackNav();
   const { tab, go: setTab } = history;
 
@@ -285,7 +287,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const feedPersonal = useMemo(() => buildPersonalSeeds(stations)?.music, [stations]);
 
   const [stageOpen, setStageOpen] = useState(false);
-  const [globeOpen, setGlobeOpen] = useState(false);
+  const [globeOpen, setGlobeOpen] = useState(() => !!initialRoute.globe);
   const [globeQuery, setGlobeQuery] = useState<string | undefined>(undefined);
   const [feedSearch, setFeedSearch] = useState<{ q: string; nonce: number } | null>(null);
   /** Поиск исполнителя играющего/сохранённого трека в ленте: открывает «Найти» с запросом. */
@@ -315,6 +317,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [previewOffline, setPreviewOffline] = useState(false);
   const [previewRecovery, setPreviewRecovery] = useState(false);
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(() => {
+    if (initialRoute.playlistId) return initialRoute.playlistId;
     const id = safeStorage.getSession("pr.openPlaylist");
     if (id) safeStorage.removeSession("pr.openPlaylist");
     return id;
@@ -524,9 +527,55 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     setStageOpen(false);
   }, []);
 
-  // Обработка ссылок #add=... и #new
+  const handledStationRouteRef = useRef(false);
+  useEffect(() => {
+    if (!loaded || handledStationRouteRef.current || !initialRoute.stationId) return;
+    handledStationRouteRef.current = true;
+    const found = stations.find((x) => x.id === initialRoute.stationId || x.syncId === initialRoute.stationId);
+    if (found) {
+      void player.play(found, [found.id]);
+      toast(`Открыта станция «${found.name}»`, "info");
+    } else {
+      toast("Станция из ссылки не найдена в этом каталоге", "info");
+      replaceCurrentUrl(tabToPath("catalog"));
+    }
+  }, [loaded, initialRoute.stationId, stations]);
+
+  // Обработка ссылок #add=..., #pl=..., #new, #feed, #globe, #continue
   const readHash = useCallback(() => {
     const h = location.hash;
+    if (h.startsWith("#pl=")) {
+      if (playlistsRaw === undefined) return;
+      const shared = parsePlaylistShare(`${location.pathname}${h}`);
+      replaceCurrentUrl(shared?.id && playlists.some((x) => x.id === shared.id) ? playlistToPath(shared.id) : location.pathname);
+      if (!shared) {
+        toast("Не удалось прочитать ссылку на плейлист", "error");
+        return;
+      }
+      const existing = shared.id ? playlists.find((x) => x.id === shared.id) : undefined;
+      if (existing) {
+        setOpenPlaylistId(existing.id);
+        setTab("playlists");
+        toast(`Открыт плейлист «${existing.name}»`, "info");
+        return;
+      }
+      const importShared = async () => {
+        const created = await createPlaylist(
+          shared.name,
+          shared.items.map((it) => ({ ...it, addedAt: Date.now() })),
+          { desc: shared.desc }
+        );
+        setOpenPlaylistId(created.id);
+        setTab("playlists");
+        replaceCurrentUrl(playlistToPath(created.id));
+        toast(`Добавлен плейлист «${created.name}»`, "ok");
+      };
+      toast(`Плейлист «${shared.name}» (${shared.items.length} треков)`, "info", {
+        label: "Добавить",
+        run: () => void importShared(),
+      });
+      return;
+    }
     if (h.startsWith("#add=")) {
       const d = parseShare(h);
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
@@ -562,7 +611,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       window.history.replaceState(window.history.state, "", location.pathname + location.search);
       if (player.getState().status !== "playing") void player.resume();
     }
-  }, [openAdd, openDraft, stations, setTab, openGlobe]);
+  }, [openAdd, openDraft, stations, playlists, playlistsRaw, setTab, openGlobe]);
 
   useEffect(() => {
     readHash();
@@ -669,16 +718,70 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const onScanned = useCallback(
     (text: string) => {
-      const d = parseShare(text);
       setScanOpen(false);
+      const sharedPl = parsePlaylistShare(text);
+      if (sharedPl) {
+        const existing = sharedPl.id ? playlists.find((x) => x.id === sharedPl.id) : undefined;
+        if (existing) {
+          setOpenPlaylistId(existing.id);
+          setTab("playlists");
+          replaceCurrentUrl(playlistToPath(existing.id));
+          toast(`Открыт плейлист «${existing.name}»`, "ok");
+          return;
+        }
+        toast(`Плейлист «${sharedPl.name}» (${sharedPl.items.length} треков)`, "info", {
+          label: "Добавить",
+          run: () => {
+            void (async () => {
+              const created = await createPlaylist(
+                sharedPl.name,
+                sharedPl.items.map((it) => ({ ...it, addedAt: Date.now() })),
+                { desc: sharedPl.desc }
+              );
+              setOpenPlaylistId(created.id);
+              setTab("playlists");
+              replaceCurrentUrl(playlistToPath(created.id));
+              toast(`Добавлен плейлист «${created.name}»`, "ok");
+            })();
+          },
+        });
+        return;
+      }
+      if (/\/(?:playlists|station)\//i.test(text)) {
+        const route = parseAppRoute(text);
+        if (route.playlistId) {
+          const existing = playlists.find((x) => x.id === route.playlistId);
+          if (existing) {
+            setOpenPlaylistId(existing.id);
+            setTab("playlists");
+            replaceCurrentUrl(playlistToPath(existing.id));
+            toast(`Открыт плейлист «${existing.name}»`, "ok");
+            return;
+          }
+          toast("Плейлист из QR не найден на этом устройстве", "info");
+          return;
+        }
+        if (route.stationId) {
+          const found = stations.find((x) => x.id === route.stationId || x.syncId === route.stationId);
+          if (found) {
+            setTab("catalog");
+            void player.play(found, [found.id]);
+            toast(`Открыта станция «${found.name}»`, "ok");
+            return;
+          }
+          toast("Станция из QR не найдена на этом устройстве", "info");
+          return;
+        }
+      }
+      const d = parseShare(text);
       if (!d) {
-        toast("В QR-коде нет станции Pocket Radio или адреса потока", "error");
+        toast("В QR-коде нет станции, плейлиста или адреса потока", "error");
         return;
       }
       openDraft(d);
       toast("QR прочитан — проверьте данные", "ok");
     },
-    [openDraft]
+    [openDraft, playlists, stations, setTab]
   );
 
   const handleInstall = useCallback(() => {
