@@ -1,6 +1,7 @@
 import type { PlaylistItem } from "./types";
 import { lookupArchiveAlbumBriefly } from "./albumArt";
 import { CDDA_SECTOR_BYTES, CDDA_SECTORS_PER_SECOND, makeCddaTrackUrl, parseCueSheet, type CueAudioTrack } from "./cdda";
+import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipStream";
 import { fixText } from "./text";
 
 /**
@@ -1023,6 +1024,7 @@ export interface AlbumContents {
   source: "files" | "cd-image" | "zip" | "archive";
   tracks: PlaylistItem[];
   issue?: AlbumIssue;
+  notice?: string;
 }
 export interface PlayableAlternative {
   album: Album;
@@ -1429,12 +1431,12 @@ async function buildAlbumTracks(
       const archCatalogPromise = cover
         ? Promise.resolve(null)
         : lookupArchiveAlbumBriefly(creator, fixText(meta.album) || album, hint?.year, undefined);
-      const { tracks: archTracksRaw, fallbackIssue } = await packedArchiveTracks(id, meta, packed, album, cover, signal);
+      const { tracks: archTracksRaw, fallbackIssue, notice } = await packedArchiveTracks(id, meta, packed, album, cover, signal);
       const archCatalog = await archCatalogPromise;
       const archCover = cover || archCatalog?.cover;
       const archTracks = archCover ? archTracksRaw.map((t) => (t.logo ? t : { ...t, logo: archCover })) : archTracksRaw;
       if (archTracks.length) {
-        return { title: album, creator, cover: archCover, source: "archive", tracks: archTracks };
+        return { title: album, creator, cover: archCover, source: "archive", tracks: archTracks, notice };
       }
       if (fallbackIssue) {
         return { title: album, creator, cover: archCover, source: "archive", tracks: [], issue: fallbackIssue };
@@ -1481,6 +1483,73 @@ function archiveProbeDetail(formatLabel: string, status: ArchiveProbeStatus): st
   return `Не удалось проверить потоковое чтение ${formatLabel} на стороне Archive.org. Ниже можно скачать архив или выбрать уже играемую версию.`;
 }
 
+interface SevenZipIndexFile {
+  name: string;
+  size: number;
+  packStart: number;
+  packEnd: number;
+  codec: "copy" | "zstd" | "lzma2" | "lzma" | "encrypted" | "other";
+  streamable: boolean;
+}
+
+interface SevenZipIndexResponse {
+  archiveSize: number;
+  codec: "copy" | "zstd" | "lzma2" | "lzma" | "encrypted" | "other";
+  streamable: boolean;
+  files: SevenZipIndexFile[];
+}
+
+async function tryDirect7zTracks(
+  id: string,
+  archiveFile: FileRow,
+  album: string,
+  cover: string | undefined,
+  signal?: AbortSignal,
+): Promise<{ tracks: PlaylistItem[]; notice?: string } | null> {
+  if (!/\.7z$/i.test(archiveFile.name)) return null;
+  try {
+    const url = `/api/archive-file?mode=7zindex&identifier=${encodeURIComponent(id)}&file=${encodeURIComponent(archiveFile.name)}`;
+    const r = await fetch(url, { signal });
+    if (!r.ok) return null;
+    const data = (await r.json()) as Partial<SevenZipIndexResponse>;
+    if (!data.streamable || !Array.isArray(data.files) || !data.files.length) return null;
+
+    const dlUrl = fileDownloadUrl(id, archiveFile.name);
+    const items: PlaylistItem[] = [];
+    const sorted = [...data.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    for (const f of sorted) {
+      if (f.codec !== "copy" && f.codec !== "zstd") continue;
+      const extMatch = f.name.match(/\.([a-z0-9]+)$/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : "flac";
+      const parts = f.name.split("/");
+      const base = parts.pop() || f.name;
+      const folder = parts.length ? parts[parts.length - 1] : "";
+      const title = stripHostPrefix(fixText(folder && !/^(?:flac|mp3|audio|sound|cd)$/i.test(folder) ? folder : cleanTitle(base))) || `Трек ${items.length + 1}`;
+      const trackSubtitle = folder && folder !== title ? fixText(cleanTitle(base)) : undefined;
+      items.push({
+        id: `ia-7z-${hash36(`${id}/${archiveFile.name}/${f.name}`)}`,
+        title,
+        subtitle: trackSubtitle,
+        url: make7zTrackUrl(dlUrl, { codec: f.codec, start: f.packStart, end: f.packEnd, ext, size: f.size }),
+        kind: "vod",
+        logo: cover,
+        genre: "Музыка",
+        duration: estimate7zAudioDuration(f.size, ext),
+        size: f.size || undefined,
+        note: album,
+        album,
+        addedAt: Date.now(),
+      });
+    }
+    if (!items.length) return null;
+    const codecLabel = data.codec === "copy" ? "Copy (без сжатия)" : "ZSTD RAW-блоки";
+    const notice = `Прямой поток из 7Z (${codecLabel}): читаем и играем аудио по кусочкам через HTTP Range — без скачивания всего архива.`;
+    return { tracks: items, notice };
+  } catch {
+    return null;
+  }
+}
+
 async function packedArchiveTracks(
   id: string,
   meta: MetaData,
@@ -1488,7 +1557,7 @@ async function packedArchiveTracks(
   album: string,
   cover: string | undefined,
   signal?: AbortSignal,
-): Promise<{ tracks: PlaylistItem[]; fallbackIssue?: AlbumIssue }> {
+): Promise<{ tracks: PlaylistItem[]; fallbackIssue?: AlbumIssue; notice?: string }> {
   const batch = archives.slice(0, 6);
   const results = await pooledMap(4, batch, async (arch) => {
     try {
@@ -1535,6 +1604,16 @@ async function packedArchiveTracks(
       }
     }
     if (tracks.length) return { tracks };
+  }
+
+  // Если Archive.org не смог отдать .7z (например, ZSTD-архив на 13 ГБ вернул 0 байт) —
+  // пробуем наш прямой потоковый HTTP Range парсер 7z (Copy и ZSTD RAW_BLOCK).
+  const sevenZCandidates = archives.filter((f) => /\.7z$/i.test(f.name)).slice(0, 2);
+  for (const sz of sevenZCandidates) {
+    const direct = await tryDirect7zTracks(id, sz, album, cover, signal);
+    if (direct && direct.tracks.length) {
+      return { tracks: direct.tracks, notice: direct.notice };
+    }
   }
 
   const formats = [...new Set(archives.map((f) => f.name.match(PACKED_ARCHIVE_RE)?.[1]?.toUpperCase()).filter(Boolean))];

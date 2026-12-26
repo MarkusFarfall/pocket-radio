@@ -13,6 +13,7 @@ import { AudioOutputGraph, bufferedAheadFor } from "./player/audioGraph";
 import { StreamSourceController, isHlsStream, isInfiniteLiveRadio, type StreamAttachEnv } from "./player/streamAttach";
 import { MetaPoller } from "./player/metaPoller";
 import { PlaybackTimers, describeMediaErrorCode, isFiniteEndedTrack } from "./player/recovery";
+import { SevenZipStreamPlayer, parse7zTrackUrl } from "./sevenZipStream";
 import { fixText } from "./text";
 import { markSyncKey } from "./syncBus";
 import { stationDocKey, prefDocKey } from "./syncKeys";
@@ -58,6 +59,7 @@ class Engine {
   private readonly hlsDvr = new HlsDvrController();
   private readonly sleep = new SleepTimer();
   private readonly cors = new StreamCorsProbe();
+  private sevenZip: SevenZipStreamPlayer | null = null;
   private readonly live = new LiveRecovery();
   private readonly playStats = new PlayStats();
 
@@ -338,6 +340,10 @@ class Engine {
   }
 
   private teardownSource() {
+    if (this.sevenZip) {
+      this.sevenZip.destroy();
+      this.sevenZip = null;
+    }
     this.metaPoller.clearRevert();
     this.timers.clearEqProxyRetry();
     this.metaPoller.stopPolling();
@@ -707,6 +713,44 @@ class Engine {
     }
     void setSettingsBulk(persistedSettings);
     this.updateMediaSession();
+    const szRef = station.kind === "vod" ? parse7zTrackUrl(station.url) : null;
+    if (szRef && szRef.codec === "zstd") {
+      this.switching = false;
+      const sz = new SevenZipStreamPlayer(
+        szRef,
+        {
+          onStatus: (nextStatus, detail) => {
+            if (my !== this.token || this.sevenZip !== sz) return;
+            if (nextStatus === "loading") {
+              this.set({ status: "loading", error: null });
+            } else if (nextStatus === "playing") {
+              this.timers.clearAll();
+              this.set({ status: "playing", error: null });
+              this.updateMediaSession();
+            } else if (nextStatus === "paused") {
+              this.set({ status: "paused", error: null });
+              this.updateMediaSession();
+            } else if (nextStatus === "ended") {
+              this.sevenZip = null;
+              this.step(1);
+            } else if (nextStatus === "error") {
+              this.fail(detail || "Не удалось открыть поток из .7z", my);
+            }
+          },
+          onTime: (position, duration) => {
+            if (my !== this.token || this.sevenZip !== sz) return;
+            this.setTime({ position, duration });
+            updateMediaPositionState(duration, position, 1);
+          },
+        },
+        this.state.volume,
+        this.state.muted,
+      );
+      this.sevenZip = sz;
+      await sz.start(station.resumePos ?? 0);
+      return;
+    }
+
     if (!opts?.fallback) this.armConnectWatchdog(station, my);
     try {
       await this.attach(station, my);
@@ -864,6 +908,12 @@ class Engine {
       this.fallbackStop?.(false);
       if (fb.kind === "ambient") return;
     }
+    if (this.sevenZip) {
+      void this.sevenZip.pause();
+      this.set({ status: "paused", error: null });
+      this.updateMediaSession();
+      return;
+    }
     if (this.state.isLive) {
       this.token++;
       this.audio.pause();
@@ -884,6 +934,10 @@ class Engine {
     this.hiddenWhilePlaying = false;
     this.interruptedWhilePlaying = false;
     this.timers.clearInvoluntaryPause();
+    if (this.sevenZip) {
+      await this.sevenZip.resume();
+      return;
+    }
     if (this.state.isLive && (this.stream.delayHandle || this.stream.hls) && this.audio.src && !this.audio.error) {
       try {
         await this.playAudio();
@@ -1012,6 +1066,7 @@ class Engine {
     if (isHardwareVolumeDevice()) return;
     this.set({ muted: !this.state.muted });
     this.applyAudioSettings(this.audio);
+    this.sevenZip?.setVolume(this.state.volume, this.state.muted);
   }
 
   setRate(r: number) {
@@ -1045,6 +1100,7 @@ class Engine {
       if (this.state.volume !== 1 || this.state.muted) {
         this.set({ volume: 1, muted: false });
         this.applyAudioSettings(this.audio);
+        this.sevenZip?.setVolume(1, false);
       }
       return;
     }
@@ -1052,15 +1108,24 @@ class Engine {
     safeStorage.setItem("radio.volume", String(vol));
     this.set({ volume: vol, ...(vol > 0 && this.state.muted ? { muted: false } : {}) });
     this.applyAudioSettings(this.audio);
+    this.sevenZip?.setVolume(vol, this.state.muted);
   }
 
   seek(sec: number) {
+    if (this.sevenZip) {
+      void this.sevenZip.seek(sec);
+      return;
+    }
     if (this.state.isLive || !isFinite(this.audio.duration)) return;
     this.audio.currentTime = Math.min(this.audio.duration, Math.max(0, sec));
     this.onTime();
   }
 
   skip(delta: number) {
+    if (this.sevenZip) {
+      void this.sevenZip.seek(this.sevenZip.currentTime + delta);
+      return;
+    }
     if (!this.state.isLive) {
       this.seek(this.audio.currentTime + delta);
       return;

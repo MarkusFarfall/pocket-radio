@@ -476,6 +476,11 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
                     Этот релиз хранится как аудио CD-образ. Читаем только дорожки, отмеченные в .cue, — без скачивания всего диска.
                   </p>
                 )}
+                {albumData.notice && (
+                  <p className="rounded-2xl bg-surface-2 p-3.5 text-xs leading-relaxed text-muted">
+                    {albumData.notice}
+                  </p>
+                )}
               </>
             ) : null}
 

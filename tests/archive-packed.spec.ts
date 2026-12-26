@@ -196,3 +196,107 @@ test("opens playable RAR archive tracks and falls back with contents + playable 
   await altBtn.click();
   await expect(page.getByText("Приходите в мой дом")).toBeVisible({ timeout: 10_000 });
 });
+
+test("unlocks direct streaming tracklist for ZSTD RAW_BLOCK .7z archives via mode=7zindex", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
+
+  await page.route("https://archive.org/advancedsearch.php*", (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        response: {
+          numFound: 1,
+          docs: [
+            {
+              identifier: "1994-2011-36-cd-flac-image.cue-lossless",
+              title: "(Шансон) Михаил Круг. Дискография 1994-2011 (36 CD), FLAC (image+.cue), lossless",
+              creator: "",
+              year: "2011",
+              downloads: 304,
+              mediatype: "audio",
+            },
+          ],
+        },
+      }),
+    }),
+  );
+
+  await page.route("https://archive.org/metadata/**", (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        metadata: {
+          title: "(Шансон) Михаил Круг. Дискография 1994-2011 (36 CD), FLAC (image+.cue), lossless",
+          creator: "",
+        },
+        files: [{ name: "М.КРУГ.7z", format: "7z", size: "13281598509" }],
+      }),
+    }),
+  );
+
+  await page.route("**/api/archive-file*", async (route) => {
+    const parsed = new URL(route.request().url());
+    const mode = parsed.searchParams.get("mode");
+    if (mode === "archivedir") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ playable: false, probeStatus: "empty", archiveSize: 13281598509, totalMembers: 72, members: [] }),
+      });
+      return;
+    }
+    if (mode === "7zindex") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          archiveSize: 13281598509,
+          codec: "zstd",
+          streamable: true,
+          files: [
+            {
+              name: "М.КРУГ/01. М.КРУГ - ЖИГАН - ЛИМОН (1994)/М.КРУГ - ЖИГАН - ЛИМОН.flac",
+              size: 375060846,
+              packStart: 19232890,
+              packEnd: 394525401,
+              codec: "zstd",
+              streamable: true,
+            },
+            {
+              name: "М.КРУГ/02. М.КРУГ - ЗЕЛЕНЫЙ ПРОКУРОР (1996)/М.КРУГ - ЗЕЛЕНЫЙ ПРОКУРОР.flac",
+              size: 452351165,
+              packStart: 452978194,
+              packEnd: 905500721,
+              codec: "zstd",
+              streamable: true,
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 404, body: "{}" });
+  });
+
+  await page.route("https://itunes.apple.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
+  await page.route("https://api.audius.co/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) }));
+  await page.route("**/api/openverse**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
+  await page.route("https://commons.wikimedia.org/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ query: { pages: {} } }) }));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/discover");
+  const feed = page.locator('[data-discover-panel="feed"]');
+  await expect(feed).toBeVisible({ timeout: 60_000 });
+
+  await feed.getByRole("button", { name: "Только Archive.org" }).first().click();
+  const card = feed.locator('article[data-feed-source="ia"]').filter({ hasText: "Дискография 1994-2011" });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.getByRole("button", { name: "Открыть альбом" }).click();
+
+  await expect(page.getByText(/ЖИГАН - ЛИМОН \(1994\)/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/ЗЕЛЕНЫЙ ПРОКУРОР \(1996\)/)).toBeVisible();
+  await expect(page.getByText(/Прямой поток из 7Z \(ZSTD RAW-блоки\)/)).toBeVisible();
+  await expect(page.getByText("Аудио упаковано в 7Z")).toHaveCount(0);
+});

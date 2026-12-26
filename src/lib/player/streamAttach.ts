@@ -6,6 +6,7 @@ import type { StreamCorsProbe } from "./corsProxy";
 import type { HlsDvrController } from "./hlsDvr";
 import { cachedBlobUrl } from "../offline";
 import { fetchCddaWav, parseCddaTrackUrl } from "../cdda";
+import { parse7zTrackUrl, sevenZipCopyStreamUrl } from "../sevenZipStream";
 import { connectivity } from "../connectivity";
 import { isLanUrl, mixedContentRisk } from "../templates";
 import { RETRY_BACKOFF_MS } from "../net/backoff";
@@ -219,6 +220,11 @@ export class StreamSourceController {
           url = this.blobUrl;
         } finally {
           if (this.loadAbort === controller) this.loadAbort = null;
+        }
+      } else {
+        const szRef = parse7zTrackUrl(st.url);
+        if (szRef && szRef.codec === "copy") {
+          url = sevenZipCopyStreamUrl(szRef);
         }
       }
     }

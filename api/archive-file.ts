@@ -1,11 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { findFlacFrameAndHeader, findMp3FrameOffset, parse7zArchiveHeader, stripZstdRawBlocks } from "./_sevenZip.js";
 
 // Keep this serverless function self-contained; Vercel bundles `api/` separately from the Vite client.
 const CDDA_SECTOR_BYTES = 2_352;
 const MAX_RANGE_BYTES = 144 * 1024 * 1024;
 
 interface VercelRequest extends IncomingMessage {
-  query?: { mode?: string | string[]; identifier?: string | string[]; file?: string | string[] };
+  query?: {
+    mode?: string | string[];
+    identifier?: string | string[];
+    file?: string | string[];
+    start?: string | string[];
+    end?: string | string[];
+    len?: string | string[];
+    sync?: string | string[];
+    ext?: string | string[];
+  };
 }
 
 interface VercelResponse extends ServerResponse {
@@ -317,6 +327,185 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ playable, probeStatus, archiveSize, totalMembers, members });
     } catch {
       return res.status(502).json({ error: "Не удалось прочитать оглавление архива" });
+    } finally {
+      res.off("close", abortOnClose);
+      clearTimeout(timeout);
+    }
+  }
+
+  // 7zindex / 7zcopy / 7zraw: прямой потоковый доступ к .7z (Copy и ZSTD RAW_BLOCK)
+  // без скачивания всего архива и без поддержки zstd на стороне Archive.org.
+  if (mode === "7zindex" || mode === "7zcopy" || mode === "7zraw") {
+    if (!file || !/\.7z$/i.test(file)) {
+      return res.status(400).json({ error: "Ожидается файл .7z" });
+    }
+    const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+    const archiveUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodePath(file)}`;
+    const ctl = new AbortController();
+    const timeout = setTimeout(() => ctl.abort(), 30_000);
+    const abortOnClose = () => { if (!res.writableEnded) ctl.abort(); };
+    res.once("close", abortOnClose);
+
+    const fetchRange = async (start: number, end: number): Promise<Buffer> => {
+      const r = await fetch(archiveUrl, {
+        headers: { Range: `bytes=${start}-${end}`, Accept: "application/octet-stream" },
+        signal: ctl.signal,
+        redirect: "follow",
+      });
+      if (!r.ok && r.status !== 206) {
+        await r.body?.cancel().catch(() => undefined);
+        throw new Error(`Archive range ${r.status}`);
+      }
+      const len = end - start + 1;
+      const buf = await readLimitedBytes(r, Math.max(len + 1024, 2_500_000));
+      if (!buf) throw new Error("Пустой диапазон");
+      return buf;
+    };
+
+    try {
+      if (mode === "7zindex") {
+        // Размер файла берём через 1-байтовый Range-запрос — быстрее и надёжнее, чем полный /metadata
+        const probe = await fetch(archiveUrl, {
+          headers: { Range: "bytes=0-0", Accept: "application/octet-stream" },
+          signal: ctl.signal,
+          redirect: "follow",
+        });
+        await probe.body?.cancel().catch(() => undefined);
+        const cr = probe.headers.get("content-range") ?? "";
+        const m = cr.match(/\/(\d+)$/);
+        const archiveSize = m ? Number(m[1]) : Number(probe.headers.get("content-length")) || 0;
+        if (!archiveSize || !Number.isSafeInteger(archiveSize)) {
+          return res.status(502).json({ error: "Не удалось определить размер .7z" });
+        }
+        const index = await parse7zArchiveHeader(async (s, e) => new Uint8Array(await fetchRange(s, e)), archiveSize);
+        const streamableFiles = index.files.filter((f) => f.streamable);
+        res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
+        return res.status(200).json({
+          archiveSize: index.archiveSize,
+          codec: index.codec,
+          streamable: index.streamable,
+          files: streamableFiles.slice(0, 400),
+          totalFiles: index.files.length,
+        });
+      }
+
+      const start = Number(first(req.query?.start));
+      const end = Number(first(req.query?.end));
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 32 || end <= start) {
+        return res.status(400).json({ error: "Некорректный диапазон 7z" });
+      }
+      const ext = first(req.query?.ext).toLowerCase();
+      const mimeByExt: Record<string, string> = {
+        flac: "audio/flac",
+        mp3: "audio/mpeg",
+        mp2: "audio/mpeg",
+        ogg: "audio/ogg",
+        oga: "audio/ogg",
+        opus: "audio/ogg",
+        m4a: "audio/mp4",
+        mp4: "audio/mp4",
+        aac: "audio/aac",
+        wav: "audio/wav",
+      };
+
+      if (mode === "7zcopy") {
+        // Несжатый 7z (Copy / -mx=0): точный HTTP 206 Range с полной перемоткой в нативном <audio>
+        const fileSize = end - start + 1;
+        let reqStart = 0;
+        let reqEnd = Math.min(fileSize - 1, 2_097_151);
+        const rangeHdr = typeof req.headers.range === "string" ? req.headers.range : "";
+        const rm = rangeHdr.match(/^bytes=(\d+)-(\d*)$/i);
+        if (rm) {
+          reqStart = Number(rm[1]);
+          const wantedEnd = rm[2] ? Number(rm[2]) : reqStart + 2_097_151;
+          reqEnd = Math.min(fileSize - 1, wantedEnd, reqStart + 4_194_303);
+        }
+        if (!Number.isSafeInteger(reqStart) || reqStart < 0 || reqStart >= fileSize || reqEnd < reqStart) {
+          res.setHeader("Content-Range", `bytes */${fileSize}`);
+          return res.status(416).end();
+        }
+        const chunk = await fetchRange(start + reqStart, start + reqEnd);
+        res.status(206);
+        res.setHeader("Content-Type", mimeByExt[ext] ?? "application/octet-stream");
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Range", `bytes ${reqStart}-${reqStart + chunk.length - 1}/${fileSize}`);
+        res.setHeader("Content-Length", String(chunk.length));
+        res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
+        return res.end(chunk);
+      }
+
+      // mode === "7zraw": один stateless-чанк RAW-блоков ZSTD (до 2 МБ)
+      const lenParam = Number(first(req.query?.len)) || 1_400_000;
+      const chunkLen = Math.min(2_097_152, Math.max(262_144, lenParam));
+      const doSync = first(req.query?.sync) === "1";
+
+      let curOffset = start;
+      let hitComp = false;
+      let rawOut: Buffer = Buffer.alloc(0);
+      let nextOffset = start;
+      let flacHeaderB64 = "";
+      let flacMeta: { sampleRate: number; channels: number; bitsPerSample: number; blockSize: number } | null = null;
+
+      const maxAttempts = doSync ? 4 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (curOffset >= end) break;
+        const reqEnd = Math.min(end, curOffset + chunkLen - 1);
+        const packed = await fetchRange(curOffset, reqEnd);
+        const stripped = stripZstdRawBlocks(packed, doSync || attempt > 0);
+        nextOffset = Math.min(end, curOffset + Math.max(stripped.consumed, 1));
+        hitComp = stripped.hitComp;
+
+        if (!stripped.raw.length) {
+          if (!doSync) break;
+          curOffset = nextOffset + 65_536;
+          continue;
+        }
+
+        if (doSync && ext === "flac") {
+          const flac = findFlacFrameAndHeader(stripped.raw);
+          if (!flac) {
+            curOffset = Math.min(end, curOffset + Math.max(stripped.consumed, 524_288));
+            continue;
+          }
+          flacHeaderB64 = flac.header.toString("base64");
+          flacMeta = {
+            sampleRate: flac.sampleRate,
+            channels: flac.channels,
+            bitsPerSample: flac.bitsPerSample,
+            blockSize: flac.blockSize,
+          };
+          rawOut = stripped.raw.subarray(flac.offset);
+          break;
+        }
+        if (doSync && (ext === "mp3" || ext === "mp2")) {
+          const mp3Off = findMp3FrameOffset(stripped.raw);
+          if (mp3Off < 0) {
+            curOffset = Math.min(end, curOffset + Math.max(stripped.consumed, 524_288));
+            continue;
+          }
+          rawOut = stripped.raw.subarray(mp3Off);
+          break;
+        }
+        rawOut = stripped.raw;
+        break;
+      }
+
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("X-7z-Next-Offset", String(nextOffset));
+      res.setHeader("X-7z-Hit-Comp", hitComp ? "1" : "0");
+      res.setHeader("X-7z-End", nextOffset >= end ? "1" : "0");
+      if (flacHeaderB64 && flacMeta) {
+        res.setHeader("X-7z-Flac-Header", flacHeaderB64);
+        res.setHeader("X-7z-Sample-Rate", String(flacMeta.sampleRate));
+        res.setHeader("X-7z-Channels", String(flacMeta.channels));
+        res.setHeader("X-7z-Bits", String(flacMeta.bitsPerSample));
+        res.setHeader("X-7z-Block-Size", String(flacMeta.blockSize));
+      }
+      res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
+      res.status(200);
+      return res.end(rawOut);
+    } catch (e) {
+      return res.status(502).json({ error: (e as Error).message || "Не удалось прочитать поток .7z" });
     } finally {
       res.off("close", abortOnClose);
       clearTimeout(timeout);

@@ -1366,6 +1366,11 @@ export function InfiniteFeed({
                   })}
                   {albumVirtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: albumVirtual.padBottom }} />}
                 </ul>
+                {albumData.notice && (
+                  <p className="rounded-2xl bg-surface-2 p-3.5 text-xs leading-relaxed text-muted">
+                    {albumData.notice}
+                  </p>
+                )}
               </>
             ) : null}
 
