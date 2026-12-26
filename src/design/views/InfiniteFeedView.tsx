@@ -26,11 +26,15 @@ import {
 import { albumTracks, ensureAlbumMeta, type Album, type AlbumContents } from "../../lib/archive";
 import {
   ALL_FEED_SOURCES,
+  appendUniqueFeedItems,
+  clearFeedBatchCache,
   createFeedCursor,
   FEED_CATEGORIES,
   fetchNextFeedBatch,
   filterAndSortFeed,
   getSavedFeedSession,
+  isIaOnlyMode,
+  MUSIC_FEED_SOURCES,
   prefetchNextFeedBatch,
   isFeedItemCached,
   setSavedFeedSession,
@@ -179,7 +183,7 @@ export function InfiniteFeed({
 
   // Клиентские мгновенные фильтры и вид
   const [filtersOpen, setFiltersOpen] = useState(false);
-  useCollapseOnScroll(filtersOpen, () => setFiltersOpen(false));
+  useCollapseOnScroll(filtersOpen, () => setFiltersOpen(false), 320);
   const [format, setFormat] = useState<FeedFormatFilter>("all");
   const [duration, setDuration] = useState<FeedDurationFilter>("any");
   const [offlineFilter, setOfflineFilter] = useState<FeedOfflineFilter>("all");
@@ -224,22 +228,32 @@ export function InfiniteFeed({
   const inFlightRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const autoFillCountRef = useRef(0);
+  const [appendError, setAppendError] = useState(false);
+
+  const iaOnly = useMemo(() => isIaOnlyMode(sources, content), [sources, content]);
 
   const fetchBatch = useCallback(
-    async (reset: boolean) => {
+    async (reset: boolean, forceRefresh = false) => {
       if (!online) return;
       if (inFlightRef.current && !reset) return;
 
       if (reset) {
         abortRef.current?.abort();
+        autoFillCountRef.current = 0;
+        if (forceRefresh) {
+          clearFeedBatchCache({ query: debouncedQ, category, content, country, sources, personal });
+        }
       }
       const ctl = new AbortController();
       abortRef.current = ctl;
       inFlightRef.current = true;
+      setAppendError(false);
 
       if (reset) {
         cursorRef.current = createFeedCursor();
         setInitialLoading(true);
+        setFeedLoadError(false);
         setHasMore(true);
       } else {
         setLoadingMore(true);
@@ -260,27 +274,41 @@ export function InfiniteFeed({
         );
         if (ctl.signal.aborted) return;
 
-        // Прогреваем следующую порцию заранее: доскролл откроется мгновенно
-        if (res.hasMore && offlineFilter !== "cached") {
+        if (res.allFailed) {
+          if (reset) {
+            setFeedLoadError(true);
+          } else {
+            setAppendError(true);
+          }
+          return;
+        }
+
+        // Прогреваем следующую порцию заранее только в смешанном режиме (IA-only не перегружаем)
+        if (res.hasMore && offlineFilter !== "cached" && !iaOnly) {
           prefetchNextFeedBatch({ query: debouncedQ, category, content, country, sources, personal }, cursorRef.current);
         }
 
         setItems((prev) => {
-          // Аудит №82/91/127: DOM и сессия ограничены 300 записями (окно доскролла продолжает добирать новые)
-          const next = reset ? res.items.slice(0, 300) : [...prev, ...res.items].slice(-300);
-          setSavedFeedSession({
-            key: sessionKey,
-            items: next,
-            hasMore: res.hasMore,
-            cursor: cursorRef.current,
-          });
+          // Аудит №82/91/127: DOM и сессия ограничены 300 записями, с жёсткой дедупликацией по uid
+          const next = reset ? appendUniqueFeedItems([], res.items, 300) : appendUniqueFeedItems(prev, res.items, 300);
+          if (next.length > 0) {
+            setSavedFeedSession({
+              key: sessionKey,
+              items: next,
+              hasMore: res.hasMore,
+              cursor: cursorRef.current,
+            });
+          }
           return next;
         });
         setHasMore(res.hasMore);
         setFeedLoadError(false);
       } catch {
         // прерванный запрос (начался новый) — не считаем ошибкой
-        if (abortRef.current === ctl && reset) setFeedLoadError(true);
+        if (abortRef.current === ctl) {
+          if (reset) setFeedLoadError(true);
+          else setAppendError(true);
+        }
       } finally {
         if (abortRef.current === ctl) {
           inFlightRef.current = false;
@@ -289,12 +317,15 @@ export function InfiniteFeed({
         }
       }
     },
-    [online, debouncedQ, category, content, country, sources, personal, sessionKey, offlineFilter]
+    [online, debouncedQ, category, content, country, sources, personal, sessionKey, offlineFilter, iaOnly]
   );
 
   // Перезапуск потока при смене поискового запроса, темы, типа контента или источников
   useEffect(() => {
     if (!online) return;
+    setFeedLoadError(false);
+    setAppendError(false);
+    autoFillCountRef.current = 0;
     const saved = getSavedFeedSession(sessionKey);
     if (saved && saved.items.length > 0) {
       cursorRef.current = saved.cursor;
@@ -322,14 +353,21 @@ export function InfiniteFeed({
     [items, format, duration, offlineFilter, sort, cachedIds]
   );
 
-  // Если клиентский фильтр сильно сузил уже загруженные карточки, автоматически догружаем ещё
+  const visibleAlbums = useMemo(
+    () => visibleItems.filter((it): it is Extract<FeedItem, { kind: "album" }> => it.kind === "album").map((it) => it.album),
+    [visibleItems]
+  );
+
+  // Если клиентский фильтр сильно сузил уже загруженные карточки, аккуратно догружаем ещё (не более 2 раз подряд)
   useEffect(() => {
-    if (!online || initialLoading || loadingMore || !hasMore) return;
+    if (!online || initialLoading || loadingMore || !hasMore || feedLoadError || appendError) return;
     if (offlineFilter === "cached") return; // локальный кэш сетью не расширишь
-    if (visibleItems.length < 8 && items.length < 140) {
+    if (iaOnly && (format === "playable" || duration !== "any")) return; // в IA-only только альбомы без фиксированной длины
+    if (visibleItems.length < 8 && items.length < 140 && autoFillCountRef.current < 2) {
+      autoFillCountRef.current += 1;
       void fetchBatch(false);
     }
-  }, [online, initialLoading, loadingMore, hasMore, visibleItems.length, items.length, offlineFilter, fetchBatch]);
+  }, [online, initialLoading, loadingMore, hasMore, feedLoadError, appendError, visibleItems.length, items.length, offlineFilter, iaOnly, format, duration, fetchBatch]);
 
   // IntersectionObserver внутри скролл-контейнера <main> с опережением 700px
   useEffect(() => {
@@ -485,13 +523,48 @@ export function InfiniteFeed({
     return () => ctl.abort();
   }, [openedAlbum]);
 
+  const [launchingAlbumId, setLaunchingAlbumId] = useState<string | null>(null);
+  const launchAlbumPlayback = useCallback(async (album: Album) => {
+    if (launchingAlbumId) return;
+    setLaunchingAlbumId(album.id);
+    try {
+      const data = await albumTracks(album.id, undefined, album);
+      if (!data.tracks.length) {
+        toast(data.issue?.title || "В этом релизе нет доступных аудиодорожек", "info");
+        setOpenedAlbum(album);
+        return;
+      }
+      playFeedQueue(data.tracks, data.tracks[0], data.title || album.title, false);
+      toast(`Включён альбом «${data.title || album.title}»`, "ok");
+    } catch (e) {
+      toast((e as Error).message || "Не удалось загрузить альбом Archive.org", "error");
+    } finally {
+      setLaunchingAlbumId(null);
+    }
+  }, [launchingAlbumId]);
+
   const toggleSource = (id: FeedSourceId) => {
     setSources((prev) => {
-      if (prev.includes(id)) {
-        return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
-      }
-      return [...prev, id];
+      const next = prev.includes(id)
+        ? prev.length > 1
+          ? prev.filter((x) => x !== id)
+          : prev
+        : [...prev, id];
+      const hasPod = next.includes("podcasts");
+      const hasMus = next.some((s) => s !== "podcasts");
+      if (!hasPod && content === "podcasts") setContent("music");
+      else if (!hasMus && content === "music") setContent("podcasts");
+      return next;
     });
+  };
+
+  const selectContent = (next: FeedContentFilter) => {
+    setContent(next);
+    if (next === "podcasts" && !sources.includes("podcasts")) {
+      setSources((prev) => [...prev, "podcasts"]);
+    } else if (next === "music" && !sources.some((s) => s !== "podcasts")) {
+      setSources(MUSIC_FEED_SOURCES);
+    }
   };
 
   const activeFilterCount =
@@ -512,6 +585,8 @@ export function InfiniteFeed({
     setOfflineFilter("all");
     setSort("smart");
     setSources(ALL_FEED_SOURCES);
+    setFeedLoadError(false);
+    setAppendError(false);
   };
 
   if (!online && items.length === 0) {
@@ -617,8 +692,8 @@ export function InfiniteFeed({
           }}
         >
           <div className="overflow-hidden">
-            {/* Аудит №17: на телефоне панель фильтров прокручивается внутри, а не обрезается экраном */}
-            <div className="card mt-1 max-h-[45dvh] space-y-3.5 overflow-y-auto p-3.5 sm:max-h-none sm:p-4 sm:overflow-visible">
+            {/* Панель фильтров прокручивается внутри (и на телефоне, и на невысоких экранах ноутбуков), чтобы прокрутка не закрывала её */}
+            <div className="card mt-1 max-h-[45dvh] space-y-3.5 overflow-y-auto p-3.5 sm:max-h-[42dvh] sm:p-4">
               <div className="grid gap-3.5 md:grid-cols-3">
                 <div>
                   <div className="eyebrow mb-2">Что показываем</div>
@@ -630,7 +705,7 @@ export function InfiniteFeed({
                         ["music", "Музыка"],
                       ] as [FeedContentFilter, string][]
                     ).map(([id, label]) => (
-                      <Chip key={id} active={content === id} onClick={() => setContent(id)}>
+                      <Chip key={id} active={content === id} onClick={() => selectContent(id)}>
                         {label}
                       </Chip>
                     ))}
@@ -743,17 +818,23 @@ export function InfiniteFeed({
               ? `Живой поиск · найдено ${visibleItems.length}+`
               : feedLoadError && visibleItems.length === 0
                 ? `${activeCatDef.label} · не удалось загрузить`
-                : `${activeCatDef.label} · загружено ${visibleItems.length} ${plural(visibleItems.length, "запись", "записи", "записей")}`}
+                : iaOnly
+                  ? `Archive.org · ${activeCatDef.label} · ${visibleItems.length} ${plural(visibleItems.length, "альбом", "альбома", "альбомов")}`
+                  : `${activeCatDef.label} · загружено ${visibleItems.length} ${plural(visibleItems.length, "запись", "записи", "записей")}`}
           </div>
           <p className="mt-0.5 truncate text-sm font-medium opacity-85">
             {debouncedQ
-              ? `Подкасты, треки и альбомы по запросу «${debouncedQ}» — листайте вниз для новых страниц`
-              : activeCatDef.hint}
+              ? iaOnly
+                ? `Альбомы и сборники Archive.org по запросу «${debouncedQ}» — листайте вниз для новых страниц`
+                : `Подкасты, треки и альбомы по запросу «${debouncedQ}» — листайте вниз для новых страниц`
+              : iaOnly
+                ? "Подборки и целые релизы из Internet Archive — можно слушать и сохранять офлайн"
+                : activeCatDef.hint}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {playableQueue.length > 0 && (
+          {playableQueue.length > 0 ? (
             <>
               <button
                 type="button"
@@ -772,14 +853,39 @@ export function InfiniteFeed({
                 </button>
               )}
             </>
-          )}
+          ) : iaOnly && visibleAlbums.length > 0 ? (
+            <>
+              <button
+                type="button"
+                disabled={launchingAlbumId !== null}
+                className="btn btn-sm btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.97_0.03_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+                onClick={() => void launchAlbumPlayback(visibleAlbums[0])}
+              >
+                {launchingAlbumId === visibleAlbums[0].id ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} fill="currentColor" strokeWidth={0} />}
+                Слушать альбом
+              </button>
+              {visibleAlbums.length > 1 && (
+                <button
+                  type="button"
+                  disabled={launchingAlbumId !== null}
+                  className="btn btn-sm btn-pill bg-current/12"
+                  onClick={() => {
+                    const pick = visibleAlbums[Math.floor(Math.random() * visibleAlbums.length)];
+                    void launchAlbumPlayback(pick);
+                  }}
+                >
+                  <Shuffle size={14} /> Случайный
+                </button>
+              )}
+            </>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm btn-pill btn-icon bg-current/10"
             title="Обновить ленту"
             aria-label="Обновить ленту"
             disabled={initialLoading}
-            onClick={() => void fetchBatch(true)}
+            onClick={() => void fetchBatch(true, true)}
           >
             <RotateCcw size={15} className={cn(initialLoading && "animate-spin")} />
           </button>
@@ -822,23 +928,38 @@ export function InfiniteFeed({
           title="Лента не загрузилась"
           text="Сеть отвечает слишком долго. Проверьте соединение и попробуйте ещё раз — мы получим свежие выпуски и треки."
         >
-          <button type="button" className="btn btn-tint" onClick={() => void fetchBatch(true)}>
+          <button type="button" className="btn btn-tint" onClick={() => void fetchBatch(true, true)}>
             <RotateCcw size={15} /> Повторить
           </button>
         </EmptyState>
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={SearchX}
-          title="В этой выборке пока пусто"
+          title={iaOnly && (format === "playable" || duration !== "any") ? "В Archive.org — альбомы и сборники" : "В этой выборке пока пусто"}
           text={
             offlineFilter === "cached"
               ? "Среди текущих карточек ленты ещё нет скачанных. Нажмите «Офлайн» на любом треке или выпуске, чтобы сохранить его в память."
-              : "Попробуйте ослабить фильтры длительности/формата или ввести другой поисковый запрос."
+              : iaOnly && (format === "playable" || duration !== "any")
+                ? "Из Archive.org в ленту приходят целые релизы без фиксированной длительности одной дорожки. Сбросьте фильтр формата и длительности, чтобы увидеть альбомы."
+                : "Попробуйте ослабить фильтры длительности/формата или ввести другой поисковый запрос."
           }
         >
-          <button type="button" className="btn btn-ghost" onClick={resetAllFilters}>
-            Сбросить фильтры
-          </button>
+          {iaOnly && (format === "playable" || duration !== "any") ? (
+            <button
+              type="button"
+              className="btn btn-tint"
+              onClick={() => {
+                setFormat("all");
+                setDuration("any");
+              }}
+            >
+              Показать альбомы
+            </button>
+          ) : (
+            <button type="button" className="btn btn-ghost" onClick={resetAllFilters}>
+              Сбросить фильтры
+            </button>
+          )}
         </EmptyState>
       ) : layout === "cards" ? (
         <div className="grid gap-3 sm:grid-cols-2 sm:gap-3.5">
@@ -881,8 +1002,16 @@ export function InfiniteFeed({
           {loadingMore ? (
             <div className="inline-flex items-center gap-2.5 rounded-full border border-line bg-surface/85 px-4 py-2 text-xs font-semibold text-muted backdrop-blur-md">
               <Loader2 size={15} className="animate-spin text-accent" />
-              Подгружаем свежие выпуски и треки…
+              {iaOnly ? "Подгружаем альбомы из Archive.org…" : "Подгружаем свежие выпуски и треки…"}
             </div>
+          ) : appendError ? (
+            <button
+              type="button"
+              onClick={() => void fetchBatch(false)}
+              className="btn btn-tint btn-sm btn-pill"
+            >
+              <RotateCcw size={14} /> Не удалось догрузить — повторить
+            </button>
           ) : hasMore ? (
             <button
               type="button"
@@ -1218,6 +1347,7 @@ function FeedCard({
     const isShow = entry.kind === "show";
     return (
       <article
+        data-feed-source={entry.sourceId}
         className="hero-soft card-hover rise overflow-hidden rounded-[var(--r-card)] sm:grid sm:grid-cols-[84px_minmax(0,1fr)] sm:items-start sm:gap-x-3.5 sm:gap-y-2 sm:p-4.5"
         style={{ ["--h" as string]: hueOf(entry.title), ["--i" as string]: Math.min(idx % 10, 8), contentVisibility: "auto", containIntrinsicSize: "auto 180px" }}
       >
@@ -1291,6 +1421,7 @@ function FeedCard({
 
   return (
     <article
+      data-feed-source={entry.sourceId}
       className={cn(
         // аудит v2 F-01: две колонки (обложка|текст) и футер отдельной строкой — иначе «Слушать» съедает текст
         "card card-hover rise overflow-hidden sm:grid sm:grid-cols-[76px_minmax(0,1fr)] sm:items-start sm:gap-x-3.5 sm:gap-y-1.5 sm:p-4",
@@ -1437,6 +1568,7 @@ function FeedListRow({
     const isShow = entry.kind === "show";
     return (
       <div
+        data-feed-source={entry.sourceId}
         className="row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2 rise"
         style={{ ["--i" as string]: Math.min(idx % 10, 8) }}
       >
@@ -1484,6 +1616,7 @@ function FeedListRow({
 
   return (
     <div
+      data-feed-source={entry.sourceId}
       className={cn(
         "row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2 rise sm:gap-3",
         isCurrent && "bg-tint-soft"

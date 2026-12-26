@@ -1,4 +1,4 @@
-import { ARCHIVE_GENRES, COLLECTIONS, searchAlbums, searchTextAlbums, type Album } from "./archive";
+import { ARCHIVE_GENRES, COLLECTIONS, findArchiveGenre, searchAlbums, searchArchiveAudio, type Album } from "./archive";
 import { audiusCanDownload, searchAudiusTracks } from "./audius";
 import { searchCommonsTracks } from "./commons";
 import type { DiscoveredMusicTrack } from "./discoveredMusic";
@@ -21,6 +21,23 @@ export { audiusGenreForStationGenre, buildPersonalSeeds, type FeedPersonalSeeds 
 import { audiusGenreForStationGenre, type FeedPersonalSeeds } from "./feedSeeds";
 
 export const ALL_FEED_SOURCES: FeedSourceId[] = ["podcasts", "audius", "openverse", "ia", "commons"];
+export const MUSIC_FEED_SOURCES: FeedSourceId[] = ["audius", "openverse", "ia", "commons"];
+
+export function isIaOnlyMode(sources: readonly FeedSourceId[], content: FeedContentFilter): boolean {
+  const active = sources.length ? sources : ALL_FEED_SOURCES;
+  return content !== "podcasts" && active.length === 1 && active[0] === "ia";
+}
+
+export function appendUniqueFeedItems(prev: FeedItem[], next: FeedItem[], max = 300): FeedItem[] {
+  const seen = new Set(prev.map((it) => it.uid));
+  const merged = [...prev];
+  for (const it of next) {
+    if (seen.has(it.uid)) continue;
+    seen.add(it.uid);
+    merged.push(it);
+  }
+  return merged.length > max ? merged.slice(-max) : merged;
+}
 
 export interface FeedCategoryDef {
   id: FeedCategoryId;
@@ -80,12 +97,18 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       "soundtrack",
     ],
     archiveQueries: [
-      COLLECTIONS[0].query,
-      COLLECTIONS[9].query,
-      COLLECTIONS[28].query,
-      COLLECTIONS[15].query,
-      ARCHIVE_GENRES[2].query,
-      ARCHIVE_GENRES[5].query,
+      ARCHIVE_GENRES[5].query, // electronic
+      ARCHIVE_GENRES[2].query, // jazz
+      ARCHIVE_GENRES[0].query, // rock
+      COLLECTIONS[9].query, // 80s
+      ARCHIVE_GENRES[10].query, // ambient
+      ARCHIVE_GENRES[14].query, // soundtrack
+      ARCHIVE_GENRES[15].query, // latin
+      ARCHIVE_GENRES[3].query, // classical
+      COLLECTIONS[16].query, // bossa nova
+      COLLECTIONS[10].query, // 90s hits
+      COLLECTIONS[2].query, // soviet pop
+      COLLECTIONS[0].query, // chanson
     ],
   },
   {
@@ -100,6 +123,7 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       '(subject:ambient OR subject:"soundscape" OR subject:drone)',
       '(subject:piano OR title:piano) AND NOT subject:"piano roll"',
       '(subject:"bossa nova" OR subject:samba)',
+      ARCHIVE_GENRES[3].query,
       '(subject:lullaby OR title:колыбельные OR subject:колыбельные)',
     ],
   },
@@ -114,6 +138,8 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
     archiveQueries: [
       ARCHIVE_GENRES[5].query,
       '(subject:"1980s" OR subject:"new wave" OR subject:synthpop OR title:"80s")',
+      '(subject:ambient OR subject:"soundscape" OR subject:drone)',
+      COLLECTIONS[11].query, // 90s eurodance
     ],
   },
   {
@@ -127,6 +153,8 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
     archiveQueries: [
       '(subject:ambient OR subject:"ambient music" OR subject:soundscape)',
       ARCHIVE_GENRES[14].query,
+      ARCHIVE_GENRES[3].query,
+      ARCHIVE_GENRES[5].query,
     ],
   },
   {
@@ -142,6 +170,8 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       ARCHIVE_GENRES[4].query,
       ARCHIVE_GENRES[12].query,
       '(title:"90s Eurodance" OR subject:"90s eurodance" OR title:"90s party hits")',
+      COLLECTIONS[10].query,
+      COLLECTIONS[6].query,
     ],
   },
   {
@@ -156,6 +186,8 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       ARCHIVE_GENRES[9].query,
       ARCHIVE_GENRES[6].query,
       '(subject:"авторская песня" OR title:"бардовская песня" OR subject:"russian bard")',
+      COLLECTIONS[0].query,
+      COLLECTIONS[19].query,
     ],
   },
   {
@@ -170,6 +202,9 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       ARCHIVE_GENRES[3].query,
       ARCHIVE_GENRES[14].query,
       '(subject:"french chanson" OR subject:"chanson française" OR title:"french chanson")',
+      COLLECTIONS[26].query, // italian songs
+      COLLECTIONS[17].query, // tango
+      COLLECTIONS[28].query, // piano
     ],
   },
   {
@@ -185,6 +220,10 @@ export const FEED_CATEGORIES: FeedCategoryDef[] = [
       '(title:"советская эстрада" OR title:"песни ссср" OR subject:"soviet pop")',
       '(subject:disco OR subject:funk) AND date:[1970-01-01 TO 1982-12-31]',
       'subject:"city pop"',
+      COLLECTIONS[6].query, // rock 50s
+      COLLECTIONS[7].query, // soul 60s
+      COLLECTIONS[15].query, // blues
+      COLLECTIONS[9].query, // 80s
     ],
   },
 ];
@@ -440,42 +479,58 @@ const SEARCH_EXPANSIONS_EN = ["", "podcast", "episode", "mix", "live", "session"
 export interface FeedBatchResult {
   items: FeedItem[];
   hasMore: boolean;
+  allFailed?: boolean;
+  failedSources?: FeedSourceId[];
 }
 
-/**
- * Подгружает следующую порцию бесконечной ленты, вращая тематические семена и страницы источников.
- * Устойчива к сбоям отдельных API (`Promise.allSettled`).
- */
+interface FeedJobResult {
+  source: FeedSourceId;
+  ok: boolean;
+  items: FeedItem[];
+  hasMoreHint?: boolean;
+}
 
-/** Медленный/зависший API не должен задерживать всю партию: дедлайн на источник. */
-function withDeadline<T>(p: Promise<T>, fallback: T, ms = 7000): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
-    p.then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(fallback);
-      }
+/** Медленный/зависший API не должен задерживать всю партию: дедлайн с честным флагом сбоя. */
+function runFeedJob(
+  source: FeedSourceId,
+  promise: Promise<{ items: FeedItem[]; hasMoreHint?: boolean }>,
+  ms = 8000
+): Promise<FeedJobResult> {
+  return new Promise<FeedJobResult>((resolve) => {
+    let settled = false;
+    const finish = (res: FeedJobResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => finish({ source, ok: false, items: [] }), ms);
+    promise.then(
+      (res) => finish({ source, ok: true, items: res.items, hasMoreHint: res.hasMoreHint }),
+      () => finish({ source, ok: false, items: [] })
     );
   });
 }
 
-/* --- Прогрев следующей порции ленты: доскроллили — следующая партия уже готова --- */
+/* --- Прогрев следующей порции ленты: только для активной сессии, без устаревших дублей --- */
 
 const batchCache = new Map<string, FeedBatchResult>();
 const batchInFlight = new Map<string, Promise<FeedBatchResult>>();
-const BATCH_CACHE_LIMIT = 24;
+let prefetchAbort: AbortController | null = null;
+let prefetchSessionPrefix = "";
+const BATCH_CACHE_LIMIT = 18;
+
+function sessionPrefix(cfg: FeedQueryConfig): string {
+  const personal = cfg.personal ? cfg.personal.music.join(",") : "";
+  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), personal].join("|");
+}
 
 function batchCacheKey(cfg: FeedQueryConfig, step: number): string {
-  const personal = cfg.personal ? cfg.personal.music.join(",") : "";
-  return [cfg.query.trim().toLowerCase(), cfg.category, cfg.content, cfg.country, [...cfg.sources].sort().join(","), personal, step].join("|");
+  return `${sessionPrefix(cfg)}#${step}`;
 }
 
 function rememberBatch(key: string, value: FeedBatchResult) {
+  if (value.allFailed) return;
   if (batchCache.size >= BATCH_CACHE_LIMIT) {
     const oldest = batchCache.keys().next().value;
     if (oldest !== undefined) batchCache.delete(oldest);
@@ -483,24 +538,64 @@ function rememberBatch(key: string, value: FeedBatchResult) {
   batchCache.set(key, value);
 }
 
-/** Фоново греет следующую порцию ленты для текущей сессии (категория/поиск/фильтры). */
+/** Сбрасывает кэш порций и отменяет фоновый прогрев (при ручном обновлении или смене фильтров). */
+export function clearFeedBatchCache(cfg?: FeedQueryConfig): void {
+  prefetchAbort?.abort();
+  prefetchAbort = null;
+  if (!cfg) {
+    batchCache.clear();
+    batchInFlight.clear();
+    return;
+  }
+  const prefix = `${sessionPrefix(cfg)}#`;
+  for (const k of batchCache.keys()) {
+    if (k.startsWith(prefix)) batchCache.delete(k);
+  }
+}
+
+/** Фоново греет следующую порцию ленты для текущей сессии (включая смешанный режим; IA-only не спамим). */
 export function prefetchNextFeedBatch(cfg: FeedQueryConfig, cursor: FeedCursor): void {
-  const key = batchCacheKey(cfg, cursor.step);
+  if (isIaOnlyMode(cfg.sources, cfg.content)) return;
+  const prefix = sessionPrefix(cfg);
+  if (prefix !== prefetchSessionPrefix) {
+    prefetchAbort?.abort();
+    prefetchAbort = null;
+    prefetchSessionPrefix = prefix;
+  }
+  const key = `${prefix}#${cursor.step}`;
   if (batchCache.has(key) || batchInFlight.has(key)) return;
+  const ctl = new AbortController();
+  prefetchAbort = ctl;
   // Клон курсора: prefetch не двигает настоящий курсор и не портит дедупликацию
   const clone: FeedCursor = { step: cursor.step, seen: new Set(cursor.seen), exhaustedCount: cursor.exhaustedCount };
-  const job = fetchNextFeedBatch(cfg, clone)
+  const job = fetchNextFeedBatch(cfg, clone, ctl.signal)
     .then((res) => {
-      rememberBatch(key, res);
+      if (!ctl.signal.aborted && !res.allFailed && res.items.length > 0) rememberBatch(key, res);
       return res;
     })
     .catch(() => ({ items: [], hasMore: true }))
     .finally(() => {
       batchInFlight.delete(key);
+      if (prefetchAbort === ctl) prefetchAbort = null;
     });
   batchInFlight.set(key, job);
 }
 
+function interleaveSpotlights(groups: FeedItem[][]): FeedItem[] {
+  const out: FeedItem[] = [];
+  const maxLen = groups.reduce((m, g) => Math.max(m, g.length), 0);
+  for (let i = 0; i < maxLen; i++) {
+    for (const g of groups) {
+      if (i < g.length) out.push(g[i]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Подгружает следующую порцию бесконечной ленты, вращая тематические семена и страницы источников.
+ * Устойчива к сбоям отдельных API, но честно сообщает `allFailed`, если все запросы упали/истекли.
+ */
 export async function fetchNextFeedBatch(
   cfg: FeedQueryConfig,
   cursor: FeedCursor,
@@ -510,13 +605,15 @@ export async function fetchNextFeedBatch(
   const step = cursor.step;
   cursor.step = step + 1;
 
-  // Если порцию уже прогрели фоном (prefetchNextFeedBatch) — отдаем мгновенно
+  // Если порцию уже прогрели фоном — применяем дедупликацию и возвращаем реально уникальные записи
   const cacheKey = batchCacheKey(cfg, step);
   const cachedBatch = batchCache.get(cacheKey);
   if (cachedBatch) {
     batchCache.delete(cacheKey);
-    registerUnique(cursor, cachedBatch.items);
-    return cachedBatch;
+    const deduped = registerUnique(cursor, cachedBatch.items);
+    if (deduped.length > 0 || !cachedBatch.hasMore) {
+      return { ...cachedBatch, items: deduped };
+    }
   }
 
   const activeSources = new Set<FeedSourceId>(cfg.sources.length ? cfg.sources : ALL_FEED_SOURCES);
@@ -524,6 +621,7 @@ export async function fetchNextFeedBatch(
   const wantMusic =
     cfg.content !== "podcasts" &&
     (activeSources.has("audius") || activeSources.has("openverse") || activeSources.has("ia") || activeSources.has("commons"));
+  const iaOnly = isIaOnlyMode([...activeSources], cfg.content);
 
   const q = cfg.query.trim();
   const useRuSeeds = cfg.country === "ru" || cfg.country === "kz";
@@ -531,51 +629,68 @@ export async function fetchNextFeedBatch(
   const musDeck = cat.musicSeeds;
   const iaDeck = cat.archiveQueries;
 
-  const epJobs: Promise<FeedItem[]>[] = [];
-  const trJobs: Promise<FeedItem[]>[] = [];
-  const spotJobs: Promise<FeedItem[]>[] = [];
+  const epJobs: Promise<FeedJobResult>[] = [];
+  const trJobs: Promise<FeedJobResult>[] = [];
+  const spotJobs: Promise<FeedJobResult>[] = [];
 
   if (wantPodcasts) {
     if (q) {
-      // В режиме поиска сначала листаем offset (0, 35, 70), затем расширяем семантику запроса
       const primaryOffset = step < 4 ? step * 35 : 0;
       const suffixList = useRuSeeds ? SEARCH_EXPANSIONS_RU : SEARCH_EXPANSIONS_EN;
-      const expTerm =
-        step < 4 ? q : `${q} ${suffixList[(step - 3) % suffixList.length]}`.trim();
+      const expTerm = step < 4 ? q : `${q} ${suffixList[(step - 3) % suffixList.length]}`.trim();
       epJobs.push(
-        searchEpisodes(expTerm, cfg.country, signal, 35, primaryOffset)
-          .then((list) => list.map((e) => mapEpisodeToFeed(e, cfg.country)))
-          .catch(() => [])
+        runFeedJob(
+          "podcasts",
+          searchEpisodes(expTerm, cfg.country, signal, 35, primaryOffset).then((list) => ({
+            items: list.map((e) => mapEpisodeToFeed(e, cfg.country)),
+          })),
+          8000
+        )
       );
       if (step < 3) {
         spotJobs.push(
-          searchPodcasts(q, cfg.country, signal, 14, step * 14)
-            .then((list) => list.slice(0, 6).map((s) => mapShowToFeed(s, cfg.country)))
-            .catch(() => [])
+          runFeedJob(
+            "podcasts",
+            searchPodcasts(q, cfg.country, signal, 14, step * 14).then((list) => ({
+              items: list.slice(0, 6).map((s) => mapShowToFeed(s, cfg.country)),
+            })),
+            8000
+          )
         );
       }
     } else {
-      // В режиме бесконечной ленты берем сразу 2 разных тематических зерна на шаг + листаем offset при повторных кругах
       const seedA = podDeck[(step * 2) % podDeck.length];
       const seedB = podDeck[(step * 2 + 1) % podDeck.length];
       const round = Math.floor((step * 2) / podDeck.length);
       const offset = (round % 4) * 28;
       epJobs.push(
-        searchEpisodes(seedA, cfg.country, signal, 26, offset)
-          .then((list) => list.map((e) => mapEpisodeToFeed(e, cfg.country)))
-          .catch(() => [])
+        runFeedJob(
+          "podcasts",
+          searchEpisodes(seedA, cfg.country, signal, 26, offset).then((list) => ({
+            items: list.map((e) => mapEpisodeToFeed(e, cfg.country)),
+          })),
+          8000
+        )
       );
       if (seedB && seedB !== seedA) {
         epJobs.push(
-          searchEpisodes(seedB, cfg.country, signal, 20, offset)
-            .then((list) => list.map((e) => mapEpisodeToFeed(e, cfg.country)))
-            .catch(() => [])
+          runFeedJob(
+            "podcasts",
+            searchEpisodes(seedB, cfg.country, signal, 20, offset).then((list) => ({
+              items: list.map((e) => mapEpisodeToFeed(e, cfg.country)),
+            })),
+            8000
+          )
         );
       }
       spotJobs.push(
-        searchPodcasts(seedA, cfg.country, signal, 12, (round % 3) * 12)
-          .then((list) => list.slice(0, 5).map((s) => mapShowToFeed(s, cfg.country)))
-          .catch(() => [])
+        runFeedJob(
+          "podcasts",
+          searchPodcasts(seedA, cfg.country, signal, 12, (round % 3) * 12).then((list) => ({
+            items: list.slice(0, 5).map((s) => mapShowToFeed(s, cfg.country)),
+          })),
+          8000
+        )
       );
     }
   }
@@ -592,87 +707,129 @@ export async function fetchNextFeedBatch(
         ? Math.floor(step / (3 * personalMusic.length)) + 2
         : Math.floor(step / musDeck.length) + 1;
     const altMusicTerm = !q ? musDeck[(step + 3) % musDeck.length] : "";
-    // Жанр Audius для genre-фильтра: только у известных жанров (электроника/джаз/эмбиент/…)
-    const audiusGenre = !q ? audiusGenreForStationGenre(personalTerm) ?? audiusGenreForStationGenre(musicTerm) : undefined;
+    // personalTerm уже в формате жанра Audius (Electronic, Jazz, Ambient…), а musicTerm — строка из seed-списка
+    const audiusGenre = !q ? (personalTerm || audiusGenreForStationGenre(musicTerm)) : undefined;
 
     if (activeSources.has("audius")) {
       trJobs.push(
-        searchAudiusTracks({ text: musicTerm, page: musicPage, limit: 22, signal, sort: "popular", genre: audiusGenre })
-          // «Лента» ≠ «всё подряд»: живые сеты длиннее 20 минут оставляем для точечного поиска
-          .then((r) => r.tracks.filter((t) => !(t.duration && t.duration > 20 * 60)).map(mapTrackToFeed))
-          .catch(() => [])
+        runFeedJob(
+          "audius",
+          searchAudiusTracks({ text: musicTerm, page: musicPage, limit: 22, signal, sort: "popular", genre: audiusGenre }).then((r) => ({
+            items: r.tracks.filter((t) => !(t.duration && t.duration > 20 * 60)).map(mapTrackToFeed),
+            hasMoreHint: r.hasMore,
+          })),
+          8000
+        )
       );
     }
     if (activeSources.has("openverse")) {
       trJobs.push(
-        searchOpenverseTracks({ text: altMusicTerm || musicTerm, scope: "all", page: musicPage, signal })
-          .then((r) => r.tracks.map(mapTrackToFeed))
-          .catch(() => [])
+        runFeedJob(
+          "openverse",
+          searchOpenverseTracks({ text: altMusicTerm || musicTerm, scope: "all", page: musicPage, signal }).then((r) => ({
+            items: r.tracks.map(mapTrackToFeed),
+            hasMoreHint: r.hasMore,
+          })),
+          8000
+        )
       );
     }
-    if (activeSources.has("commons") && (q ? step < 5 : step % 2 === 1)) {
+    if (activeSources.has("commons") && (q ? step < 5 : activeSources.size === 1 || step % 2 === 1)) {
       trJobs.push(
-        searchCommonsTracks({ text: musicTerm, scope: "all", page: musicPage, signal })
-          .then((r) => r.tracks.slice(0, 10).map(mapTrackToFeed))
-          .catch(() => [])
+        runFeedJob(
+          "commons",
+          searchCommonsTracks({ text: musicTerm, scope: "all", page: musicPage, signal }).then((r) => ({
+            items: r.tracks.slice(0, activeSources.size === 1 ? 20 : 10).map(mapTrackToFeed),
+            hasMoreHint: r.hasMore,
+          })),
+          8500
+        )
       );
     }
     if (activeSources.has("ia")) {
+      const iaLimit = iaOnly ? 18 : 6;
+      const iaTimeout = iaOnly ? 15_000 : 10_000;
       if (q) {
-        const matchedGenre = ARCHIVE_GENRES.find(
-          (g) => g.label.toLowerCase() === q.toLowerCase() || g.aliases.some((a) => a.toLowerCase() === q.toLowerCase())
-        );
+        const matchedGenre = findArchiveGenre(q);
         spotJobs.push(
-          (matchedGenre
-            ? searchAlbums(matchedGenre.query, step + 1, signal)
-            : searchTextAlbums(q, "all", step + 1, signal)
+          runFeedJob(
+            "ia",
+            (matchedGenre
+              ? searchAlbums(matchedGenre.query, step + 1, signal)
+              : searchArchiveAudio(q, step + 1, signal)
+            ).then((p) => ({
+              items: p.albums.slice(0, iaLimit).map(mapAlbumToFeed),
+              hasMoreHint: p.hasMore,
+            })),
+            iaTimeout
           )
-            .then((p) => p.albums.slice(0, 6).map(mapAlbumToFeed))
-            .catch(() => [])
         );
       } else if (iaDeck.length > 0) {
-        const iaQuery = iaDeck[step % iaDeck.length];
-        const iaPage = Math.floor(step / iaDeck.length) + 1;
+        const personalIaGenre = personalTerm ? findArchiveGenre(personalTerm) : undefined;
+        const iaQuery = personalIaGenre ? personalIaGenre.query : iaDeck[step % iaDeck.length];
+        const iaPage = personalIaGenre
+          ? Math.floor(step / (3 * personalMusic.length)) + 1
+          : Math.floor(step / iaDeck.length) + 1;
         spotJobs.push(
-          searchAlbums(iaQuery, iaPage, signal)
-            .then((p) => p.albums.slice(0, 6).map(mapAlbumToFeed))
-            .catch(() => [])
+          runFeedJob(
+            "ia",
+            searchAlbums(iaQuery, iaPage, signal).then((p) => ({
+              items: p.albums.slice(0, iaLimit).map(mapAlbumToFeed),
+              hasMoreHint: p.hasMore,
+            })),
+            iaTimeout
+          )
         );
       }
     }
   }
 
-  // Медленный/зависший API не задерживает всю партию: у каждого источника дедлайн 7 с
-  const [epGroups, trGroups, spotGroups] = await Promise.all([
-    Promise.all(epJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
-    Promise.all(trJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
-    Promise.all(spotJobs.map((j) => withDeadline(j, [] as FeedItem[]))),
+  const allJobGroups = await Promise.all([
+    Promise.all(epJobs),
+    Promise.all(trJobs),
+    Promise.all(spotJobs),
   ]);
 
   if (signal?.aborted) {
     return { items: [], hasMore: true };
   }
 
+  const [epResults, trResults, spotResults] = allJobGroups;
+  const allResults = [...epResults, ...trResults, ...spotResults];
+  const failedSources = [...new Set(allResults.filter((r) => !r.ok).map((r) => r.source))];
+  const allFailed = allResults.length > 0 && allResults.every((r) => !r.ok);
+
   // Ранжирование порции: свежие выпуски выше старых, популярные треки выше случайных.
-  const flatEps = epGroups.flat().sort((a, b) => {
-    const da = a.kind === "episode" ? a.publishedAt : "";
-    const db = b.kind === "episode" ? b.publishedAt : "";
-    if (da && db) return db.localeCompare(da);
-    if (da) return -1;
-    if (db) return 1;
-    return 0;
-  });
-  const flatTracks = trGroups.flat().sort((a, b) => {
-    const pa = a.kind === "track" ? a.track.popularity ?? 0 : 0;
-    const pb = b.kind === "track" ? b.track.popularity ?? 0 : 0;
-    return pb - pa;
-  });
+  const flatEps = epResults
+    .flatMap((r) => r.items)
+    .sort((a, b) => {
+      const da = a.kind === "episode" ? a.publishedAt : "";
+      const db = b.kind === "episode" ? b.publishedAt : "";
+      if (da && db) return db.localeCompare(da);
+      if (da) return -1;
+      if (db) return 1;
+      return 0;
+    });
+  const flatTracks = trResults
+    .flatMap((r) => r.items)
+    .sort((a, b) => {
+      const pa = a.kind === "track" ? a.track.popularity ?? 0 : 0;
+      const pb = b.kind === "track" ? b.track.popularity ?? 0 : 0;
+      return pb - pa;
+    });
+  const flatSpots = interleaveSpotlights(spotResults.map((r) => r.items));
 
   const uniqueEps = registerUnique(cursor, flatEps);
   const uniqueTracks = registerUnique(cursor, flatTracks);
-  const uniqueSpots = registerUnique(cursor, spotGroups.flat());
+  const uniqueSpots = registerUnique(cursor, flatSpots);
 
   const merged = interleaveBuckets(uniqueEps, uniqueTracks, uniqueSpots);
+
+  if (allFailed) {
+    // Откатываем шаг, чтобы «Повторить» запросил ту же порцию, а не пропустил её
+    cursor.step = step;
+    return { items: [], hasMore: true, allFailed: true, failedSources };
+  }
 
   if (merged.length === 0) {
     cursor.exhaustedCount += 1;
@@ -680,9 +837,16 @@ export async function fetchNextFeedBatch(
     cursor.exhaustedCount = 0;
   }
 
+  // В поиске Archive.org-only уважаем точный признак окончания выдачи
+  if (q && iaOnly) {
+    const iaResult = spotResults.find((r) => r.source === "ia");
+    const iaHasMore = iaResult?.ok && iaResult.hasMoreHint !== false && merged.length > 0;
+    return { items: merged, hasMore: !!iaHasMore && step < 20, failedSources };
+  }
+
   // В обзорном режиме поток практически бесконечен; в режиме точечного поиска останавливаемся после 2 пустых шагов подряд
   const hasMore = q ? cursor.exhaustedCount < 2 && step < 14 : cursor.exhaustedCount < 3 && step < 60;
-  return { items: merged, hasMore };
+  return { items: merged, hasMore, failedSources };
 }
 
 export interface FeedClientFilters {

@@ -1,0 +1,131 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function openFeed(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("pr.guest", "1"));
+  await page.goto("/discover");
+  await expect(page.locator('[data-discover-panel="feed"]')).toBeVisible({ timeout: 60_000 });
+  return page.locator('[data-discover-panel="feed"]');
+}
+
+function makeArchiveDocs(prefix: string, count: number, startIdx = 1) {
+  return Array.from({ length: count }, (_, i) => {
+    const n = startIdx + i;
+    return {
+      identifier: `${prefix}-alb-${n}`,
+      title: `${prefix} Album ${n}`,
+      creator: `Artist ${n}`,
+      year: String(1990 + (n % 30)),
+      downloads: 5000 - n,
+      mediatype: "audio",
+    };
+  });
+}
+
+test("Archive.org-only mode loads rich batches, paginates without duplicates, searches with fallback, and handles format filters", async ({ page }) => {
+  const seenArchiveUrls: string[] = [];
+
+  await page.route("https://archive.org/advancedsearch.php*", async (route) => {
+    const url = route.request().url();
+    seenArchiveUrls.push(url);
+    const parsed = new URL(url);
+    const q = parsed.searchParams.get("q") ?? "";
+    const pageNum = Number(parsed.searchParams.get("page") ?? "1");
+
+    if (q.includes("space") && q.includes("rock")) {
+      // Simulate strict exact phrase returning empty, AND/OR returning real releases
+      const isExactPhrase = q.includes('"space rock"');
+      const docs = isExactPhrase ? [] : makeArchiveDocs("SpaceRock", 5, 1);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ response: { docs, numFound: docs.length } }),
+      });
+      return;
+    }
+
+    const tag = q.includes("jazz") ? "Jazz" : q.includes("electronic") ? "Elec" : q.includes("rock") ? "Rock" : "IA";
+    const docs = makeArchiveDocs(`${tag}-P${pageNum}`, 30, 1);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ response: { docs, numFound: 150 } }),
+    });
+  });
+
+  await page.route("https://archive.org/metadata/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        metadata: { title: "Mock Archive Album", creator: "Mock Artist" },
+        files: [
+          { name: "01_intro.mp3", format: "VBR MP3", title: "Intro Track", length: "180", size: "3000000" },
+        ],
+      }),
+    });
+  });
+
+  // Return fast empty responses for other providers during initial mount
+  await page.route("https://itunes.apple.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
+  await page.route("https://api.audius.co/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) }));
+  await page.route("**/api/openverse**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: [] }) }));
+  await page.route("https://commons.wikimedia.org/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ query: { pages: {} } }) }));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const feed = await openFeed(page);
+
+  // Open filters and select ONLY Archive.org
+  await feed.getByRole("button", { name: "Фильтры ленты" }).click();
+  for (const name of ["Apple Podcasts", "Audius", "Openverse · CC", "Wikimedia"]) {
+    const chip = feed.getByRole("button", { name, exact: true });
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+  }
+
+  // Hero indicates Archive.org-only mode with album playback actions
+  await expect(feed.getByText(/Archive\.org · Микс для вас · 18 альбомов/)).toBeVisible();
+  await expect(feed.getByRole("button", { name: "Слушать альбом" })).toBeVisible();
+  await expect(feed.getByRole("button", { name: "Случайный" })).toBeVisible();
+
+  const iaCards = feed.locator('article[data-feed-source="ia"]');
+  await expect(iaCards).toHaveCount(18);
+  expect(await feed.locator('article:not([data-feed-source="ia"])').count()).toBe(0);
+
+  // Load next batch via button
+  await feed.getByRole("button", { name: "Показать ещё" }).click();
+  await expect(iaCards).toHaveCount(36);
+
+  // Switching format to "Только аудиодорожки" shows clear Archive.org explanation (no runaway refetch loop)
+  const reqCountBeforeFilter = seenArchiveUrls.length;
+  await feed.getByRole("button", { name: "Только аудиодорожки", exact: true }).click();
+  await expect(feed.getByText("В Archive.org — альбомы и сборники")).toBeVisible();
+  await page.waitForTimeout(350);
+  expect(seenArchiveUrls.length).toBe(reqCountBeforeFilter);
+
+  await feed.getByRole("button", { name: "Показать альбомы" }).click();
+  await expect(iaCards).toHaveCount(36);
+
+  // Free-text multi-word search uses searchArchiveAudio fallback (exact phrase -> AND tokens)
+  await feed.getByRole("textbox", { name: "Поиск по бесконечной ленте" }).fill("space rock");
+  await expect(feed.getByText("SpaceRock Album 1")).toBeVisible();
+  await expect(feed.getByText(/Вы долистали до конца/)).toBeVisible();
+
+  // Switching content to "Подкасты" auto-enables Apple Podcasts (no empty deadlock)
+  const filterBtn = feed.getByRole("button", { name: "Фильтры ленты" });
+  if ((await filterBtn.getAttribute("aria-expanded")) !== "true") await filterBtn.click();
+  await feed.locator('[aria-label="Тип контента ленты"]').getByRole("button", { name: "Подкасты" }).click();
+  await expect(feed.getByRole("button", { name: "Apple Podcasts", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Feed shows real error state with retry when all sources fail", async ({ page }) => {
+  await page.route("https://archive.org/advancedsearch.php*", (r) => r.fulfill({ status: 500, body: "error" }));
+  await page.route("https://itunes.apple.com/**", (r) => r.fulfill({ status: 500, body: "error" }));
+  await page.route("https://api.audius.co/**", (r) => r.fulfill({ status: 500, body: "error" }));
+  await page.route("**/api/openverse**", (r) => r.fulfill({ status: 500, body: "error" }));
+  await page.route("https://commons.wikimedia.org/**", (r) => r.fulfill({ status: 500, body: "error" }));
+
+  const feed = await openFeed(page);
+  await expect(feed.getByText("Лента не загрузилась")).toBeVisible({ timeout: 20_000 });
+  await expect(feed.getByRole("button", { name: "Повторить" })).toBeVisible();
+});

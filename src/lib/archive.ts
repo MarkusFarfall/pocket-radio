@@ -435,25 +435,54 @@ function titleHayOf(album: string | undefined, albumField: string | undefined): 
   return `${album ?? ""} ${albumField ?? ""}`;
 }
 
+interface AlbumQueryStream {
+  docs: Doc[];
+  seen: Set<string>;
+  nextRawPage: number;
+  exhausted: boolean;
+}
+
+const albumQueryCache = new Map<string, AlbumQueryStream>();
+const ALBUM_QUERY_CACHE_LIMIT = 24;
+
+function getAlbumQueryStream(query: string): AlbumQueryStream {
+  const existing = albumQueryCache.get(query);
+  if (existing) {
+    albumQueryCache.delete(query);
+    albumQueryCache.set(query, existing);
+    return existing;
+  }
+  const created: AlbumQueryStream = { docs: [], seen: new Set<string>(), nextRawPage: 1, exhausted: false };
+  if (albumQueryCache.size >= ALBUM_QUERY_CACHE_LIMIT) {
+    const oldest = albumQueryCache.keys().next().value;
+    if (oldest !== undefined) albumQueryCache.delete(oldest);
+  }
+  albumQueryCache.set(query, created);
+  return created;
+}
+
 export async function searchAlbums(query: string, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
   const start = (Math.max(1, page) - 1) * SEARCH_PAGE_SIZE;
   const needed = start + SEARCH_PAGE_SIZE + 1;
-  const docs: Doc[] = [];
-  const seen = new Set<string>();
+  const stream = getAlbumQueryStream(query);
 
-  for (let rawPage = 1; rawPage <= MAX_SEARCH_BATCHES && docs.length < needed; rawPage += 1) {
+  while (!stream.exhausted && stream.nextRawPage <= MAX_SEARCH_BATCHES && stream.docs.length < needed) {
+    const rawPage = stream.nextRawPage;
     const result = await requestAlbumDocs(query, rawPage, SEARCH_BATCH_SIZE, signal);
     for (const doc of result.docs) {
-      if (isSpokenWordArchiveItem(doc) || seen.has(doc.identifier)) continue;
-      seen.add(doc.identifier);
-      docs.push(doc);
+      if (isSpokenWordArchiveItem(doc) || stream.seen.has(doc.identifier)) continue;
+      stream.seen.add(doc.identifier);
+      stream.docs.push(doc);
     }
-    if (result.docs.length < SEARCH_BATCH_SIZE || rawPage * SEARCH_BATCH_SIZE >= result.total) break;
+    stream.nextRawPage = rawPage + 1;
+    if (result.docs.length < SEARCH_BATCH_SIZE || rawPage * SEARCH_BATCH_SIZE >= result.total || stream.nextRawPage > MAX_SEARCH_BATCHES) {
+      stream.exhausted = true;
+    }
   }
 
   return {
-    albums: docs.slice(start, start + SEARCH_PAGE_SIZE).map((doc) => toAlbum(doc)),
-    hasMore: docs.length > start + SEARCH_PAGE_SIZE,
+    albums: stream.docs.slice(start, start + SEARCH_PAGE_SIZE).map((doc) => toAlbum(doc)),
+    hasMore: stream.docs.length > start + SEARCH_PAGE_SIZE || !stream.exhausted,
   };
 }
 
@@ -680,14 +709,17 @@ export async function searchArchiveAudio(text: string, page: number, signal?: Ab
   // Ступень 2: все токены через AND — «smashing pumpkins live»
   const and = tokens.join(" AND ");
   const andPage = await requestAlbumDocs(`(title:(${and}) OR creator:(${and}))`, pg, SEARCH_PAGE_SIZE, signal);
-  if (andPage.docs.length || signal?.aborted) return { albums: andPage.docs.map((d) => toAlbum(d)), hasMore: false, limited: false };
+  const andDocs = andPage.docs.filter((d) => !isSpokenWordArchiveItem(d));
+  if (andDocs.length || signal?.aborted) {
+    return { albums: andDocs.map((d) => toAlbum(d)), hasMore: andPage.docs.length >= SEARCH_PAGE_SIZE && pg * SEARCH_PAGE_SIZE < andPage.total, limited: false };
+  }
   // Ступень 3: OR по токенам, релевантность держит сортировка по скачиваниям.
   // Для 4+ токенов берём только три самых длинных — иначе любой одиночный токен
   // («eric») тянет мусор по всему каталогу.
   const orTokens = tokens.length <= 3 ? tokens : [...tokens].sort((a, b) => b.length - a.length).slice(0, 3);
   const or = orTokens.join(" OR ");
   const relaxed = await requestAlbumDocs(`(title:(${or}) OR creator:(${or}))`, pg, SEARCH_PAGE_SIZE, signal);
-  let docs = relaxed.docs;
+  let docs = relaxed.docs.filter((d) => !isSpokenWordArchiveItem(d));
   if (tokens.length > 3) {
     // OR по трём токенам тянет одиночные совпадения («hilton» без «dharma») —
     // оставляем только релизы, где совпали хотя бы два токена; нет таких — честное «пусто».
@@ -699,7 +731,7 @@ export async function searchArchiveAudio(text: string, page: number, signal?: Ab
       return orTokens.filter((t) => hay.includes(t)).length >= 2;
     });
   }
-  return { albums: docs.map((d) => toAlbum(d)), hasMore: false, limited: false };
+  return { albums: docs.map((d) => toAlbum(d)), hasMore: relaxed.docs.length >= SEARCH_PAGE_SIZE && pg * SEARCH_PAGE_SIZE < relaxed.total, limited: false };
 }
 
 /** Exact phrase search: performer first, then artist-led titles and subject tags when metadata is sparse. */
