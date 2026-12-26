@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, LocateFixed, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Playlist, PlaylistItem } from "../../types";
 import { playlistItemDeleteKey, useDeleteMotion } from "../../../lib/deleteMotion";
@@ -13,7 +13,16 @@ import { Chip, EmptyState, Eq, SearchInput, Segmented, Select } from "../../ui/p
 import { useVirtualWindow } from "../../ui/virtualWindow";
 import { fmtBytes, fmtClock, fmtDuration, hueOf, plural } from "../../util";
 import { safeStorage } from "../../../lib/safeStorage";
-import { TRACKS_VIEW_KEY, readSaved, type PlaylistsProps, type TracksViewMode } from "./shared";
+import {
+  TRACKS_VIEW_KEY,
+  getPlaylistScroll,
+  readPlaylistPref,
+  readSaved,
+  savePlaylistPref,
+  setPlaylistScroll,
+  type PlaylistsProps,
+  type TracksViewMode,
+} from "./shared";
 
 const PlaylistQrModal = lazy(() => import("../../modals/Share").then((m) => ({ default: m.PlaylistQrModal })));
 
@@ -53,8 +62,30 @@ export function PlaylistDetail({
   importingLocal: boolean;
 }) {
   const [q, setQ] = useState("");
-  const [itemFilter, setItemFilter] = useState<DetailFilter>("all");
-  const [itemSort, setItemSort] = useState<DetailSort>("manual");
+  const allowedFilters: readonly DetailFilter[] = ["all", "offline", "not_offline", "local", "other_device", "stream"];
+  const allowedSorts: readonly DetailSort[] = ["manual", "title", "duration", "date"];
+  const [itemFilter, setItemFilterState] = useState<DetailFilter>(() => {
+    const f = readPlaylistPref(pl.id).filter as DetailFilter | undefined;
+    return f && allowedFilters.includes(f) ? f : "all";
+  });
+  const [itemSort, setItemSortState] = useState<DetailSort>(() => {
+    const s = readPlaylistPref(pl.id).sort as DetailSort | undefined;
+    return s && allowedSorts.includes(s) ? s : "manual";
+  });
+  const setItemFilter = (next: DetailFilter) => {
+    setItemFilterState(next);
+    savePlaylistPref(pl.id, { filter: next });
+  };
+  const setItemSort = (next: DetailSort) => {
+    setItemSortState(next);
+    savePlaylistPref(pl.id, { sort: next });
+  };
+  useEffect(() => {
+    const pref = readPlaylistPref(pl.id);
+    setItemFilterState(pref.filter && allowedFilters.includes(pref.filter as DetailFilter) ? (pref.filter as DetailFilter) : "all");
+    setItemSortState(pref.sort && allowedSorts.includes(pref.sort as DetailSort) ? (pref.sort as DetailSort) : "manual");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pl.id]);
   const [tracksView, setTracksViewState] = useState<TracksViewMode>(() =>
     readSaved(TRACKS_VIEW_KEY, ["comfortable", "compact"] as const, "comfortable")
   );
@@ -137,6 +168,38 @@ export function PlaylistDetail({
     const t = setTimeout(() => (cascadeRef.current = false), 1400);
     return () => clearTimeout(t);
   }, []);
+
+  // Запоминание и восстановление позиции прокрутки для каждого плейлиста
+  useEffect(() => {
+    const main = listRef.current?.closest("main") ?? document.querySelector("main");
+    if (!main) return;
+    const savedTop = getPlaylistScroll(pl.id);
+    if (savedTop > 0) {
+      requestAnimationFrame(() => {
+        main.scrollTop = savedTop;
+      });
+    }
+    const onScroll = () => setPlaylistScroll(pl.id, main.scrollTop);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      main.removeEventListener("scroll", onScroll);
+    };
+  }, [pl.id]);
+
+  const currentTrackIndex = useMemo(
+    () => (nowItemId ? items.findIndex((it) => it.id === nowItemId) : -1),
+    [items, nowItemId]
+  );
+
+  const jumpToCurrentTrack = () => {
+    const ul = listRef.current;
+    if (!ul || currentTrackIndex < 0) return;
+    const main = ul.closest("main") ?? document.querySelector("main");
+    if (!main) return;
+    const listTop = ul.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    const targetTop = Math.max(0, listTop + currentTrackIndex * virtual.rowH - main.clientHeight / 3);
+    main.scrollTo({ top: targetTop, behavior: "smooth" });
+  };
 
   const handleRelinkOne = async (files: FileList | null) => {
     const file = files?.[0];
@@ -256,15 +319,27 @@ export function PlaylistDetail({
         <button type="button" onClick={onBack} className="btn-back">
           <ArrowLeft size={17} /> Плейлисты
         </button>
-        {off > 0 && (
-          <button
-            type="button"
-            onClick={onOpenOfflineHub}
-            className="inline-flex items-center gap-1.5 rounded-full bg-ok/15 px-3 py-1 text-xs font-bold text-ok backdrop-blur-md transition hover:bg-ok/25"
-          >
-            <HardDrive size={13} /> В памяти: {off} ({fmtBytes(plOfflineBytes)})
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {currentTrackIndex >= 0 && (
+            <button
+              type="button"
+              onClick={jumpToCurrentTrack}
+              className="inline-flex items-center gap-1.5 rounded-full bg-tint-soft px-3 py-1 text-xs font-bold text-tint-strong backdrop-blur-md transition hover:bg-tint/40 dark:text-tint"
+              title={`Прокрутить к треку №${currentTrackIndex + 1}`}
+            >
+              <LocateFixed size={13} /> К треку №{currentTrackIndex + 1}
+            </button>
+          )}
+          {off > 0 && (
+            <button
+              type="button"
+              onClick={onOpenOfflineHub}
+              className="inline-flex items-center gap-1.5 rounded-full bg-ok/15 px-3 py-1 text-xs font-bold text-ok backdrop-blur-md transition hover:bg-ok/25"
+            >
+              <HardDrive size={13} /> В памяти: {off} ({fmtBytes(plOfflineBytes)})
+            </button>
+          )}
+        </div>
       </div>
 
       <section

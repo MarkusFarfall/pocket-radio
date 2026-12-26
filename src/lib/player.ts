@@ -1060,6 +1060,29 @@ class Engine {
     this.set({ sourceContext: null });
   }
 
+  /** Убирает станцию/трек из текущей очереди (текущий играющий элемент не трогает). */
+  removeFromQueue(id: string) {
+    if (!id || id === this.state.station?.id) return;
+    const nextQueue = this.state.queue.filter((qid) => qid !== id);
+    if (nextQueue.length === this.state.queue.length) return;
+    this.set({ queue: nextQueue });
+    void setSetting("lastQueue", nextQueue);
+  }
+
+  /** Переставляет трек из очереди сразу после текущего играющего. */
+  playNextInQueue(id: string) {
+    const curId = this.state.station?.id;
+    if (!curId || !id || id === curId) return;
+    const without = this.state.queue.filter((qid) => qid !== id);
+    if (without.length === this.state.queue.length) return;
+    const curIdx = without.indexOf(curId);
+    const nextQueue = curIdx >= 0
+      ? [...without.slice(0, curIdx + 1), id, ...without.slice(curIdx + 1)]
+      : [curId, id, ...without];
+    this.set({ queue: nextQueue });
+    void setSetting("lastQueue", nextQueue);
+  }
+
   /* ------------------------------ настройки и перемотка ------------------------------ */
 
   toggleMute() {

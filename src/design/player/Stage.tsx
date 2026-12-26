@@ -2,7 +2,7 @@ import { isMotionReduced } from "../../lib/deleteMotion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, Radio, RotateCcw, RotateCw,
+  AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, ListStart, Maximize2, Minimize2, Moon, Pencil, QrCode, Radio, RotateCcw, RotateCw,
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X, Search } from "lucide-react";
 import { player } from "../../lib/player";
 import { resilience } from "../../lib/resilience";
@@ -28,6 +28,7 @@ import { Eq, Segmented, Slider, Toggle } from "../ui/primitives";
 import { fmtClock, kindChipBitrate, kindChipLabel, plural } from "../util";
 import { useOverlayStep } from "../../lib/appHistory";
 import { artistOfMeta } from "../../lib/text";
+import { safeStorage } from "../../lib/safeStorage";
 import { INTERACTIVE_SELECTOR, useOverlayFocus, useOverlayLock } from "../ui/overlayKernel";
 import { LiveBadge, PlayPause, Ribbon, Waveform, useNow } from "./bits";
 
@@ -913,9 +914,43 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
   );
 }
 
-function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
-  const [tab, setTab] = useState<"queue" | "similar" | "about" | "history">("queue");
+const STAGE_PANEL_TAB_KEY = "pr.stagePanelTab";
+type StagePanelTab = "queue" | "similar" | "about" | "history";
+const STAGE_PANEL_TABS: readonly StagePanelTab[] = ["queue", "similar", "about", "history"];
+const QUEUE_PAGE_SIZE = 24;
+
+function readStagePanelTab(): StagePanelTab {
+  try {
+    const saved = safeStorage.getItem(STAGE_PANEL_TAB_KEY) as StagePanelTab | null;
+    if (saved && STAGE_PANEL_TABS.includes(saved)) return saved;
+  } catch {
+    /* ignore */
+  }
+  return "queue";
+}
+
+function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist, onGoSource }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
+  const [tab, setTabState] = useState<StagePanelTab>(readStagePanelTab);
+  const [queueLimit, setQueueLimit] = useState(QUEUE_PAGE_SIZE);
   const similarList = similar ?? [];
+
+  const setTab = (next: StagePanelTab) => {
+    setTabState(next);
+    try {
+      safeStorage.setItem(STAGE_PANEL_TAB_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  useEffect(() => {
+    setQueueLimit(QUEUE_PAGE_SIZE);
+  }, [s.id]);
+
+  const visibleQueue = p.queue.slice(0, queueLimit);
+  const remainingQueue = p.queue.length - visibleQueue.length;
+  const visibleHistory = p.history.slice(0, 40);
+
   return (
     <section
       data-dynbg-ui="true"
@@ -925,12 +960,23 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
       )}
       style={{ ["--i" as string]: 6, animationDelay: ".45s" }}
     >
-      <Segmented ariaLabel="Панель плеера" className="mb-3 w-full" value={tab} onChange={setTab} options={[{ id: "queue", label: "Далее" }, { id: "similar", label: "Похожие" }, { id: "about", label: "Об источнике" }, { id: "history", label: "История" }]} />
+      <Segmented
+        ariaLabel="Панель плеера"
+        className="mb-3 w-full"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: "queue", label: p.queue.length ? `Далее · ${p.queue.length}` : "Далее" },
+          { id: "similar", label: "Похожие" },
+          { id: "about", label: "Об источнике" },
+          { id: "history", label: "История" },
+        ]}
+      />
       {tab === "similar" && (
         <ul className="space-y-1 page-enter" key="sim">
           {similarList.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">Похожих станций в каталоге пока нет. Добавьте станции с тем же жанром или из того же города.</li>}
-          {similarList.map((q, i) => (
-            <li key={q.id} className="rise" style={{ ["--i" as string]: i }}>
+          {similarList.map((q) => (
+            <li key={q.id}>
               <button type="button" onClick={() => onPlayStation(q)} className="group flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-current/[0.07]">
                 <Cover s={q} size={44} radius={26} />
                 <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
@@ -941,23 +987,76 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
         </ul>
       )}
       {tab === "queue" && (
-        <ul className="space-y-1" key="q">
-          <li className="flex items-center gap-3 rounded-2xl bg-current/10 p-2.5">
-            <Cover s={s} size={44} radius={26} />
-            <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-bold">{s.name}</div><div className="truncate text-xs opacity-65">{[s.genre, s.city].filter(Boolean).join(" · ") || "—"}</div></div>
-            <Eq active={playing} className="mr-2" />
-          </li>
-          {p.queue.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">В очереди больше ничего нет. Добавьте станции в избранное или запустите плейлист.</li>}
-          {p.queue.map((q, i) => (
-            <li key={q.id} className="rise" style={{ ["--i" as string]: i }}>
-              <button type="button" onClick={() => onPlayStation(q)} className="group flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-current/[0.07]">
-                <Cover s={q} size={44} radius={26} />
-                <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-current/0 opacity-0 transition group-hover:bg-current/10 group-hover:opacity-100"><PlayPause playing={false} size={14} /></span>
-              </button>
+        <div key="q" className="space-y-2">
+          {(p.sourceLabel || onGoSource) && (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="min-w-0 truncate text-xs font-semibold opacity-70">
+                {p.sourceLabel || "Очередь"}
+              </div>
+              {onGoSource && (
+                <button
+                  type="button"
+                  onClick={onGoSource}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-current/10 px-2.5 py-1 text-[0.7rem] font-bold transition hover:bg-current/18 active:scale-95"
+                >
+                  <ExternalLink size={12} /> Открыть
+                </button>
+              )}
+            </div>
+          )}
+          <ul className="space-y-1">
+            <li className="flex items-center gap-3 rounded-2xl bg-current/10 p-2.5">
+              <Cover s={s} size={44} radius={26} />
+              <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-bold">{s.name}</div><div className="truncate text-xs opacity-65">{[s.genre, s.city].filter(Boolean).join(" · ") || "—"}</div></div>
+              <Eq active={playing} className="mr-2" />
             </li>
-          ))}
-        </ul>
+            {p.queue.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">В очереди больше ничего нет. Добавьте станции в избранное или запустите плейлист.</li>}
+            {visibleQueue.map((q, i) => (
+              <li key={q.id} className="group flex items-center gap-1 rounded-2xl pr-1 transition hover:bg-current/[0.07]">
+                <button type="button" onClick={() => onPlayStation(q)} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2.5 text-left">
+                  <Cover s={q} size={44} radius={26} />
+                  <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
+                </button>
+                <div className="flex shrink-0 items-center gap-0.5 opacity-80 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                  {i > 0 && (
+                    <button
+                      type="button"
+                      className="stage-btn !h-8 !w-8"
+                      title="Включить следующим"
+                      aria-label={`Включить «${q.name}» следующим`}
+                      onClick={() => {
+                        player.playNextInQueue(q.id);
+                        toast("Поставлено следующим", "ok");
+                      }}
+                    >
+                      <ListStart size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="stage-btn !h-8 !w-8 hover:!text-bad"
+                    title="Убрать из очереди"
+                    aria-label={`Убрать «${q.name}» из очереди`}
+                    onClick={() => player.removeFromQueue(q.id)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {remainingQueue > 0 && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                className="btn btn-sm btn-pill bg-current/10 hover:bg-current/18"
+                onClick={() => setQueueLimit((n) => n + 40)}
+              >
+                Показать ещё {Math.min(40, remainingQueue)} из {remainingQueue}
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {tab === "about" && (
         <div key="a" className="page-enter">
@@ -994,7 +1093,7 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
       {tab === "history" && (
         <ul key="h" className="page-enter divide-y divide-current/10">
           {p.history.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">Здесь появятся треки, которые вы услышали в эфире.</li>}
-          {p.history.map((h, i) => (
+          {visibleHistory.map((h, i) => (
             <li key={`${h.ts}-${i}`} className="flex items-center gap-3 py-2.5">
               <span className="w-10 shrink-0 text-xs font-bold opacity-50 tnum">{new Date(h.ts).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}</span>
               <div className="min-w-0 flex-1"><div className="truncate text-[0.9rem] font-semibold">{h.title}</div>{h.artist && <div className="truncate text-xs opacity-65">{h.artist}</div>}</div>

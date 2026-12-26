@@ -15,7 +15,16 @@ import { Chip, EmptyState, Field, PageHeader, SearchInput, Segmented, Select } f
 import { fmtBytes, plural } from "../util";
 import { safeStorage } from "../../lib/safeStorage";
 import { scrollMainToTop } from "../../lib/mainScroll";
-import { readSaved, type PlaylistsProps } from "./playlists/shared";
+import {
+  PLAYLISTS_LENGTH_KEY,
+  PLAYLISTS_READINESS_KEY,
+  PLAYLISTS_SECTION_KEY,
+  PLAYLISTS_SORT_KEY,
+  PLAYLISTS_TYPE_KEY,
+  getPlaylistScroll,
+  readSaved,
+  type PlaylistsProps,
+} from "./playlists/shared";
 import { OfflineHub } from "./playlists/OfflineHub";
 import { PlaylistDetail } from "./playlists/PlaylistDetail";
 export type { PlaylistsProps };
@@ -65,15 +74,45 @@ function matchLength(pl: Playlist, l: LengthFilter): boolean {
 
 export function Playlists(p: PlaylistsProps) {
   const { playlists, stations, offlineItems = [], go, nowId, nowItemId, nowPlaying, cachedIds } = p;
-  const [section, setSection] = useState<PlaylistsSection>("playlists");
+  const [section, setSectionState] = useState<PlaylistsSection>(() =>
+    readSaved(PLAYLISTS_SECTION_KEY, ["playlists", "offline"] as const, "playlists")
+  );
+  const setSection = (next: PlaylistsSection) => {
+    setSectionState(next);
+    try { safeStorage.setItem(PLAYLISTS_SECTION_KEY, next); } catch { /* ignore */ }
+  };
   const [openId, setOpenIdState] = useState<string | null>(p.initialOpenId ?? null);
 
-  // Фильтры и сортировка плейлистов
+  // Фильтры и сортировка плейлистов (сохраняются между переходами и перезагрузками)
   const [q, setQ] = useState("");
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [readiness, setReadiness] = useState<OfflineReadiness>("any");
-  const [lengthFilter, setLengthFilter] = useState<LengthFilter>("any");
-  const [sort, setSort] = useState<PlaylistSort>("updated");
+  const [typeFilter, setTypeFilterState] = useState<TypeFilter>(() =>
+    readSaved(PLAYLISTS_TYPE_KEY, ["all", "music", "podcast", "radio", "local", "follow"] as const, "all")
+  );
+  const setTypeFilter = (next: TypeFilter) => {
+    setTypeFilterState(next);
+    try { safeStorage.setItem(PLAYLISTS_TYPE_KEY, next); } catch { /* ignore */ }
+  };
+  const [readiness, setReadinessState] = useState<OfflineReadiness>(() =>
+    readSaved(PLAYLISTS_READINESS_KEY, ["any", "has_offline", "full_offline", "pending_dl", "other_device", "empty"] as const, "any")
+  );
+  const setReadiness = (next: OfflineReadiness) => {
+    setReadinessState(next);
+    try { safeStorage.setItem(PLAYLISTS_READINESS_KEY, next); } catch { /* ignore */ }
+  };
+  const [lengthFilter, setLengthFilterState] = useState<LengthFilter>(() =>
+    readSaved(PLAYLISTS_LENGTH_KEY, ["any", "short", "medium", "long"] as const, "any")
+  );
+  const setLengthFilter = (next: LengthFilter) => {
+    setLengthFilterState(next);
+    try { safeStorage.setItem(PLAYLISTS_LENGTH_KEY, next); } catch { /* ignore */ }
+  };
+  const [sort, setSortState] = useState<PlaylistSort>(() =>
+    readSaved(PLAYLISTS_SORT_KEY, ["updated", "name", "tracks", "duration", "offline", "created"] as const, "updated")
+  );
+  const setSort = (next: PlaylistSort) => {
+    setSortState(next);
+    try { safeStorage.setItem(PLAYLISTS_SORT_KEY, next); } catch { /* ignore */ }
+  };
   const [filtersOpen, setFiltersOpen] = useState(false);
   useCollapseOnScroll(filtersOpen, () => setFiltersOpen(false));
 
@@ -104,9 +143,18 @@ export function Playlists(p: PlaylistsProps) {
     setOpenIdState(id);
     p.onOpenChange?.(id);
     if (!id) replaceCurrentUrl(tabToPath("playlists"));
-    // аудит v2 F-08: детальный экран открывается с унаследованной прокруткой — поднимаем наверх
-    if (id) scrollMainToTop("instant");
+    // аудит v2 F-08: новый плейлист открывается сверху; если пользователь возвращается — PlaylistDetail восстановит прокрутку сам
+    if (id && getPlaylistScroll(id) <= 0) scrollMainToTop("instant");
   };
+
+  const activePlaylist = useMemo(() => {
+    if (!nowItemId) return null;
+    return playlists.find((pl) => pl.items.some((it) => it.id === nowItemId)) ?? null;
+  }, [playlists, nowItemId]);
+  const activeItemTitle = useMemo(() => {
+    if (!activePlaylist || !nowItemId) return "";
+    return activePlaylist.items.find((it) => it.id === nowItemId)?.title ?? "";
+  }, [activePlaylist, nowItemId]);
 
   const open = playlists.find((x) => x.id === openId) ?? null;
   useOverlayStep(!!open, () => {
@@ -421,6 +469,32 @@ export function Playlists(p: PlaylistsProps) {
         />
       ) : (
         <>
+          {activePlaylist && (
+            <div className="card rise flex items-center gap-3 p-3 sm:px-4">
+              <PlCover pl={activePlaylist} size={48} className="shrink-0" />
+              <button
+                type="button"
+                onClick={() => setOpenId(activePlaylist.id)}
+                className="min-w-0 flex-1 text-left"
+              >
+                <div className="eyebrow !text-[0.65rem] text-accent">
+                  {nowPlaying ? "Сейчас играет" : "Последний плейлист"}
+                </div>
+                <div className="truncate text-sm font-bold">{activePlaylist.name}</div>
+                {activeItemTitle && (
+                  <div className="truncate text-xs text-muted">{activeItemTitle}</div>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenId(activePlaylist.id)}
+                className="btn btn-tint btn-sm btn-pill shrink-0"
+              >
+                Открыть
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <button
               type="button"

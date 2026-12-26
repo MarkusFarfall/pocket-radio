@@ -207,7 +207,7 @@ test("repairs CP1251 mojibake in Archive track titles before playback", async ({
   // съедает бесконечный spin-аниматор (stability), поэтому шлём click напрямую
   await page.getByRole("button", { name: "Открыть плеер" }).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: firstTitle })).toBeVisible();
-  await expect(page.getByRole("dialog").last().getByRole("button", { name: new RegExp(secondTitle) })).toBeVisible();
+  await expect(page.getByRole("dialog").last().getByRole("button", { name: new RegExp(secondTitle) }).first()).toBeVisible();
 });
 
 test("repairs a plain Latin-1 CP1251 title in an offline playlist and its restored player", async ({ page }) => {

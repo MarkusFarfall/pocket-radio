@@ -381,7 +381,12 @@ const shuffled = <T,>(a: T[]): T[] => {
 
 /** Включает плейлист как очередь: треки идут друг за другом, файлы с чужого устройства мягко пропускаются без ошибок. */
 export async function playPlaylist(pl: Playlist, o: { startId?: string; shuffle?: boolean; fallback?: FallbackInfo } = {}): Promise<void> {
-  const off = new Set((await db.offline.toArray()).map((x) => x.stationId));
+  const progressIds = pl.items.length > 80 && o.startId ? [o.startId] : pl.items.map((i) => i.id);
+  const [offlineRows, prog] = await Promise.all([
+    db.offline.toArray(),
+    progressIds.length ? loadProgress(progressIds) : Promise.resolve(new Map<string, number>()),
+  ]);
+  const off = new Set(offlineRows.map((x) => x.stationId));
   const online = connectivity.isOnline();
   const missingLocal = pl.items.filter((i) => isMissingLocalItem(i, off));
   const availableOnDevice = pl.items.filter((i) => !isMissingLocalItem(i, off));
@@ -410,8 +415,8 @@ export async function playPlaylist(pl: Playlist, o: { startId?: string; shuffle?
   }
 
   if (o.shuffle) items = shuffled(items);
-  const prog = await loadProgress(items.map((i) => i.id));
-  const stations = items.map((i) => itemToStation({ ...i, logo: artworkUrl(i.logo) || artworkUrl(pl.cover) || artworkUrl(pl.follow?.art) }, prog.get(i.id)));
+  const cover = artworkUrl(pl.cover) || artworkUrl(pl.follow?.art);
+  const stations = items.map((i) => itemToStation({ ...i, logo: artworkUrl(i.logo) || cover }, prog.get(i.id)));
   const startSid = o.startId ? itemStationId(o.startId) : null;
   const start = (startSid && stations.find((s) => s.id === startSid)) || stations[0];
   player.pin(stations);
