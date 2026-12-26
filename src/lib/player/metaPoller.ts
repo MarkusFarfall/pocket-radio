@@ -59,9 +59,9 @@ export class MetaPoller {
         const cur = opts.getCurrentMeta();
         if (cur?.title !== meta.title || cur?.artist !== meta.artist) {
           const title = fixText(meta.title);
+          if (!title) return;
           const artist = fixText(meta.artist);
-          const cleanMeta = title ? { title, artist: artist || undefined } : null;
-          opts.onMeta(st, cleanMeta, title, artist);
+          opts.onMeta(st, { title, artist: artist || undefined }, title, artist);
         }
       } catch {
         // Некоторые серверы обрывают ответ с метаданными, пока сам эфир работает.

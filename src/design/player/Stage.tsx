@@ -2,7 +2,7 @@ import { isMotionReduced } from "../../lib/deleteMotion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, RotateCcw, RotateCw,
+  AudioLines, BookmarkPlus, Check, ChevronDown, Copy, Ellipsis, ExternalLink, Eye, EyeOff, FileText, Gauge, Heart, ListPlus, Maximize2, Minimize2, Moon, Pencil, QrCode, Radio, RotateCcw, RotateCw,
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume1, Volume2, VolumeX, Plus, TriangleAlert, X, Search } from "lucide-react";
 import { player } from "../../lib/player";
 import { resilience } from "../../lib/resilience";
@@ -351,8 +351,11 @@ export function Stage(props: StageProps) {
   const playing = p.status === "playing";
   const loading = p.status === "loading";
   const error = p.status === "error";
-  const title = p.meta?.title || s.name;
-  const artist = p.meta?.title ? p.meta.artist || s.name : p.isLive ? "Прямой эфир" : s.genre;
+  const hasTrack = !!p.meta?.title;
+  const title = hasTrack ? p.meta!.title! : s.name;
+  const artist = hasTrack ? p.meta!.artist || "" : p.isLive ? "Прямой эфир" : s.genre;
+  const stationMeta = [s.name, s.city].filter(Boolean).join(" · ");
+  const compactSub = hasTrack ? [p.meta?.artist, s.name].filter(Boolean).join(" · ") : artist;
   // настоящий исполнитель для поиска: отдельное поле или «Исполнитель — Трек»
   const artistQuery = artistOfMeta(p.meta);
   const stageDynActive = ap.dynamicBg;
@@ -434,12 +437,12 @@ export function Stage(props: StageProps) {
                 title="Перейти к источнику"
               >
                 <span className="eyebrow !text-current opacity-75">Сейчас играет</span>
-                <span className="max-w-full truncate text-[0.85rem] font-semibold">{p.meta?.title || s.name}</span>
+                <span className="max-w-full truncate text-[0.85rem] font-semibold">{s.name}</span>
               </button>
             ) : (
               <>
                 <div className="eyebrow !text-current opacity-75">Сейчас играет</div>
-                <div className="truncate text-[0.85rem] font-semibold">{p.meta?.title || s.name}</div>
+                <div className="truncate text-[0.85rem] font-semibold">{s.name}</div>
               </>
             )}
           </div>
@@ -619,7 +622,7 @@ export function Stage(props: StageProps) {
               <Cover s={s} size={48} radius={24} playing={playing} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-display text-sm font-bold">{title}</div>
-                <div className="truncate text-xs opacity-70">{artist}</div>
+                <div className="truncate text-xs opacity-70">{compactSub}</div>
               </div>
               <button type="button" className="stage-btn !h-10 !w-10 shrink-0" onClick={a.prev} aria-label="Предыдущая">
                 <SkipBack size={19} fill="currentColor" strokeWidth={2} />
@@ -705,15 +708,39 @@ export function Stage(props: StageProps) {
                 )}
               </div>
               <h1 key={title} className="line-clamp-3 font-display text-[1.65rem] font-bold leading-[1.1] tracking-[-0.035em] lg:text-[2.7rem]" style={{ animation: "rise .5s var(--ease) both" }}>{title}</h1>
-              <p className="mt-2 truncate text-[1.05rem] font-medium opacity-70 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
-              {artistQuery && props.onSearchArtist && (
-                <button
-                  type="button"
-                  onClick={() => props.onSearchArtist?.(artistQuery)}
-                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-current/25 bg-current/10 px-4 py-2 text-[0.85rem] font-bold opacity-90 transition hover:opacity-100 active:scale-[0.97]"
-                >
-                  <Search size={15} /> Найти «{artistQuery}» в ленте
-                </button>
+              {(error || artist) && (
+                <p className="mt-2 truncate text-[1.05rem] font-medium opacity-75 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
+              )}
+              {((!error && hasTrack) || (artistQuery && props.onSearchArtist)) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {!error && hasTrack && (
+                    props.onGoSource ? (
+                      <button
+                        type="button"
+                        onClick={props.onGoSource}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-current/[0.08] px-3 py-2 text-[0.82rem] font-semibold opacity-85 transition hover:bg-current/[0.15] hover:opacity-100"
+                        title="Перейти к станции"
+                      >
+                        <Radio size={14} className="shrink-0 opacity-85" />
+                        <span className="truncate">{stationMeta}</span>
+                      </button>
+                    ) : (
+                      <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-current/[0.08] px-3 py-2 text-[0.82rem] font-semibold opacity-80">
+                        <Radio size={14} className="shrink-0 opacity-85" />
+                        <span className="truncate">{stationMeta}</span>
+                      </div>
+                    )
+                  )}
+                  {artistQuery && props.onSearchArtist && (
+                    <button
+                      type="button"
+                      onClick={() => props.onSearchArtist?.(artistQuery)}
+                      className="inline-flex items-center gap-2 rounded-full border border-current/25 bg-current/10 px-4 py-2 text-[0.85rem] font-bold opacity-90 transition hover:opacity-100 active:scale-[0.97]"
+                    >
+                      <Search size={15} /> Найти «{artistQuery}» в ленте
+                    </button>
+                  )}
+                </div>
               )}
               {/* Аудит №24: при ошибке — явные действия вместо автоперебора станций */}
               {error && (

@@ -1386,15 +1386,6 @@ class Engine {
             ].slice(0, 30);
         this.set({ meta: { title, artist: artist || undefined }, history });
         this.updateMediaSession();
-        this.metaPoller.scheduleRevert(st, 9000, {
-          getToken: () => this.token,
-          getStation: () => this.state.station,
-          getCurrentMeta: () => this.state.meta,
-          onRevert: (clean) => {
-            this.set({ meta: clean });
-            this.updateMediaSession();
-          },
-        });
       }
     }
     return outcome;

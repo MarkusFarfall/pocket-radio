@@ -395,7 +395,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   // Аудит v2 A11Y-09: единый эффект заголовка документа (играющий трек не затирается сменой вкладки и наоборот)
   useEffect(() => {
     if (p.station && p.status === "playing") {
-      document.title = `▶ ${p.meta?.title || p.station.name} — Pocket Radio`;
+      document.title = p.meta?.title
+        ? `▶ ${p.meta.title} · ${p.station.name} — Pocket Radio`
+        : `▶ ${p.station.name} — Pocket Radio`;
       return;
     }
     const label = NAV.find((t) => t.id === tab)?.label;

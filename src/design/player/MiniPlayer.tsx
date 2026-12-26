@@ -300,7 +300,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <div key={title} className="fade-in truncate text-[0.82rem] font-semibold leading-tight">{title}</div>
             <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[0.68rem]", error ? "text-bad" : "opacity-65")}>
               <Eq active={playing} className="!h-2.5 text-accent" />
-              <span className="truncate">{error ? p.error || "Сбой" : loading ? "Связь…" : playing ? (p.isLive ? "Эфир" : "Играет") : "Пауза"}{sleepLeft > 0 ? ` · 🌙 ${fmtClock(sleepLeft)}` : ""}</span>
+              <span className="truncate">{error ? p.error || "Сбой" : loading ? "Связь…" : playing ? (p.meta?.title ? s.name : p.isLive ? "Эфир" : "Играет") : "Пауза"}{sleepLeft > 0 ? ` · 🌙 ${fmtClock(sleepLeft)}` : ""}</span>
             </div>
           </div>
         </button>
