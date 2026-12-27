@@ -17,12 +17,20 @@ import { createStationFolder, deleteStationFolder, foldStations } from "../../li
 type CatalogViewMode = "grid" | "compact" | "list";
 const PAGE_SIZE_BY_VIEW: Record<CatalogViewMode, number> = { grid: 48, compact: 60, list: 48 };
 const CATALOG_VIEW_KEY = "pr.catalogView";
+const CATALOG_SORT_KEY = "pr.catalogSort";
 const readCatalogView = (): CatalogViewMode => {
   try {
     const v = safeStorage.getItem(CATALOG_VIEW_KEY);
     if (v === "compact" || v === "list") return v;
   } catch { /* ignore */ }
   return "grid";
+};
+const readCatalogSort = (): Sort => {
+  try {
+    const v = safeStorage.getItem(CATALOG_SORT_KEY);
+    if (v === "smart" || v === "added" || v === "name" || v === "listened" || v === "recent") return v;
+  } catch { /* ignore */ }
+  return "smart";
 };
 
 type Facet = "genre" | "mood" | "kind" | "city" | "tag" | "group";
@@ -57,7 +65,11 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const playlists = p.playlists;
   const { stations, online, cachedIds, onPlay, onMore, onAdd, onDemo, nowId, nowPlaying, onFav } = p;
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<Sort>("smart");
+  const [sort, setSortState] = useState<Sort>(readCatalogSort);
+  const setSort = (next: Sort) => {
+    setSortState(next);
+    try { safeStorage.setItem(CATALOG_SORT_KEY, next); } catch { /* ignore */ }
+  };
   const [view, setViewState] = useState<CatalogViewMode>(readCatalogView);
   const setView = (next: CatalogViewMode) => {
     setViewState(next);
@@ -91,7 +103,19 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const [hideDead, setHideDead] = useState(false);
   /** Сколько фильтров сейчас включено (для бейджа «Фильтры» и строки сброса). */
   const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead].filter(Boolean).length;
-  const favCount = useMemo(() => stations.reduce((n, s) => n + (s.favorite ? 1 : 0), 0), [stations]);
+  const { favCount, deadCount, stationById, searchIndex } = useMemo(() => {
+    let fav = 0;
+    let dead = 0;
+    const byId = new Map<string, Station>();
+    const idx = new Map<string, string>();
+    for (const s of stations) {
+      if (s.favorite) fav++;
+      if (s.health && !s.health.ok) dead++;
+      byId.set(s.id, s);
+      idx.set(s.id, `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase());
+    }
+    return { favCount: fav, deadCount: dead, stationById: byId, searchIndex: idx };
+  }, [stations]);
   const deferredQ = useDeferredValue(q);
   useEffect(() => {
     setVisibleCount(PAGE_SIZE_BY_VIEW[view]);
@@ -151,16 +175,19 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const cascadeIdx = useRef(new Map<string, number>());
 
   const list = useMemo(() => {
-    const needle = deferredQ.trim().toLowerCase();
+    const words = deferredQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const groupIds = facet === "group" && val ? stationsOf(val) : null;
-    let r = stations.filter(
-      (s) =>
-        (!needle || `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase().includes(needle)) &&
-        (!favOnly || s.favorite) &&
-        (!hideDead || !s.health || s.health.ok) &&
-        (!folderFilter || (s.groupIds ?? []).includes(folderFilter)) &&
-        (!groupIds ? !val || valuesOf(s, facet).includes(val) : groupIds.has(s.id))
-    );
+    let r = stations.filter((s) => {
+      if (words.length) {
+        const hay = searchIndex.get(s.id) ?? "";
+        if (!words.every((w) => hay.includes(w))) return false;
+      }
+      if (favOnly && !s.favorite) return false;
+      if (hideDead && s.health && !s.health.ok) return false;
+      if (folderFilter && !(s.groupIds ?? []).includes(folderFilter)) return false;
+      if (groupIds ? !groupIds.has(s.id) : val && !valuesOf(s, facet).includes(val)) return false;
+      return true;
+    });
     if (sort === "smart") {
       const sig = r.map((s) => s.id).join("\n");
       if (smartSig.current !== sig) {
@@ -191,7 +218,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
     );
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, deferredQ, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
+  }, [stations, searchIndex, deferredQ, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
 
   const visibleList = useMemo(() => list.slice(0, visibleCount), [list, visibleCount]);
   const hasMore = visibleList.length < list.length;
@@ -355,7 +382,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   }, [stations]);
   const folderCount = (id: string) => folderCounts.get(id) ?? 0;
   const activeFolder = folderFilter ? folders.find((f) => f.id === folderFilter) ?? null : null;
-  const pickedInFolder = activeFolder ? ids.filter((id) => (stations.find((s) => s.id === id)?.groupIds ?? []).includes(activeFolder.id)).length : 0;
+  const pickedInFolder = activeFolder ? ids.filter((id) => (stationById.get(id)?.groupIds ?? []).includes(activeFolder.id)).length : 0;
 
   const putSelectedInFolder = async (folder: StationFolder) => {
     if (!ids.length) return;
@@ -468,33 +495,47 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
         </EmptyState>
       ) : (
         <>
-          <div className="sticky-bar space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <SearchInput className="min-w-full flex-1 sm:min-w-[12rem]" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
-              <button className={cn("btn btn-ghost shrink-0 px-3", (open || activeFilterCount > 0) && "!border-ink")} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Фильтры каталога">
-                <Filter size={16} /> <span className="hidden sm:inline">Фильтры</span>
-                {activeFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">{activeFilterCount}</span>}
-              </button>
-              <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="min-w-0 flex-1 sm:w-[9.5rem] sm:flex-none">
-                <option value="smart">Умная</option>
-                <option value="added">Новые</option>
-                <option value="name">А–Я</option>
-                <option value="listened">По времени</option>
-                <option value="recent">Недавние</option>
-              </Select>
-              <Segmented
-                value={view}
-                onChange={setView}
-                ariaLabel="Вид каталога"
-                className="shrink-0"
-                options={[
-                  { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
-                  { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
-                  { id: "list", label: "", icon: List, title: "Список" },
-                ]}
-              />
+          <div className="sticky-bar space-y-2.5">
+            <div className="card p-2.5 backdrop-blur-2xl lg:p-3">
+              <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                <SearchInput className="min-w-0 flex-1" value={q} onChange={setQ} placeholder="Поиск по каталогу" />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn("btn btn-sm shrink-0 px-3", (open || activeFilterCount > 0) ? "btn-tint" : "btn-ghost")}
+                    onClick={() => setOpen(!open)}
+                    aria-expanded={open}
+                    aria-label="Фильтры каталога"
+                  >
+                    <Filter size={15} /> <span className="hidden sm:inline">Фильтры</span>
+                    {activeFilterCount > 0 && (
+                      <span className="grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-white tnum">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </button>
+                  <Select label="Сортировка" value={sort} onChange={(v) => setSort(v as Sort)} className="min-w-0 flex-1 sm:w-[9.5rem] sm:flex-none">
+                    <option value="smart">Умная</option>
+                    <option value="added">Новые</option>
+                    <option value="name">А–Я</option>
+                    <option value="listened">По времени</option>
+                    <option value="recent">Недавние</option>
+                  </Select>
+                  <Segmented
+                    value={view}
+                    onChange={setView}
+                    ariaLabel="Вид каталога"
+                    className="shrink-0"
+                    options={[
+                      { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
+                      { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
+                      { id: "list", label: "", icon: List, title: "Список" },
+                    ]}
+                  />
+                </div>
+              </div>
             </div>
-            {/* быстрые фильтры: избранные и частые жанры — один тап, без раскрытия панели */}
+            {/* быстрые фильтры: избранные, папки, частые жанры и съёмные чипы активных фильтров */}
             <div className="no-scrollbar -mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&>*]:shrink-0">
               <Chip active={activeFilterCount === 0} onClick={resetFilters}>
                 Все станции
@@ -527,6 +568,16 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                   {g}
                 </Chip>
               ))}
+              {val && !(facet === "genre" && topGenres.some(([g]) => g === val)) && (
+                <Chip active tint onClick={() => setVal(null)}>
+                  {val} <X size={12} />
+                </Chip>
+              )}
+              {hideDead && (
+                <Chip active tint onClick={() => setHideDead(false)}>
+                  Без молчащих <X size={12} />
+                </Chip>
+              )}
             </div>
             <div
               className="grid transition-[grid-template-rows,opacity] duration-500"
@@ -539,8 +590,31 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Chip active={hideDead} onClick={() => setHideDead((v) => !v)}>
-                      Скрыть молчащие
+                      Скрыть молчащие {deadCount > 0 && <span className="opacity-70">{deadCount}</span>}
                     </Chip>
+                    {online && stations.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm text-xs"
+                        disabled={!!checking}
+                        onClick={async () => {
+                          if (checking) return;
+                          setChecking({ done: 0, total: stations.length });
+                          try {
+                            const { checkStations } = await import("../../lib/health");
+                            const { done, bad } = await checkStations(stations, (prog) => setChecking({ done: prog.done, total: prog.total }));
+                            toast(`Проверено: ${done - bad} отвечают${bad ? `, ${bad} недоступно` : ""}`, bad ? "info" : "ok");
+                          } catch {
+                            toast("Не удалось завершить проверку", "error");
+                          } finally {
+                            setChecking(null);
+                          }
+                        }}
+                      >
+                        {checking ? <Loader2 size={13} className="animate-spin" /> : <Activity size={13} />}
+                        {checking ? `Проверка ${checking.done}/${checking.total}` : "Проверить все"}
+                      </button>
+                    )}
                     {facet === "group" && !playlists?.length && <span className="text-xs text-muted">Группы — это плейлисты: создайте их во вкладке «Плейлисты».</span>}
                   </div>
                   <div className="flex flex-wrap gap-2">

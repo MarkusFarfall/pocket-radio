@@ -104,29 +104,34 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
       <button type="button" onClick={select?.on ? select.toggle : onPlay} className="block w-full text-left" aria-label={`Слушать ${s.name}`}>
         <div
           className={cn(
-            "relative overflow-hidden rounded-[calc(14px*var(--rs))] transition-[box-shadow,transform] duration-500",
+            "relative overflow-hidden rounded-[calc(14px*var(--rs))] ring-1 ring-white/10 transition-[box-shadow,transform] duration-500",
             current && "ring-2 ring-tint-strong ring-offset-[2px] ring-offset-bg",
             select?.picked && "ring-2 ring-tint-strong ring-offset-[2px] ring-offset-bg scale-[0.95]"
           )}
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
-          <Cover s={s} size="fill" playing={playing} radius={0} className="!aspect-[1.12/1] transition-transform duration-500 group-hover:scale-[1.025]" />
-          {current && (
-            <span className="absolute left-2 top-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-black/75 px-2 text-tint">
-              <Eq active={!!playing} className="!h-3" />
-            </span>
+          <Cover s={s} size="fill" playing={playing} radius={0} className="!aspect-[1.12/1] transition-transform duration-500 group-hover:scale-[1.03]" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
+          {(current || cached) && (
+            <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
+              {current && (
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-2 text-tint backdrop-blur-md">
+                  <Eq active={!!playing} className="!h-3" />
+                </span>
+              )}
+              {cached && (
+                <span className="grid h-6 w-6 place-items-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-md" title="Доступно офлайн">
+                  <Download size={12} />
+                </span>
+              )}
+            </div>
           )}
           {!select?.on && (
             <span
-              className="absolute bottom-2 right-2 grid h-10 w-10 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-[transform,opacity] duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100"
+              className="absolute bottom-2 right-2 grid h-9 w-9 translate-y-2 scale-75 place-items-center rounded-full bg-tint text-tint-ink opacity-0 shadow-lg transition-[transform,opacity] duration-300 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 sm:h-10 sm:w-10"
               style={{ transitionTimingFunction: "var(--spring)" }}
             >
-              <Play size={17} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-            </span>
-          )}
-          {cached && (
-            <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-white" title="Доступно офлайн">
-              <Download size={12} />
+              <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
             </span>
           )}
           {select?.on && (
@@ -142,12 +147,12 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           )}
         </div>
         <div className="mt-2.5 min-w-0 px-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="line-clamp-2 text-[0.92rem] font-semibold leading-tight" title={s.name}>{s.name}</span>
+          <div className="flex min-h-[2.3rem] items-start gap-1.5">
+            <span className="line-clamp-2 text-[0.92rem] font-semibold leading-snug transition-colors group-hover:text-accent" title={s.name}>{s.name}</span>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
             <Health s={s} />
-            <span className="truncate" title={[s.genre, s.city].filter(Boolean).join(" · ")}>{[s.genre, s.city].filter(Boolean).join(" · ")}</span>
+            <span className="truncate" title={[s.genre, s.city].filter(Boolean).join(" · ")}>{[s.genre, s.city].filter(Boolean).join(" · ") || "Радиостанция"}</span>
           </div>
         </div>
       </button>
@@ -159,16 +164,16 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           aria-pressed={s.favorite}
           data-long-ignore
           className={cn(
-            "absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full transition-[transform,opacity,background-color,color] duration-200 active:scale-75",
-            s.favorite ? "bg-tint text-tint-ink opacity-100" : "bg-black/62 text-white opacity-0 hover:bg-black/78 group-hover:opacity-100 max-lg:opacity-100"
+            "absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-full border border-white/15 backdrop-blur-md transition-[transform,opacity,background-color,color] duration-200 active:scale-75",
+            s.favorite ? "border-tint/60 bg-tint text-tint-ink opacity-100" : "bg-black/45 text-white opacity-0 hover:bg-black/70 group-hover:opacity-100 max-lg:opacity-100"
           )}
         >
-          <Heart size={15} fill={s.favorite ? "currentColor" : "none"} />
+          <Heart size={14} fill={s.favorite ? "currentColor" : "none"} />
         </button>
       )}
       {!select?.on && onMore && (
-        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-4 top-4 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white opacity-0 transition-[opacity,background-color] duration-200 hover:bg-black/78 max-lg:opacity-100 group-hover:opacity-100">
-          <Ellipsis size={17} />
+        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-black/45 text-white opacity-0 backdrop-blur-md transition-[opacity,background-color] duration-200 hover:bg-black/70 max-lg:opacity-100 group-hover:opacity-100">
+          <Ellipsis size={15} />
         </button>
       )}
     </div>
