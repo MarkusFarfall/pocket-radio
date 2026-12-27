@@ -611,7 +611,11 @@ export function createPulsarEngine(
       drawCount = Math.max(1600, Math.floor(particleCount * tierFraction * (0.7 + 0.3 * fineScale)));
     },
     impulse(nx, ny, _u, _v, power) {
-      waves[waveIdx++ % 4] = [nx, ny, 0, Math.min(power, 2.8)];
+      const slot = waves[waveIdx++ & 3];
+      slot[0] = nx;
+      slot[1] = ny;
+      slot[2] = 0;
+      slot[3] = Math.min(power, 2.8);
     },
     nextMode(dir = 1) {
       autoMorphTimer = 0;
@@ -656,7 +660,11 @@ export function createPulsarEngine(
       wavePhase = (wavePhase + dt * (1.75 + audio.bass * 4.1 + audio.sub * 2.3 + audio.pulse * 2.1)) % 6283.185;
 
       if (audio.beat) {
-        waves[waveIdx++ % 4] = [0, 0, 0, 0.22 + audio.beatPower * 0.36];
+        const slot = waves[waveIdx++ & 3];
+        slot[0] = 0;
+        slot[1] = 0;
+        slot[2] = 0;
+        slot[3] = 0.22 + audio.beatPower * 0.36;
       }
       let hasActiveWaves = 0;
       for (let i = 0; i < 4; i++) {

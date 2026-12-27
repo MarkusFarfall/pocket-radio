@@ -829,6 +829,7 @@ export function createTerrainEngine(
   // Период бесшовной текстуры рельефа: 1 / 0.0135 ≈ 74.074074 мировых единиц
   const NOISE_WORLD_PERIOD = 1 / 0.0135;
   let zTravel = Math.random() * 40;
+  let curSpeed = 8.6;
   let sunTime = Math.random() * 15;
   let waveDist = 999;
   let waveAmp = 5.0;
@@ -907,22 +908,23 @@ export function createTerrainEngine(
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 1, gl.LUMINANCE, gl.UNSIGNED_BYTE, specBytes);
       }
 
-      // Плавное ускорение полёта под бас, ударные, колесо и гиперускорение от удержания
-      const speed =
+      // Плавное инерционное ускорение полёта под бас, ударные, колесо и гиперускорение от удержания
+      const targetSpeed =
         8.6 +
         audio.bass * 14.2 +
         audio.pulse * 10.0 +
         inp.scrollOffset * 5.8 +
         inp.charge * 26.0;
+      curSpeed += (targetSpeed - curSpeed) * (1 - Math.exp(-safeDt * 4.5));
       // Сброс счётчика кратен И периоду рельефа, И шагу сетки (2.0) — 100% бесшовная бесконечность!
       const seamlessWrap = NOISE_WORLD_PERIOD * 54; // 4000.0 мировых единиц (кратно 2.0 и NOISE_WORLD_PERIOD)
-      zTravel = (zTravel + safeDt * Math.max(2.2, speed)) % seamlessWrap;
+      zTravel = (zTravel + safeDt * Math.max(2.2, curSpeed)) % seamlessWrap;
       sunTime = (sunTime + safeDt * (0.85 + audio.energy * 0.55)) % 1000;
 
-      // Новая ударная волна запускается по биту только после того, как предыдущая полностью ушла за горизонт (> 134)
-      if (audio.beatPower > 0.62 && waveDist > 134) {
+      // Новая ударная волна запускается по уверенному биту, не дожидаясь полного ухода старой
+      if (audio.beatPower > 0.54 && waveDist > 110) {
         waveDist = 0;
-        waveAmp = 2.0 + audio.beatPower * 2.0;
+        waveAmp = 2.1 + audio.beatPower * 2.1;
       }
       if (waveDist <= 135) {
         waveDist += safeDt * 48;

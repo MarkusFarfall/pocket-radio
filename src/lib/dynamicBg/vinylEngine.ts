@@ -265,11 +265,19 @@ export function createVinylEngine(canvas: HTMLCanvasElement): DynamicSceneEngine
       }
     },
     impulse(_nx, _ny, u, v, power) {
-      ripples[rippleIdx++ % 4] = [u, 1 - v, 0, Math.min(power, 2.2)];
+      const slot = ripples[rippleIdx++ & 3];
+      slot[0] = u;
+      slot[1] = 1 - v;
+      slot[2] = 0;
+      slot[3] = Math.min(power, 2.2);
     },
     nextMode(dir = 1) {
       presetIdx = ((presetIdx + dir) % SYMMETRY_PRESETS.length + SYMMETRY_PRESETS.length) % SYMMETRY_PRESETS.length;
-      ripples[rippleIdx++ % 4] = [0.5, 0.5, 0, 0.95];
+      const slot = ripples[rippleIdx++ & 3];
+      slot[0] = 0.5;
+      slot[1] = 0.5;
+      slot[2] = 0;
+      slot[3] = 0.95;
       return SYMMETRY_PRESETS[presetIdx];
     },
     render(dt, _elapsed, audio, inp, pal, opts) {
@@ -310,7 +318,11 @@ export function createVinylEngine(canvas: HTMLCanvasElement): DynamicSceneEngine
       }
 
       if (audio.beatPower > 0.48) {
-        ripples[rippleIdx++ % 4] = [0.5, 0.5, 0, 0.16 + audio.beatPower * 0.24];
+        const slot = ripples[rippleIdx++ & 3];
+        slot[0] = 0.5;
+        slot[1] = 0.5;
+        slot[2] = 0;
+        slot[3] = 0.16 + audio.beatPower * 0.24;
       }
 
       let hasActiveRipples = 0;

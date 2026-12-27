@@ -185,37 +185,55 @@ export function createMeshEngine(canvas: HTMLCanvasElement): DynamicSceneEngine 
   const uRipples = u("uRipples[0]");
 
   const rippleBuf = new Float32Array(16);
-  const activeRipples: { u: number; v: number; age: number; power: number }[] = [];
+  // 4-slot zero-alloc ripple ring buffer (u, v, age, power)
+  for (let i = 0; i < 4; i++) rippleBuf[i * 4 + 2] = 9;
+  let rippleIdx = 0;
+  let flowPhase = Math.random() * 18;
+  let beatStep = 0;
 
   return {
     resize(w, h, dpr) {
-      canvas.width = Math.max(2, Math.round(w * dpr));
-      canvas.height = Math.max(2, Math.round(h * dpr));
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      const cw = Math.max(2, Math.round(w * dpr));
+      const ch = Math.max(2, Math.round(h * dpr));
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+        gl.viewport(0, 0, cw, ch);
+      }
     },
     impulse(_nx, _ny, pu, pv, power) {
-      activeRipples.unshift({ u: pu, v: 1 - pv, age: 0, power });
-      if (activeRipples.length > 4) activeRipples.length = 4;
+      const o = (rippleIdx++ & 3) * 4;
+      rippleBuf[o] = pu;
+      rippleBuf[o + 1] = 1 - pv;
+      rippleBuf[o + 2] = 0;
+      rippleBuf[o + 3] = Math.min(power, 2.2);
     },
-    render(dt, elapsed, audio, input, pal) {
-      for (let i = activeRipples.length - 1; i >= 0; i--) {
-        activeRipples[i].age += dt;
-        if (activeRipples[i].age > 3.2) activeRipples.splice(i, 1);
+    render(dt, _elapsed, audio, input, pal) {
+      if (gl.isContextLost()) return;
+      const safeDt = Math.min(dt, 0.06);
+      flowPhase = (flowPhase + safeDt * (0.42 + audio.mid * 0.58 + audio.energy * 0.42 + audio.pulse * 0.28)) % 1024;
+
+      if (audio.beat && audio.beatPower > 0.42) {
+        beatStep++;
+        const o = (rippleIdx++ & 3) * 4;
+        rippleBuf[o] = 0.5 + 0.16 * Math.sin(beatStep * 2.39996);
+        rippleBuf[o + 1] = 0.5 + 0.12 * Math.cos(beatStep * 1.73205);
+        rippleBuf[o + 2] = 0;
+        rippleBuf[o + 3] = 0.18 + audio.beatPower * 0.34;
       }
-      rippleBuf.fill(0);
-      for (let i = 0; i < activeRipples.length; i++) {
-        const rp = activeRipples[i];
-        rippleBuf[i * 4] = rp.u;
-        rippleBuf[i * 4 + 1] = rp.v;
-        rippleBuf[i * 4 + 2] = rp.age;
-        rippleBuf[i * 4 + 3] = rp.power;
+
+      let hasActive = 0;
+      for (let i = 0; i < 4; i++) {
+        const o = i * 4;
+        rippleBuf[o + 2] += safeDt;
+        if (rippleBuf[o + 3] > 0.002 && rippleBuf[o + 2] < 3.0) hasActive = 1;
       }
 
       gl.useProgram(prog);
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform2f(uPointer, input.u, 1 - input.v);
       gl.uniform2f(uTilt, input.tiltX, input.tiltY);
-      gl.uniform1f(uTime, elapsed);
+      gl.uniform1f(uTime, flowPhase);
       gl.uniform1f(uSub, audio.sub);
       gl.uniform1f(uBass, audio.bass);
       gl.uniform1f(uMid, audio.mid);
@@ -223,13 +241,13 @@ export function createMeshEngine(canvas: HTMLCanvasElement): DynamicSceneEngine 
       gl.uniform1f(uBeat, audio.pulse);
       gl.uniform1f(uScroll, input.scrollOffset);
       gl.uniform1f(uIsLight, pal.isLightMix);
-      gl.uniform1f(uHasRipples, activeRipples.length ? 1 : 0);
+      gl.uniform1f(uHasRipples, hasActive);
       gl.uniform3f(uBg, pal.bg.r / 255, pal.bg.g / 255, pal.bg.b / 255);
       gl.uniform3f(uBgAlt, pal.bgAlt.r / 255, pal.bgAlt.g / 255, pal.bgAlt.b / 255);
       gl.uniform3f(uPrimary, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
       gl.uniform3f(uSecondary, pal.secondary.r / 255, pal.secondary.g / 255, pal.secondary.b / 255);
       gl.uniform3f(uAccent, pal.accent.r / 255, pal.accent.g / 255, pal.accent.b / 255);
-      gl.uniform4fv(uRipples, rippleBuf);
+      if (hasActive) gl.uniform4fv(uRipples, rippleBuf);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },

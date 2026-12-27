@@ -340,7 +340,11 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
       }
     },
     impulse(_nx, _ny, u, v, power) {
-      waves[waveIdx++ % 4] = [u, 1 - v, 0, Math.min(power, 2.2)];
+      const slot = waves[waveIdx++ & 3];
+      slot[0] = u;
+      slot[1] = 1 - v;
+      slot[2] = 0;
+      slot[3] = Math.min(power, 2.2);
     },
     render(dt, _elapsed, audio, inp, pal, opts) {
       if (gl.isContextLost()) return;
@@ -348,9 +352,11 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
       swirlTime = (swirlTime + dt * (0.24 + audio.bass * 1.08 + audio.pulse * 0.62)) % 1024;
       if (audio.beat) {
         beatStep++;
-        const bx = 0.5 + 0.22 * Math.sin(beatStep * 2.39996);
-        const by = 0.5 + 0.16 * Math.cos(beatStep * 1.73205);
-        waves[waveIdx++ % 4] = [bx, by, 0, 0.16 + audio.beatPower * 0.24];
+        const slot = waves[waveIdx++ & 3];
+        slot[0] = 0.5 + 0.22 * Math.sin(beatStep * 2.39996);
+        slot[1] = 0.5 + 0.16 * Math.cos(beatStep * 1.73205);
+        slot[2] = 0;
+        slot[3] = 0.16 + audio.beatPower * 0.24;
       }
 
       let hasActiveRipple = 0;
