@@ -686,7 +686,9 @@ class Engine {
     // «разбудить» звук прямо в обработчике нажатия — на iOS иначе эмбиент потом не запустится
     ambient.prime();
     const useEq = this.state.equalizer.enabled;
-    const useWebAudio = useEq || (this.visualAnalyserWanted && station.kind !== "lan");
+    const knownNoCors = this.cors.isOriginKnownNoCors(this.cors.originOf(station.url));
+    const skipWebAudio = knownNoCors && (!useEq || this.cors.proxyAvailable === false);
+    const useWebAudio = !skipWebAudio && (useEq || (this.visualAnalyserWanted && station.kind !== "lan"));
     const eqReady = useWebAudio && this.ensureEqualizerGraph();
     if (this.state.fallback && !opts?.fallback) this.fallbackStop?.(false);
     const my = ++this.token;
@@ -728,7 +730,7 @@ class Engine {
       fallback: opts?.fallback ?? null,
       sourcePlaylistId,
       sourceContext,
-      equalizerAvailability: useEq ? (eqReady ? "checking" : "unsupported") : "idle",
+      equalizerAvailability: useEq ? (skipWebAudio ? "unavailable" : eqReady ? "checking" : "unsupported") : "idle",
       equalizerBypass: false,
       equalizerComparison: emptyEqualizerComparison(),
     });
@@ -846,6 +848,7 @@ class Engine {
   private async fallbackEqToNative(station: Station, my: number, resumePosition?: number): Promise<void> {
     if (my !== this.token || !this.output.isEqActive || this.equalizerFallbackToken === my) return;
     this.equalizerFallbackToken = my;
+    this.cors.markOriginNoCors(station.url);
     const resume = this.wantsPlayback && this.state.status !== "paused" && this.state.status !== "idle";
     this.switching = true;
     this.output.eqAudio.pause();
@@ -888,6 +891,20 @@ class Engine {
     const station = this.state.station;
     const wantWebAudio = this.state.equalizer.enabled || this.visualAnalyserWanted;
     if (!station || this.state.fallback || !this.output.isNativeActive || !wantWebAudio) return;
+    // Если домен уже известен как no-CORS, проверяем прокси ДО разрыва играющего звука.
+    if (this.cors.isOriginKnownNoCors(this.cors.originOf(station.url))) {
+      const checkToken = this.token;
+      const hasProxy = this.state.equalizer.enabled ? await this.cors.ensureProxyEndpoint() : false;
+      if (checkToken !== this.token) return;
+      if (!hasProxy) {
+        this.equalizerFallbackToken = checkToken;
+        if (this.state.equalizer.enabled) {
+          this.set({ equalizerAvailability: "unavailable", equalizerBypass: false });
+          this.notifyEqualizerUnavailable(station.url);
+        }
+        return;
+      }
+    }
     if (
       !this.state.equalizer.enabled &&
       isInfiniteLiveRadio(station, this.state.sourcePlaylistId, this.state.sourceContext) &&
