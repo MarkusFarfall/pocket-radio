@@ -1,261 +1,618 @@
-import type { DynamicSceneEngine } from "./types";
+import type { AudioFrame, DynamicSceneEngine, InputFrame, SceneRenderOptions, SmoothPaletteState } from "./types";
 
-const VS_SRC = `
-attribute vec2 aPos;
-varying vec2 vUv;
+/**
+ * WebGL2-движок «Obsidian Liquid Mesh» (GLSL ES 3.00).
+ *
+ * Архитектура горячего пути (render):
+ *  - один fullscreen-треугольник, один draw call;
+ *  - ни одной аллокации в render(): все буферы и слоты преаллоцированы;
+ *  - никаких чтений состояния GPU (getError, readPixels, getParameter);
+ *  - uniform-ы уходят единым uniform4fv (5 × vec4) + uniform3fv (палитра 6 × vec3 в OKLCH);
+ *  - время передаётся как 4 фазы по модулю 2π — аудио ускоряет интеграл без рывков;
+ *  - KHR_parallel_shader_compile не блокирует главный поток при компиляции;
+ *  - при отсутствии WebGL2 — безопасный Canvas 2D фолбек.
+ */
+
+const VERT = /* glsl */ `#version 300 es
+layout(location = 0) in vec2 aPos;
 void main() {
-  vUv = aPos * 0.5 + 0.5;
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 `;
 
-// Лёгкий аналитический шейдер Mesh Gradient (в духе shadergradient.co):
-// 4 мягких плавающих цветовых источника + гравитационный параллакс от курсора +
-// деликатное плёночное зерно прямо в шейдере (без текстурных выборок — стабильные 60 FPS).
-const FS_SRC = `
+const FRAG = /* glsl */ `#version 300 es
 precision highp float;
-varying vec2 vUv;
-uniform vec2 uRes;
-uniform vec2 uPointer;
-uniform vec2 uTilt;
-uniform float uTime;
-uniform float uSub;
-uniform float uBass;
-uniform float uMid;
-uniform float uHigh;
-uniform float uBeat;
-uniform float uScroll;
-uniform float uIsLight;
-uniform float uHasRipples;
-uniform vec3 uBg;
-uniform vec3 uBgAlt;
-uniform vec3 uPrimary;
-uniform vec3 uSecondary;
-uniform vec3 uAccent;
-uniform vec4 uRipples[4];
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+uniform vec2 uRes;      // размер буфера, px
+uniform vec4 uV[5];     // единый блок скаляров: один uniform4fv за кадр
+uniform vec3 uPal[6];   // 0 base, 1 body, 2 glowA, 3 glowB, 4 highlight, 5 lines
+
+#define uPh uV[0]       // 4 фазы, рад (0..2π)
+#define uP  uV[1]       // x warp, y freq, z bump, w плотность изолиний
+#define uQ  uV[2]       // x яркость линий, y glow, z spec, w амплитуда grain
+#define uA  uV[3]       // bass, mid, treble, beat (после EMA)
+#define uM  uV[4]       // x dark-mix 0..1, y seed зерна, z/w смещение от указателя/наклона
+
+out vec4 fragColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+// Высота «жидкого стекла»: три каскадных искажения координат + две волны.
+float field(vec2 p) {
+  vec2 q = p;
+  float w = uP.x;
+  q += w * 0.50 * vec2(sin(q.y * 1.7 + uPh.x),                cos(q.x * 1.4 + uPh.y));
+  q += w * 0.32 * vec2(sin(q.y * 2.9 - uPh.y * 2.0 + 1.3),    cos(q.x * 2.5 + uPh.z + 2.1));
+  q += w * 0.16 * vec2(sin(q.y * 4.6 + uPh.z * 2.0 + 0.7),    cos(q.x * 4.1 - uPh.w + 0.4));
+  return 0.55 * sin(q.x * 1.5 + q.y * 0.8 + uPh.w)
+       + 0.45 * sin(q.y * 2.1 - q.x * 0.6 - uPh.x * 2.0);
 }
 
 void main() {
-  vec2 asp = vec2(uRes.x / max(1.0, uRes.y), 1.0);
-  vec2 p = (vUv - 0.5) * asp;
-  vec2 ptr = (uPointer - 0.5) * asp;
+  vec2 fc  = gl_FragCoord.xy;
+  vec2 uv  = fc / uRes;
+  float asp = uRes.x / max(1.0, uRes.y);
+  // Масштаб привязан к «смешанной» стороне: на телефоне и на ultrawide складки одного размера.
+  float ref = mix(min(uRes.x, uRes.y), max(uRes.x, uRes.y), 0.35);
+  vec2 p = (fc - 0.5 * uRes) / max(1.0, ref) * 3.1 * uP.y + uM.zw;
 
-  float lowLift = uSub * 0.5 + uBass * 0.5;
-  vec2 uv = p * (1.0 - lowLift * 0.025 + uScroll * 0.14) + uTilt * 0.08;
+  const float E = 0.02;
+  float h  = field(p);
+  float hx = field(p + vec2(E, 0.0));
+  float hy = field(p + vec2(0.0, E));
+  vec3 n = normalize(vec3(vec2(h - hx, h - hy) / E * uP.z, 1.0));
+  float fold = smoothstep(-0.85, 0.85, h);
 
-  // Мягкое притяжение сетки к курсору
-  vec2 dp = uv - ptr;
-  uv -= dp * exp(-dot(dp, dp) * 2.4) * (0.14 + uMid * 0.08);
+  // Медленный дрейфующий источник света.
+  vec3 L  = normalize(vec3(0.60 * sin(uPh.x), 0.50 * cos(uPh.y), 0.70));
+  vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
+  float nh   = max(dot(n, Hv), 0.0);
+  float spec = pow(nh, 60.0) + 0.10 * pow(nh, 12.0);
+  float sh   = (dot(n, L) - L.z) * 1.6;
 
-  // Волны от нажатий в полноэкранном плеере
-  float rippleGlow = 0.0;
-  if (uHasRipples > 0.5) {
-    for (int i = 0; i < 4; i++) {
-      vec4 rp = uRipples[i];
-      if (rp.w > 0.002 && rp.z < 3.0) {
-        vec2 rd = p - (rp.xy - 0.5) * asp;
-        float dist = length(rd) + 1e-4;
-        float ring = dist - rp.z * 0.85;
-        float wave = exp(-ring * ring * 65.0) * rp.w * exp(-rp.z * 1.4);
-        uv -= (rd / dist) * wave * 0.08;
-        rippleGlow += wave;
-      }
-    }
-  }
+  // Цветные источники — преломляются через нормаль (линза стекла).
+  vec2 lens = n.xy * 0.075;
+  float beat = uA.w;
+  vec2 q1 = (uv + lens - vec2(0.17 + 0.10 * sin(uPh.x + 1.0), 0.82 + 0.07 * cos(uPh.y)))       * vec2(asp, 1.0);
+  vec2 q2 = (uv + lens - vec2(0.85 + 0.08 * cos(uPh.z),       0.20 + 0.10 * sin(uPh.w + 2.0))) * vec2(asp, 1.0);
+  vec2 q3 = (uv + lens - vec2(0.52 + 0.20 * sin(uPh.y + 3.0), 0.50 + 0.15 * cos(uPh.x + 1.0))) * vec2(asp, 1.0);
+  float g1 = exp(-dot(q1, q1) * (5.2 - 0.9 * beat));
+  float g2 = exp(-dot(q2, q2) * (6.4 - 0.9 * beat));
+  float g3 = exp(-dot(q3, q3) * 9.0);
 
-  float t = uTime * 0.42;
-  vec2 c1 = vec2(0.42 * asp.x * cos(t * 0.72), 0.34 * sin(t * 0.58 + 0.6));
-  vec2 c2 = vec2(0.38 * asp.x * sin(t * 0.61 + 2.1), 0.36 * cos(t * 0.49 + 1.4));
-  vec2 c3 = vec2(0.32 * asp.x * cos(t * 0.85 + 3.8), -0.32 * sin(t * 0.67 + 2.5));
-  vec2 c4 = vec2(-0.34 * asp.x * sin(t * 0.53 + 1.1), 0.28 * sin(t * 0.78 + 4.0));
+  // Автономное «дыхание» + реакция на бас/бит (все значения уже сглажены на CPU).
+  float glow = uQ.y * (0.80 + 0.10 * sin(uPh.z) + 0.50 * uA.x + 0.22 * beat);
 
-  float rScale = 0.92 + lowLift * 0.14 + uBeat * 0.08;
-  float w1 = exp(-dot(uv - c1, uv - c1) / (0.62 * rScale));
-  float w2 = exp(-dot(uv - c2, uv - c2) / (0.58 * rScale));
-  float w3 = exp(-dot(uv - c3, uv - c3) / (0.54 * (0.95 + uMid * 0.18)));
-  float w4 = exp(-dot(uv - c4, uv - c4) / (0.52 * (0.95 + uHigh * 0.16)));
+  // ───── композиция (всё через mix — одинаково работает в тёмной и светлой теме) ─────
+  vec3 col = mix(uPal[0], uPal[1], 0.22 + 0.62 * fold);
+  col = mix(col, uPal[1], clamp(-sh, 0.0, 1.0) * 0.55);
+  col = mix(col, uPal[2], clamp(g1 * glow * (0.50 + 0.55 * fold), 0.0, 0.88));
+  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.80));
+  col = mix(col, uPal[2], clamp(g3 * glow * 0.32, 0.0, 0.50));
 
-  vec3 col = mix(uBg, uBgAlt, smoothstep(-0.65, 0.7, p.y));
-  float darkMix = mix(0.76, 0.52, uIsLight);
+  float lit = clamp(g1 + g2 + 0.5 * g3, 0.0, 1.0);
+  col = mix(col, uPal[4], clamp(spec * uQ.z * (0.30 + 0.70 * lit) + clamp(sh, 0.0, 1.0) * 0.035, 0.0, 0.40));
 
-  col = mix(col, mix(col, uPrimary, darkMix), clamp(w1, 0.0, 1.0));
-  col = mix(col, mix(col, uSecondary, darkMix * 0.92), clamp(w2, 0.0, 1.0));
-  col = mix(col, mix(col, uAccent, darkMix * 0.74), clamp(w3 * 0.85, 0.0, 1.0));
-  vec3 prism = mix(uPrimary, uSecondary, 0.5 + 0.5 * sin(t + uv.x * 1.4));
-  col = mix(col, mix(col, prism, darkMix * 0.66), clamp(w4 * 0.8, 0.0, 1.0));
+  // Изолинии «сетки»: ширина ≈1.4px независимо от разрешения.
+  float x  = h * uP.w;
+  float fw = fwidth(x);
+  float ln = 1.0 - smoothstep(0.0, fw * 1.4, abs(fract(x) - 0.5));
+  col = mix(col, uPal[5], ln * uQ.x * (0.08 + 0.92 * lit));
 
-  // Лёгкая глубина и виньетка (в светлой теме минимальная)
-  float vig = smoothstep(1.38, 0.22, length(p * vec2(0.82, 1.0)));
-  col *= mix(0.82 + 0.18 * vig, 0.96 + 0.04 * vig, uIsLight);
+  // Виньетка уводит края к базовому цвету — центр с текстом остаётся спокойным.
+  float vg = smoothstep(0.30, 1.05, length((uv - 0.5) * vec2(asp * 0.75 + 0.25, 1.0)) * 1.25);
+  col = mix(col, uPal[0], vg * 0.60);
 
-  // Мягкое свечение от тапа
-  col += mix(uAccent, vec3(1.0), 0.35) * rippleGlow * 0.32;
+  // Мягкий потолок яркости (soft knee) в тёмной теме: пики музыки и блики не пробивают контраст текста.
+  // Выше колена (Y≈0.028) яркость асимптотически сжимается к Y≈0.068 — это ≥4.5:1 для вторичного текста.
+  float yl = dot(col * col, vec3(0.2126, 0.7152, 0.0722));
+  float over = max(yl - 0.028, 0.0);
+  float yc = yl - over + over / (1.0 + over / 0.040);
+  col *= mix(1.0, sqrt(yc / max(yl, 0.0001)), uM.x);
 
-  // Деликатное плёночное зерно (убирает бандинг 8-битных градиентов)
-  float grain = (hash21(gl_FragCoord.xy + fract(uTime * 0.13) * 100.0) - 0.5) * mix(0.042, 0.022, uIsLight);
-  col = clamp(col + grain, 0.0, 1.0);
+  // Dither (треугольный шум) + film grain: монохромное, обновляется 24 раза в секунду.
+  vec2 s = vec2(uM.y * 1.31, uM.y * 2.17);
+  float nz = hash12(fc + s) + hash12(fc * 1.37 + s.yx + 11.0) - 1.0;
+  col += nz * uQ.w;
 
-  gl_FragColor = vec4(col, 1.0);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
 
-function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader {
-  const sh = gl.createShader(type)!;
-  gl.shaderSource(sh, src);
-  gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-    const info = gl.getShaderInfoLog(sh) || "Shader compile error";
-    gl.deleteShader(sh);
-    throw new Error(info);
+const TAU = Math.PI * 2;
+/** Потолок пикселей буфера: на 4K-мониторах держим заливку в разумных пределах. */
+const MAX_PIXELS = 2_400_000;
+
+/* Слоты параметров сцены. */
+const WARP = 0;
+const FREQ = 1;
+const SPEED = 2;
+const LDENS = 3;
+const LAMT = 4;
+const GLOW = 5;
+const SPEC = 6;
+const BUMP = 7;
+const HUEB = 8;
+const P_N = 9;
+
+//                       warp  freq  speed ldens lamt  glow  spec  bump  hueB°
+const SCENE_PARAMS: readonly (readonly number[])[] = [
+  /* 0: obsidian */ [1.0, 1.0, 1.0, 12, 0.15, 0.95, 0.6, 0.5, 42],
+  /* 1: silk     */ [1.35, 0.78, 0.8, 10, 0.0, 1.0, 0.95, 0.8, 72],
+  /* 2: contour  */ [0.85, 1.3, 1.15, 26, 0.2, 0.6, 0.4, 0.38, -38],
+];
+
+/** Скорость каждой фазы, рад/с (при speed=1). Периоды ≈ 57…134 с — «медленная жидкость». */
+const PHASE_RATE: readonly number[] = [0.11, 0.083, 0.061, 0.047];
+
+/**
+ * Палитра в OKLCH — одинаковая воспринимаемая яркость при любом акценте,
+ * поэтому контраст текста не зависит от выбранного оттенка.
+ * Колонки: L(dark), L(light), C(dark), C(light), источник оттенка (0 акцент, 1 акцент+hueB, 2 акцент−14°), масштаб хромы по акценту.
+ */
+const PAL: readonly (readonly number[])[] = [
+  /* base      */ [0.125, 0.975, 0.02, 0.01, 0, 0],
+  /* body      */ [0.205, 0.915, 0.034, 0.022, 0, 0],
+  /* glow A    */ [0.4, 0.86, 0.115, 0.065, 0, 1],
+  /* glow B    */ [0.355, 0.88, 0.095, 0.055, 1, 1],
+  /* highlight */ [0.66, 1.0, 0.045, 0.0, 2, 0],
+  /* lines     */ [0.64, 0.6, 0.06, 0.05, 0, 1],
+];
+
+interface ParallelCompileExt {
+  readonly COMPLETION_STATUS_KHR: number;
+}
+
+function ema(dt: number, tau: number): number {
+  return dt <= 0 ? 1 : 1 - Math.exp(-dt / tau);
+}
+
+/** Сглаживание с «защёлкой»: за конечное время значение достигает цели точно, и тогда пересчёты прекращаются. */
+function settle(x: number, target: number, k: number): number {
+  const d = target - x;
+  return d < 0.0005 && d > -0.0005 ? target : x + d * k;
+}
+
+function clamp01(v: number): number {
+  return v > 0 ? (v < 1 ? v : 1) : 0; // NaN → 0
+}
+
+function srgbToLinear(c255: number): number {
+  const c = clamp01(c255 / 255);
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(x: number): number {
+  const c = x < 0 ? 0 : x > 1 ? 1 : x;
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
+/** Извлекает (hueDeg, chroma) в OKLCH из sRGB 0..255 без аллокаций (пишет в out[0], out[1]). */
+function rgbToOklchHC(r255: number, g255: number, b255: number, out: Float32Array): void {
+  const r = srgbToLinear(r255);
+  const g = srgbToLinear(g255);
+  const b = srgbToLinear(b255);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const C = Math.hypot(a, bb);
+  let H = (Math.atan2(bb, a) * 180) / Math.PI;
+  if (H < 0) H += 360;
+  out[0] = H;
+  out[1] = C;
+}
+
+/** OKLCH → sRGB (0..1) прямо в слот Float32Array. */
+function oklchToSrgb(out: Float32Array, o: number, L: number, C: number, hDeg: number): void {
+  const h = (hDeg * Math.PI) / 180;
+  const a = C * Math.cos(h);
+  const b = C * Math.sin(h);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  out[o] = linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  out[o + 1] = linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  out[o + 2] = linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+}
+
+class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
+  private canvas: HTMLCanvasElement | null;
+  private gl: WebGL2RenderingContext | null = null;
+  private program: WebGLProgram | null = null;
+  private vao: WebGLVertexArrayObject | null = null;
+  private vbo: WebGLBuffer | null = null;
+  private parallel: ParallelCompileExt | null = null;
+
+  private linked = false;
+  private failed = false;
+  private lost = false;
+
+  private uRes: WebGLUniformLocation | null = null;
+  private uV: WebGLUniformLocation | null = null;
+  private uPal: WebGLUniformLocation | null = null;
+
+  private bw = 0;
+  private bh = 0;
+  private sizeDirty = true;
+
+  /* ─── преаллоцированное состояние (0 аллокаций в render) ─── */
+  private sceneIndex = 0;
+  private readonly phase = new Float32Array([1.3, 4.1, 2.2, 5.0]);
+  private readonly cur = new Float32Array(P_N);
+  private readonly aud = new Float32Array(4);
+  private readonly pal = new Float32Array(18);
+  /** Единый блок uniform-ов (5 × vec4): заполняется на месте, уходит одним uniform4fv. */
+  private readonly uni = new Float32Array(20);
+  private readonly tmpHC = new Float32Array(2);
+  private palDirty = true;
+  private pkHue = -1;
+  private pkChroma = -1;
+  private pkDm = -1;
+  private pkHueB = -1e9;
+  private dm = 1;
+  private hue = 285;
+  private chroma = 0.1;
+  private grainT = 0;
+  private seeded = false;
+  private ptrX = 0;
+  private ptrY = 0;
+  private impulseBoost = 0;
+
+  constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
+    this.canvas = canvas;
+    this.gl = gl;
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile") as ParallelCompileExt | null;
+    canvas.addEventListener("webglcontextlost", this.handleLost, false);
+    canvas.addEventListener("webglcontextrestored", this.handleRestored, false);
+    if (!this.buildGL(gl)) {
+      this.failed = true;
+    }
   }
-  return sh;
+
+  resize(width: number, height: number, dpr: number): void {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    let s = dpr;
+    const px = width * height * s * s;
+    if (px > MAX_PIXELS) s *= Math.sqrt(MAX_PIXELS / px);
+    const bw = Math.max(2, Math.round(width * s));
+    const bh = Math.max(2, Math.round(height * s));
+    if (bw === this.bw && bh === this.bh) return;
+    this.bw = bw;
+    this.bh = bh;
+    canvas.width = bw;
+    canvas.height = bh;
+    this.sizeDirty = true;
+  }
+
+  nextMode(dir = 1): number {
+    const len = SCENE_PARAMS.length;
+    this.sceneIndex = (((this.sceneIndex + dir) % len) + len) % len;
+    return this.sceneIndex;
+  }
+
+  impulse(_nx: number, _ny: number, _u: number, _v: number, power: number): void {
+    const p = clamp01(power);
+    if (p > this.impulseBoost) this.impulseBoost = p;
+  }
+
+  render(
+    dtIn: number,
+    _elapsed: number,
+    audio: AudioFrame,
+    input: InputFrame,
+    palette: SmoothPaletteState,
+    opts: SceneRenderOptions
+  ): void {
+    const gl = this.gl;
+    if (!gl || this.lost || this.failed || this.bw === 0) return;
+    if (!this.ensureProgram(gl)) return;
+    this.simulate(dtIn, audio, input, palette, opts);
+    this.draw(gl);
+  }
+
+  dispose(): void {
+    const canvas = this.canvas;
+    const gl = this.gl;
+    if (canvas) {
+      canvas.removeEventListener("webglcontextlost", this.handleLost, false);
+      canvas.removeEventListener("webglcontextrestored", this.handleRestored, false);
+    }
+    if (gl) {
+      if (!gl.isContextLost()) {
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        gl.useProgram(null);
+        if (this.program) gl.deleteProgram(this.program);
+        if (this.vbo) gl.deleteBuffer(this.vbo);
+        if (this.vao) gl.deleteVertexArray(this.vao);
+      }
+      if (canvas) {
+        canvas.width = 1;
+        canvas.height = 1;
+      }
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+    this.program = null;
+    this.vbo = null;
+    this.vao = null;
+    this.gl = null;
+    this.canvas = null;
+    this.parallel = null;
+    this.linked = false;
+  }
+
+  /* ─────────────────────── GPU-ресурсы ─────────────────────── */
+
+  private readonly handleLost = (e: Event): void => {
+    e.preventDefault();
+    this.lost = true;
+    this.linked = false;
+    this.program = null;
+    this.vbo = null;
+    this.vao = null;
+  };
+
+  private readonly handleRestored = (): void => {
+    const gl = this.gl;
+    if (!gl) return;
+    this.lost = false;
+    this.sizeDirty = true;
+    this.buildGL(gl);
+  };
+
+  private buildGL(gl: WebGL2RenderingContext): boolean {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    const prog = gl.createProgram();
+    const vbo = gl.createBuffer();
+    const vao = gl.createVertexArray();
+    if (!vs || !fs || !prog || !vbo || !vao) return false;
+
+    gl.shaderSource(vs, VERT);
+    gl.shaderSource(fs, FRAG);
+    gl.compileShader(vs);
+    gl.compileShader(fs);
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+
+    // Один «большой» треугольник вместо квада: нет диагонального шва и лишних вершин.
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    gl.disable(gl.DITHER);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+
+    this.program = prog;
+    this.vbo = vbo;
+    this.vao = vao;
+    this.linked = false;
+    return true;
+  }
+
+  private ensureProgram(gl: WebGL2RenderingContext): boolean {
+    if (this.linked) return true;
+    const prog = this.program;
+    if (!prog) return false;
+    if (this.parallel && !gl.getProgramParameter(prog, this.parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      this.failed = true;
+      return false;
+    }
+    gl.useProgram(prog);
+    this.uRes = gl.getUniformLocation(prog, "uRes");
+    this.uV = gl.getUniformLocation(prog, "uV");
+    this.uPal = gl.getUniformLocation(prog, "uPal");
+    this.linked = true;
+    this.sizeDirty = true;
+    this.palDirty = true;
+    return true;
+  }
+
+  /* ─────────────────────── симуляция ─────────────────────── */
+
+  private simulate(
+    dtIn: number,
+    audio: AudioFrame,
+    input: InputFrame,
+    palette: SmoothPaletteState,
+    opts: SceneRenderOptions
+  ): void {
+    const snap = dtIn <= 0 || !this.seeded;
+    this.seeded = true;
+    const dt = dtIn > 0.1 ? 0.1 : dtIn < 0 ? 0 : dtIn;
+    const cur = this.cur;
+    const aud = this.aud;
+    const sc = SCENE_PARAMS[this.sceneIndex] ?? SCENE_PARAMS[0];
+
+    const k = snap ? 1 : ema(dt, 1.1);
+    for (let i = 0; i < P_N; i++) cur[i] = settle(cur[i], sc[i], k);
+
+    // Извлекаем акцентный оттенок и хрому из текущей палитры темы (OKLCH).
+    rgbToOklchHC(palette.primary.r, palette.primary.g, palette.primary.b, this.tmpHC);
+    if (this.tmpHC[1] < 0.025) {
+      rgbToOklchHC(palette.accent.r, palette.accent.g, palette.accent.b, this.tmpHC);
+    }
+    const targetHue = this.tmpHC[1] >= 0.02 ? this.tmpHC[0] : 285;
+    const targetChroma = Math.min(0.26, Math.max(0.04, this.tmpHC[1] >= 0.02 ? this.tmpHC[1] : 0.1));
+    const targetDark = clamp01(1 - palette.isLightMix);
+
+    const kt = snap ? 1 : ema(dt, 0.55);
+    this.dm = settle(this.dm, targetDark, kt);
+    this.chroma = settle(this.chroma, targetChroma, kt);
+    const dh = ((((targetHue - this.hue) % 360) + 540) % 360) - 180;
+    this.hue = dh < 0.01 && dh > -0.01 ? targetHue : (this.hue + dh * kt + 360) % 360;
+
+    // Аудио: быстрая атака, медленный release — фон «дышит», а не дёргается.
+    const stageGain = opts.variant === "stage" ? 1.15 : 1.0;
+    const target0 = clamp01(Math.max(audio.bass, audio.sub * 0.88, this.impulseBoost * 0.65) * stageGain);
+    const target1 = clamp01(audio.mid * stageGain);
+    const target2 = clamp01(audio.high * stageGain);
+    const target3 = clamp01(
+      Math.max(audio.beatPower, audio.pulse * 0.85, audio.beat ? 0.9 : 0, this.impulseBoost) * stageGain
+    );
+    this.impulseBoost *= Math.exp(-dt * 4.5);
+    if (this.impulseBoost < 0.002) this.impulseBoost = 0;
+
+    aud[0] = settle(aud[0], target0, ema(dt, target0 > aud[0] ? 0.07 : 0.5));
+    aud[1] = settle(aud[1], target1, ema(dt, target1 > aud[1] ? 0.12 : 0.65));
+    aud[2] = settle(aud[2], target2, ema(dt, target2 > aud[2] ? 0.05 : 0.35));
+    aud[3] = settle(aud[3], target3, ema(dt, target3 > aud[3] ? 0.04 : 0.3));
+
+    // Мягкий параллакс от указателя/наклона.
+    const targetPtrX = ((input.nx * 0.08) * input.presence + input.tiltX * 0.06);
+    const targetPtrY = ((input.ny * 0.08) * input.presence + input.tiltY * 0.06);
+    const kp = snap ? 1 : ema(dt, 0.35);
+    this.ptrX = settle(this.ptrX, targetPtrX, kp);
+    this.ptrY = settle(this.ptrY, targetPtrY, kp);
+
+    // Фазы: музыка меняет скорость интеграла → движение остаётся непрерывным.
+    const speed = cur[SPEED] * (1 + 0.85 * aud[1] + 0.45 * aud[0]);
+    const ph = this.phase;
+    for (let i = 0; i < 4; i++) ph[i] = (ph[i] + PHASE_RATE[i] * speed * dt) % TAU;
+
+    this.grainT = (this.grainT + dt) % 40;
+
+    // Палитра пересчитывается и загружается в GPU только пока тема/акцент/сцена реально «едут».
+    const hueB = cur[HUEB];
+    if (this.hue !== this.pkHue || this.chroma !== this.pkChroma || this.dm !== this.pkDm || hueB !== this.pkHueB) {
+      this.pkHue = this.hue;
+      this.pkChroma = this.chroma;
+      this.pkDm = this.dm;
+      this.pkHueB = hueB;
+      this.buildPalette(hueB);
+      this.palDirty = true;
+    }
+  }
+
+  private buildPalette(hueB: number): void {
+    const dm = this.dm;
+    const kc = Math.min(1.2, Math.max(0.45, this.chroma / 0.13));
+    const pal = this.pal;
+    for (let i = 0; i < 6; i++) {
+      const d = PAL[i];
+      const L = d[1] + (d[0] - d[1]) * dm;
+      let C = d[3] + (d[2] - d[3]) * dm;
+      if (d[5] > 0) C *= kc;
+      const src = d[4];
+      const h = src === 0 ? this.hue : src === 1 ? this.hue + hueB : this.hue - 14;
+      oklchToSrgb(pal, i * 3, L, C, h);
+    }
+  }
+
+  private draw(gl: WebGL2RenderingContext): void {
+    if (this.sizeDirty) {
+      gl.viewport(0, 0, this.bw, this.bh);
+      gl.uniform2f(this.uRes, this.bw, this.bh);
+      this.sizeDirty = false;
+    }
+    const ph = this.phase;
+    const cur = this.cur;
+    const aud = this.aud;
+    const dm = this.dm;
+    const treble = aud[2];
+    const u = this.uni;
+
+    u[0] = ph[0];
+    u[1] = ph[1];
+    u[2] = ph[2];
+    u[3] = ph[3];
+    u[4] = cur[WARP] * (1 + 0.1 * aud[0]);
+    u[5] = cur[FREQ];
+    u[6] = cur[BUMP];
+    u[7] = cur[LDENS];
+    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.9 * treble);
+    u[9] = cur[GLOW];
+    u[10] = cur[SPEC] * (1 + 0.7 * treble);
+    u[11] = 0.012 + 0.012 * dm;
+    u[12] = aud[0];
+    u[13] = aud[1];
+    u[14] = treble;
+    u[15] = aud[3];
+    u[16] = dm;
+    u[17] = Math.floor(this.grainT * 24);
+    u[18] = this.ptrX;
+    u[19] = this.ptrY;
+
+    gl.uniform4fv(this.uV, u);
+    if (this.palDirty) {
+      gl.uniform3fv(this.uPal, this.pal);
+      this.palDirty = false;
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
+function createMesh2DFallback(canvas: HTMLCanvasElement): DynamicSceneEngine {
+  const ctx = canvas.getContext("2d");
+  let w = 1;
+  let h = 1;
+  let mode = 0;
+
+  return {
+    resize(width, height, dpr) {
+      w = Math.max(1, Math.round(width * dpr));
+      h = Math.max(1, Math.round(height * dpr));
+      canvas.width = w;
+      canvas.height = h;
+    },
+    nextMode(dir = 1) {
+      mode = (((mode + dir) % 3) + 3) % 3;
+      return mode;
+    },
+    render(_dt, elapsed, audio, _input, palette) {
+      if (!ctx) return;
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, `rgb(${Math.round(palette.bg.r)},${Math.round(palette.bg.g)},${Math.round(palette.bg.b)})`);
+      g.addColorStop(1, `rgb(${Math.round(palette.bgAlt.r)},${Math.round(palette.bgAlt.g)},${Math.round(palette.bgAlt.b)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      const cx = w * (0.3 + Math.sin(elapsed * 0.25) * 0.14);
+      const cy = h * (0.35 + Math.cos(elapsed * 0.22) * 0.12);
+      const r = Math.max(w, h) * (0.55 + audio.bass * 0.12);
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(
+        0,
+        `rgba(${Math.round(palette.primary.r)},${Math.round(palette.primary.g)},${Math.round(palette.primary.b)},${(0.32 + audio.beatPower * 0.15).toFixed(3)})`
+      );
+      rg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    },
+    dispose() {
+      ctx?.clearRect(0, 0, w, h);
+    },
+  };
 }
 
 export function createMeshEngine(canvas: HTMLCanvasElement): DynamicSceneEngine {
-  const gl =
-    canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }) ||
-    canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" });
-
-  if (!gl) {
-    const ctx2d = canvas.getContext("2d");
-    return {
-      resize(w, h, dpr) {
-        canvas.width = Math.max(2, Math.round(w * dpr));
-        canvas.height = Math.max(2, Math.round(h * dpr));
-      },
-      render(_dt, elapsed, audio, _input, pal) {
-        if (!ctx2d) return;
-        const { width: w, height: h } = canvas;
-        const r = Math.max(w, h) * (0.58 + audio.bass * 0.08);
-        ctx2d.fillStyle = `rgb(${pal.bg.r | 0},${pal.bg.g | 0},${pal.bg.b | 0})`;
-        ctx2d.fillRect(0, 0, w, h);
-        const cx = w * (0.5 + 0.25 * Math.cos(elapsed * 0.35));
-        const cy = h * (0.5 + 0.22 * Math.sin(elapsed * 0.28));
-        const g = ctx2d.createRadialGradient(cx, cy, 0, cx, cy, r);
-        g.addColorStop(0, `rgba(${pal.primary.r | 0},${pal.primary.g | 0},${pal.primary.b | 0},0.65)`);
-        g.addColorStop(1, "rgba(0,0,0,0)");
-        ctx2d.fillStyle = g;
-        ctx2d.fillRect(0, 0, w, h);
-      },
-      dispose() {},
-    };
-  }
-
-  const prog = gl.createProgram()!;
-  const vs = compileShader(gl, gl.VERTEX_SHADER, VS_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FS_SRC);
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(prog) || "Program link error");
-  }
-  gl.useProgram(prog);
-
-  const buf = gl.createBuffer()!;
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const aPos = gl.getAttribLocation(prog, "aPos");
-  gl.enableVertexAttribArray(aPos);
-  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-
-  const u = (name: string) => gl.getUniformLocation(prog, name);
-  const uRes = u("uRes");
-  const uPointer = u("uPointer");
-  const uTilt = u("uTilt");
-  const uTime = u("uTime");
-  const uSub = u("uSub");
-  const uBass = u("uBass");
-  const uMid = u("uMid");
-  const uHigh = u("uHigh");
-  const uBeat = u("uBeat");
-  const uScroll = u("uScroll");
-  const uIsLight = u("uIsLight");
-  const uHasRipples = u("uHasRipples");
-  const uBg = u("uBg");
-  const uBgAlt = u("uBgAlt");
-  const uPrimary = u("uPrimary");
-  const uSecondary = u("uSecondary");
-  const uAccent = u("uAccent");
-  const uRipples = u("uRipples[0]");
-
-  const rippleBuf = new Float32Array(16);
-  // 4-slot zero-alloc ripple ring buffer (u, v, age, power)
-  for (let i = 0; i < 4; i++) rippleBuf[i * 4 + 2] = 9;
-  let rippleIdx = 0;
-  let flowPhase = Math.random() * 18;
-  let beatStep = 0;
-
-  return {
-    resize(w, h, dpr) {
-      const cw = Math.max(2, Math.round(w * dpr));
-      const ch = Math.max(2, Math.round(h * dpr));
-      if (canvas.width !== cw || canvas.height !== ch) {
-        canvas.width = cw;
-        canvas.height = ch;
-        gl.viewport(0, 0, cw, ch);
-      }
-    },
-    impulse(_nx, _ny, pu, pv, power) {
-      const o = (rippleIdx++ & 3) * 4;
-      rippleBuf[o] = pu;
-      rippleBuf[o + 1] = 1 - pv;
-      rippleBuf[o + 2] = 0;
-      rippleBuf[o + 3] = Math.min(power, 2.2);
-    },
-    render(dt, _elapsed, audio, input, pal) {
-      if (gl.isContextLost()) return;
-      const safeDt = Math.min(dt, 0.06);
-      flowPhase = (flowPhase + safeDt * (0.42 + audio.mid * 0.58 + audio.energy * 0.42 + audio.pulse * 0.28)) % 1024;
-
-      if (audio.beat && audio.beatPower > 0.42) {
-        beatStep++;
-        const o = (rippleIdx++ & 3) * 4;
-        rippleBuf[o] = 0.5 + 0.16 * Math.sin(beatStep * 2.39996);
-        rippleBuf[o + 1] = 0.5 + 0.12 * Math.cos(beatStep * 1.73205);
-        rippleBuf[o + 2] = 0;
-        rippleBuf[o + 3] = 0.18 + audio.beatPower * 0.34;
-      }
-
-      let hasActive = 0;
-      for (let i = 0; i < 4; i++) {
-        const o = i * 4;
-        rippleBuf[o + 2] += safeDt;
-        if (rippleBuf[o + 3] > 0.002 && rippleBuf[o + 2] < 3.0) hasActive = 1;
-      }
-
-      gl.useProgram(prog);
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform2f(uPointer, input.u, 1 - input.v);
-      gl.uniform2f(uTilt, input.tiltX, input.tiltY);
-      gl.uniform1f(uTime, flowPhase);
-      gl.uniform1f(uSub, audio.sub);
-      gl.uniform1f(uBass, audio.bass);
-      gl.uniform1f(uMid, audio.mid);
-      gl.uniform1f(uHigh, audio.high);
-      gl.uniform1f(uBeat, audio.pulse);
-      gl.uniform1f(uScroll, input.scrollOffset);
-      gl.uniform1f(uIsLight, pal.isLightMix);
-      gl.uniform1f(uHasRipples, hasActive);
-      gl.uniform3f(uBg, pal.bg.r / 255, pal.bg.g / 255, pal.bg.b / 255);
-      gl.uniform3f(uBgAlt, pal.bgAlt.r / 255, pal.bgAlt.g / 255, pal.bgAlt.b / 255);
-      gl.uniform3f(uPrimary, pal.primary.r / 255, pal.primary.g / 255, pal.primary.b / 255);
-      gl.uniform3f(uSecondary, pal.secondary.r / 255, pal.secondary.g / 255, pal.secondary.b / 255);
-      gl.uniform3f(uAccent, pal.accent.r / 255, pal.accent.g / 255, pal.accent.b / 255);
-      if (hasActive) gl.uniform4fv(uRipples, rippleBuf);
-
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    },
-    dispose() {
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
-    },
-  };
+  const gl = canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    premultipliedAlpha: false,
+    preserveDrawingBuffer: false,
+    powerPreference: "low-power",
+    failIfMajorPerformanceCaveat: false,
+  });
+  if (!gl) return createMesh2DFallback(canvas);
+  return new ObsidianLiquidMeshEngine(canvas, gl);
 }
