@@ -92,6 +92,23 @@ export function weeklyMatrix(sessions: Session[], from: number, to: number): num
   return matrix;
 }
 
+/** Извлекает почасовой (24) и недельный (7) массивы из матрицы 7×24 за один проход. */
+export function sumsFromWeeklyMatrix(matrix: number[][]): { hourly: number[]; weekdaySec: number[] } {
+  const hourly = new Array<number>(24).fill(0);
+  const weekdaySec = new Array<number>(7).fill(0);
+  for (let d = 0; d < 7; d++) {
+    const row = matrix[d];
+    let daySum = 0;
+    for (let h = 0; h < 24; h++) {
+      const v = row[h] ?? 0;
+      daySum += v;
+      hourly[h] += v;
+    }
+    weekdaySec[d] = daySum;
+  }
+  return { hourly, weekdaySec };
+}
+
 export function weekdayIndex(ts: number): number {
   return (new Date(ts).getDay() + 6) % 7;
 }
@@ -109,9 +126,9 @@ export const PARTS: { id: PartOfDay; label: string; hours: string }[] = [
 ];
 
 export function partOfHour(hour: number): PartOfDay {
-  if (hour >= 5 && hour < 12) return "morning";
-  if (hour >= 12 && hour < 17) return "day";
-  if (hour >= 17 && hour < 22) return "evening";
+  if (hour >= 6 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 18) return "day";
+  if (hour >= 18 && hour <= 23) return "evening";
   return "night";
 }
 

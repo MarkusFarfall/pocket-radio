@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   Award,
@@ -24,22 +24,21 @@ import { cn } from "../../utils/cn";
 import type { PlayEvent, Session, Station } from "../types";
 import { addCalendarDays, dayStart, secondsInRange, streakDays } from "../../lib/stats";
 import {
-   HEAT_LEVELS,
+  HEAT_LEVELS,
   WEEKDAYS,
   WEEKDAYS_SHORT,
   buildComparisons,
   buildHeatmap,
   buildPersona,
   partShares,
-  secondsByHour,
-  secondsByWeekday,
+  sumsFromWeeklyMatrix,
   weeklyMatrix,
+  type Heatmap,
+  type PartShare,
 } from "../../lib/statsInsights";
 import { Cover } from "../ui/Cover";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, useCountUp } from "../ui/primitives";
 import { KIND_LABEL, fmtBytes, fmtDuration, plural } from "../util";
-
-const StatsRecharts = lazy(() => import("./StatsRecharts").then((m) => ({ default: m.StatsRecharts })));
 
 type Period = "7" | "30" | "90" | "365" | "all";
 type Metric = "time" | "sessions" | "stations" | "offline" | "traffic";
@@ -172,6 +171,238 @@ function Kpi({
   );
 }
 
+const DayPulseCard = memo(function DayPulseCard({
+  hourly,
+  parts,
+  maxHourSec,
+}: {
+  hourly: number[];
+  parts: PartShare[];
+  maxHourSec: number;
+}) {
+  const [selectedHour, setSelectedHour] = useState<number | null>(null);
+  return (
+    <Card
+      title="Пульс суток (0:00 – 23:00)"
+      hint={
+        selectedHour != null
+          ? `${String(selectedHour).padStart(2, "0")}:00–${String((selectedHour + 1) % 24).padStart(2, "0")}:00 · ${fmtDuration(hourly[selectedHour] ?? 0, true)}`
+          : "Распределение времени по частям дня и каждому часу суток"
+      }
+      i={4}
+    >
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {parts.map((pt) => (
+          <div key={pt.id} className="rounded-2xl bg-surface-2 p-2.5">
+            <div className="flex items-center justify-between text-[0.68rem] font-semibold text-muted">
+              <span>{pt.label}</span>
+              <span className="tnum">{pt.hours}</span>
+            </div>
+            <div className="mt-1 font-display text-base font-bold tnum">{Math.round(pt.share)}%</div>
+            <div className="mt-0.5 text-[0.68rem] text-muted tnum">{fmtDuration(pt.seconds, true)}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 flex h-24 items-end gap-1" onMouseLeave={() => setSelectedHour(null)}>
+        {hourly.map((sec, h) => {
+          const pct = (sec / maxHourSec) * 100;
+          const active = selectedHour === h;
+          return (
+            <button
+              key={h}
+              type="button"
+              onMouseEnter={() => setSelectedHour(h)}
+              onClick={() => setSelectedHour(selectedHour === h ? null : h)}
+              aria-label={`${h}:00 — ${fmtDuration(sec, true)}`}
+              className="group flex h-full flex-1 flex-col justify-end"
+            >
+              <span
+                className={cn(
+                  "w-full rounded-t-[4px] transition-all",
+                  sec > 0 ? "bg-tint-strong" : "bg-surface-2",
+                  active ? "opacity-100 ring-2 ring-ink/30" : "opacity-80 group-hover:opacity-100"
+                )}
+                style={{ height: `${sec > 0 ? Math.max(8, pct) : 5}%` }}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex justify-between text-[0.65rem] font-semibold text-muted tnum">
+        <span>00:00</span>
+        <span>06:00</span>
+        <span>12:00</span>
+        <span>18:00</span>
+        <span>23:00</span>
+      </div>
+    </Card>
+  );
+});
+
+const YearHeatmapCard = memo(function YearHeatmapCard({ heatmap }: { heatmap: Heatmap }) {
+  const [selectedHeatCell, setSelectedHeatCell] = useState<{ day: number; seconds: number } | null>(null);
+  return (
+    <Card
+      title="Карта активности за год"
+      hint={
+        selectedHeatCell
+          ? `${new Date(selectedHeatCell.day).toLocaleDateString("ru", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })} — ${selectedHeatCell.seconds > 0 ? fmtDuration(selectedHeatCell.seconds, true) : "без прослушиваний"}`
+          : `53 недели · ${heatmap.activeDays} ${plural(heatmap.activeDays, "активный день", "активных дня", "активных дней")} (от 5 минут) · пик ${fmtDuration(heatmap.maxSeconds, true)}`
+      }
+      i={5}
+      right={
+        <div className="flex items-center gap-1.5 text-[0.68rem] font-semibold text-muted">
+          <span>Меньше</span>
+          {[0, 1, 2, 3, 4].map((lvl) => (
+            <i
+              key={lvl}
+              className="h-3 w-3 rounded-[3px]"
+              style={{
+                background:
+                  lvl === 0
+                    ? "var(--surface-2)"
+                    : `color-mix(in oklab, var(--tint-strong) ${lvl * 25}%, var(--surface-2))`,
+              }}
+            />
+          ))}
+          <span>Больше</span>
+        </div>
+      }
+    >
+      <div className="-mx-1 overflow-x-auto px-1 pb-1 no-scrollbar" onMouseLeave={() => setSelectedHeatCell(null)}>
+        <div className="min-w-[44rem]">
+          <div className="relative mb-1.5 h-4 text-[0.65rem] font-semibold text-muted">
+            {heatmap.months.map((m) => (
+              <span
+                key={`${m.index}-${m.label}`}
+                className="absolute capitalize"
+                style={{ left: `${(m.index / heatmap.columns.length) * 100}%` }}
+              >
+                {m.label}
+              </span>
+            ))}
+          </div>
+
+          <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
+            {heatmap.columns.flatMap((col) =>
+              col.map((cell) => {
+                if (cell.level === null) {
+                  return <i key={cell.day} className="aspect-square rounded-[4px] opacity-0" />;
+                }
+                const active = selectedHeatCell?.day === cell.day;
+                return (
+                  <button
+                    key={cell.day}
+                    type="button"
+                    onMouseEnter={() => setSelectedHeatCell({ day: cell.day, seconds: cell.seconds })}
+                    onClick={() =>
+                      setSelectedHeatCell(
+                        selectedHeatCell?.day === cell.day ? null : { day: cell.day, seconds: cell.seconds }
+                      )
+                    }
+                    aria-label={`${new Date(cell.day).toLocaleDateString("ru")} — ${fmtDuration(cell.seconds, true)}`}
+                    className={cn(
+                      "aspect-square rounded-[4px] transition-transform",
+                      active && "scale-125 ring-1 ring-ink"
+                    )}
+                    style={{
+                      background:
+                        cell.level === 0
+                          ? "var(--surface-2)"
+                          : `color-mix(in oklab, var(--tint-strong) ${cell.level * 25}%, var(--surface-2))`,
+                    }}
+                  />
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-3 text-[0.68rem] text-muted">
+        {HEAT_LEVELS.map((hl) => (
+          <span key={hl.level} className="inline-flex items-center gap-1">
+            <i
+              className="h-2.5 w-2.5 rounded-[3px]"
+              style={{ background: `color-mix(in oklab, var(--tint-strong) ${hl.level * 25}%, var(--surface-2))` }}
+            />
+            {hl.label}
+          </span>
+        ))}
+      </div>
+    </Card>
+  );
+});
+
+const WeekMatrixCard = memo(function WeekMatrixCard({
+  matrix,
+  matrixMax,
+}: {
+  matrix: number[][];
+  matrixMax: number;
+}) {
+  const [selectedMatrixCell, setSelectedMatrixCell] = useState<{ d: number; h: number } | null>(null);
+  return (
+    <Card
+      title="Тепловая матрица недели"
+      hint={
+        selectedMatrixCell
+          ? `${WEEKDAYS[selectedMatrixCell.d]}, ${String(selectedMatrixCell.h).padStart(2, "0")}:00 — ${fmtDuration(
+              matrix[selectedMatrixCell.d][selectedMatrixCell.h],
+              true
+            )}`
+          : "Наведите на клетку, чтобы увидеть активность в конкретный день и час"
+      }
+      i={6}
+    >
+      <div
+        className="grid min-w-0 grid-cols-[1.5rem_1fr] gap-x-1.5 gap-y-[3px] sm:gap-x-2"
+        aria-label="Когда вы слушаете: день недели и час"
+        onMouseLeave={() => setSelectedMatrixCell(null)}
+      >
+        {matrix.map((row, d) => (
+          <div key={d} className="contents">
+            <span className="self-center text-[0.64rem] font-bold text-muted">{WEEKDAYS_SHORT[d]}</span>
+            <div className="grid min-w-0 gap-[2px] sm:gap-[3px]" style={{ gridTemplateColumns: "repeat(24, minmax(0, 1fr))" }}>
+              {row.map((v: number, h: number) => {
+                const isSel = selectedMatrixCell?.d === d && selectedMatrixCell?.h === h;
+                return (
+                  <button
+                    key={h}
+                    type="button"
+                    onMouseEnter={() => setSelectedMatrixCell({ d, h })}
+                    onClick={() => setSelectedMatrixCell(isSel ? null : { d, h })}
+                    aria-label={`${WEEKDAYS[d]} ${h}:00 · ${fmtDuration(v, true)}`}
+                    className={cn("aspect-square rounded-[2px] sm:rounded-[3px]", isSel && "ring-1 ring-ink")}
+                    style={{
+                      background: v
+                        ? `color-mix(in oklab, var(--tint-strong) ${18 + (v / matrixMax) * 82}%, var(--surface-2))`
+                        : "var(--surface-2)",
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <span />
+        <div className="mt-1 flex justify-between text-[0.62rem] font-semibold text-muted tnum">
+          <span>0</span>
+          <span>6</span>
+          <span>12</span>
+          <span>18</span>
+          <span>23</span>
+        </div>
+      </div>
+    </Card>
+  );
+});
+
 export interface StatsProps {
   sessions: Session[];
   events: PlayEvent[];
@@ -191,10 +422,6 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
 
   const [cat, setCat] = useState<Cat>("genre");
   const [selectedCatKey, setSelectedCatKey] = useState<string | null>(null);
-
-  const [selectedHour, setSelectedHour] = useState<number | null>(null);
-  const [selectedMatrixCell, setSelectedMatrixCell] = useState<{ d: number; h: number } | null>(null);
-  const [selectedHeatCell, setSelectedHeatCell] = useState<{ day: number; seconds: number } | null>(null);
 
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>("all");
   const [sessionQuery, setSessionQuery] = useState("");
@@ -435,11 +662,10 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
     return { curVals, prevVals, movingAvg, cumCur, cumPrev, avgVal, peakIdx, maxBar, maxCum, maxSplit };
   }, [buckets, metric, period]);
 
-  // Почасовая и недельная аналитика через точный движок statsInsights.ts
+  // Почасовая и недельная аналитика за один проход через weeklyMatrix
   const rawPeriodSessions = useMemo(() => curSessions.map((x) => x.s), [curSessions]);
-  const hourly = useMemo(() => secondsByHour(rawPeriodSessions, rangeStart, rangeEnd), [rawPeriodSessions, rangeStart, rangeEnd]);
-  const weekdaySec = useMemo(() => secondsByWeekday(rawPeriodSessions, rangeStart, rangeEnd), [rawPeriodSessions, rangeStart, rangeEnd]);
   const matrix = useMemo(() => weeklyMatrix(rawPeriodSessions, rangeStart, rangeEnd), [rawPeriodSessions, rangeStart, rangeEnd]);
+  const { hourly, weekdaySec } = useMemo(() => sumsFromWeeklyMatrix(matrix), [matrix]);
   const parts = useMemo(() => partShares(hourly), [hourly]);
 
   const maxHourSec = Math.max(...hourly, 1);
@@ -807,15 +1033,29 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
             <Kpi label="Трафик эфира" value={fmtBytes(trafficBytes)} sub="оценка по битрейту" i={7} />
           </div>
 
-          {/* ИНТЕРАКТИВНЫЕ ГРАФИКИ RECHARTS (ЛЕНИВЫЙ ЧАНК) */}
-          <Suspense fallback={<div className="card h-[288px] animate-pulse bg-surface-2/40" aria-hidden="true" />}>
-            <StatsRecharts
-              buckets={buckets}
-              slices={categoryStats.map((c) => ({ name: c.name, value: c.sec }))}
-            />
-          </Suspense>
+          {/* БЫСТРАЯ НАВИГАЦИЯ ПО РАЗДЕЛАМ */}
+          <nav aria-label="Разделы статистики" className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["#stats-dynamics", "Динамика"],
+                ["#stats-rhythm", "Ритм"],
+                ["#stats-stations", "Станции и жанры"],
+                ["#stats-heatmap", "Карта года"],
+                ["#stats-history", "История"],
+              ] as const
+            ).map(([href, label]) => (
+              <a
+                key={href}
+                href={href}
+                className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-muted transition hover:border-tint/40 hover:text-ink"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
 
           {/* ИНТЕРАКТИВНЫЙ ЦЕНТР ДИНАМИКИ */}
+          <div id="stats-dynamics" className="scroll-mt-4">
           <Card
             title="Динамика прослушивания"
             hint="Переключайте показатель и режим графика; наведите или нажмите на столбец, чтобы изучить конкретный день"
@@ -1192,64 +1432,11 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
               <span className="tnum">{buckets[buckets.length - 1]?.shortLabel}</span>
             </div>
           </Card>
+          </div>
 
           {/* СУТОЧНЫЙ ПРОФИЛЬ И ДНИ НЕДЕЛИ */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card
-              title="Пульс суток (0:00 – 23:00)"
-              hint={
-                selectedHour != null
-                  ? `${String(selectedHour).padStart(2, "0")}:00–${String((selectedHour + 1) % 24).padStart(2, "0")}:00 · ${fmtDuration(hourly[selectedHour] ?? 0, true)}`
-                  : "Распределение времени по частям дня и каждому часу суток"
-              }
-              i={4}
-            >
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {parts.map((pt) => (
-                  <div key={pt.id} className="rounded-2xl bg-surface-2 p-2.5">
-                    <div className="flex items-center justify-between text-[0.68rem] font-semibold text-muted">
-                      <span>{pt.label}</span>
-                      <span className="tnum">{pt.hours}</span>
-                    </div>
-                    <div className="mt-1 font-display text-base font-bold tnum">{Math.round(pt.share)}%</div>
-                    <div className="mt-0.5 text-[0.68rem] text-muted tnum">{fmtDuration(pt.seconds, true)}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-4 flex h-24 items-end gap-1" onMouseLeave={() => setSelectedHour(null)}>
-                {hourly.map((sec, h) => {
-                  const pct = (sec / maxHourSec) * 100;
-                  const active = selectedHour === h;
-                  return (
-                    <button
-                      key={h}
-                      type="button"
-                      onMouseEnter={() => setSelectedHour(h)}
-                      onClick={() => setSelectedHour(selectedHour === h ? null : h)}
-                      aria-label={`${h}:00 — ${fmtDuration(sec, true)}`}
-                      className="group flex h-full flex-1 flex-col justify-end"
-                    >
-                      <span
-                        className={cn(
-                          "w-full rounded-t-[4px] transition-all",
-                          sec > 0 ? "bg-tint-strong" : "bg-surface-2",
-                          active ? "opacity-100 ring-2 ring-ink/30" : "opacity-80 group-hover:opacity-100"
-                        )}
-                        style={{ height: `${sec > 0 ? Math.max(8, pct) : 5}%` }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-1.5 flex justify-between text-[0.65rem] font-semibold text-muted tnum">
-                <span>00:00</span>
-                <span>06:00</span>
-                <span>12:00</span>
-                <span>18:00</span>
-                <span>23:00</span>
-              </div>
-            </Card>
+          <div id="stats-rhythm" className="grid scroll-mt-4 gap-4 lg:grid-cols-2">
+            <DayPulseCard hourly={hourly} parts={parts} maxHourSec={maxHourSec} />
 
             <Card
               title="Баланс недели"
@@ -1283,7 +1470,7 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
           </div>
 
           {/* ЧТО ЗВУЧАЛО + ЛЮБИМЫЕ СТАНЦИИ С ДИНАМИКОЙ */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div id="stats-stations" className="grid scroll-mt-4 gap-4 lg:grid-cols-2">
             <Card title="Что звучало" hint="Нажмите на категорию, чтобы увидеть точное время и динамику" i={4}>
               <Segmented
                 ariaLabel="Разбивка прослушивания"
@@ -1428,155 +1615,13 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
           </div>
 
           {/* ИНТЕРАКТИВНАЯ КАРТА ГОДА (53 НЕДЕЛИ) */}
-          <Card
-            title="Карта активности за год"
-            hint={
-              selectedHeatCell
-                ? `${new Date(selectedHeatCell.day).toLocaleDateString("ru", {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })} — ${selectedHeatCell.seconds > 0 ? fmtDuration(selectedHeatCell.seconds, true) : "без прослушиваний"}`
-                : `53 недели · ${heatmap.activeDays} ${plural(heatmap.activeDays, "активный день", "активных дня", "активных дней")} (от 5 минут) · пик ${fmtDuration(heatmap.maxSeconds, true)}`
-            }
-            i={5}
-            right={
-              <div className="flex items-center gap-1.5 text-[0.68rem] font-semibold text-muted">
-                <span>Меньше</span>
-                {[0, 1, 2, 3, 4].map((lvl) => (
-                  <i
-                    key={lvl}
-                    className="h-3 w-3 rounded-[3px]"
-                    style={{
-                      background:
-                        lvl === 0
-                          ? "var(--surface-2)"
-                          : `color-mix(in oklab, var(--tint-strong) ${lvl * 25}%, var(--surface-2))`,
-                    }}
-                  />
-                ))}
-                <span>Больше</span>
-              </div>
-            }
-          >
-            <div className="-mx-1 overflow-x-auto px-1 pb-1 no-scrollbar" onMouseLeave={() => setSelectedHeatCell(null)}>
-              <div className="min-w-[44rem]">
-                {/* Подписи месяцев */}
-                <div className="relative mb-1.5 h-4 text-[0.65rem] font-semibold text-muted">
-                  {heatmap.months.map((m) => (
-                    <span
-                      key={`${m.index}-${m.label}`}
-                      className="absolute capitalize"
-                      style={{ left: `${(m.index / heatmap.columns.length) * 100}%` }}
-                    >
-                      {m.label}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
-                  {heatmap.columns.flatMap((col) =>
-                    col.map((cell) => {
-                      if (cell.level === null) {
-                        return <i key={cell.day} className="aspect-square rounded-[4px] opacity-0" />;
-                      }
-                      const active = selectedHeatCell?.day === cell.day;
-                      return (
-                        <button
-                          key={cell.day}
-                          type="button"
-                          onMouseEnter={() => setSelectedHeatCell({ day: cell.day, seconds: cell.seconds })}
-                          onClick={() =>
-                            setSelectedHeatCell(
-                              selectedHeatCell?.day === cell.day ? null : { day: cell.day, seconds: cell.seconds }
-                            )
-                          }
-                          aria-label={`${new Date(cell.day).toLocaleDateString("ru")} — ${fmtDuration(cell.seconds, true)}`}
-                          className={cn(
-                            "aspect-square rounded-[4px] transition-transform",
-                            active && "scale-125 ring-1 ring-ink"
-                          )}
-                          style={{
-                            background:
-                              cell.level === 0
-                                ? "var(--surface-2)"
-                                : `color-mix(in oklab, var(--tint-strong) ${cell.level * 25}%, var(--surface-2))`,
-                          }}
-                        />
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-3 text-[0.68rem] text-muted">
-              {HEAT_LEVELS.map((hl) => (
-                <span key={hl.level} className="inline-flex items-center gap-1">
-                  <i
-                    className="h-2.5 w-2.5 rounded-[3px]"
-                    style={{ background: `color-mix(in oklab, var(--tint-strong) ${hl.level * 25}%, var(--surface-2))` }}
-                  />
-                  {hl.label}
-                </span>
-              ))}
-            </div>
-          </Card>
+          <div id="stats-heatmap" className="scroll-mt-4">
+            <YearHeatmapCard heatmap={heatmap} />
+          </div>
 
           {/* ТЕПЛОВАЯ МАТРИЦА НЕДЕЛИ 7x24 + РЕКОРДЫ */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card
-              title="Тепловая матрица недели"
-              hint={
-                selectedMatrixCell
-                  ? `${WEEKDAYS[selectedMatrixCell.d]}, ${String(selectedMatrixCell.h).padStart(2, "0")}:00 — ${fmtDuration(
-                      matrix[selectedMatrixCell.d][selectedMatrixCell.h],
-                      true
-                    )}`
-                  : "Наведите на клетку, чтобы увидеть активность в конкретный день и час"
-              }
-              i={6}
-            >
-              <div
-                className="grid min-w-0 grid-cols-[1.5rem_1fr] gap-x-1.5 gap-y-[3px] sm:gap-x-2"
-                aria-label="Когда вы слушаете: день недели и час"
-                onMouseLeave={() => setSelectedMatrixCell(null)}
-              >
-                {matrix.map((row, d) => (
-                  <div key={d} className="contents">
-                    <span className="self-center text-[0.64rem] font-bold text-muted">{WEEKDAYS_SHORT[d]}</span>
-                    <div className="grid min-w-0 gap-[2px] sm:gap-[3px]" style={{ gridTemplateColumns: "repeat(24, minmax(0, 1fr))" }}>
-                      {row.map((v: number, h: number) => {
-                        const isSel = selectedMatrixCell?.d === d && selectedMatrixCell?.h === h;
-                        return (
-                          <button
-                            key={h}
-                            type="button"
-                            onMouseEnter={() => setSelectedMatrixCell({ d, h })}
-                            onClick={() => setSelectedMatrixCell(isSel ? null : { d, h })}
-                            aria-label={`${WEEKDAYS[d]} ${h}:00 · ${fmtDuration(v, true)}`}
-                            className={cn("aspect-square rounded-[2px] sm:rounded-[3px]", isSel && "ring-1 ring-ink")}
-                            style={{
-                              background: v
-                                ? `color-mix(in oklab, var(--tint-strong) ${18 + (v / matrixMax) * 82}%, var(--surface-2))`
-                                : "var(--surface-2)",
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-                <span />
-                <div className="mt-1 flex justify-between text-[0.62rem] font-semibold text-muted tnum">
-                  <span>0</span>
-                  <span>6</span>
-                  <span>12</span>
-                  <span>18</span>
-                  <span>23</span>
-                </div>
-              </div>
-            </Card>
+            <WeekMatrixCard matrix={matrix} matrixMax={matrixMax} />
 
             <Card title="Личные рекорды" hint="Максимумы за выбранный период" i={7}>
               <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 [&>div]:flex [&>div]:flex-col">
@@ -1669,6 +1714,7 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
           </div>
 
           {/* ЖУРНАЛ СЕССИЙ (ОТ НОВЫХ К СТАРЫМ, С ПОИСКОМ И ФИЛЬТРАМИ) */}
+          <div id="stats-history" className="scroll-mt-4">
           <Card
             title="История сессий"
             hint={`От новых к старым · всего ${curSessions.length} за период`}
@@ -1678,23 +1724,26 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <SearchInput
                   value={sessionQuery}
-                  onChange={setSessionQuery}
+                  onChange={(q) => {
+                    setSessionQuery(q);
+                    setSessionLimit(10);
+                  }}
                   placeholder="Найти сессию по станции, жанру или городу…"
                   className="min-w-full flex-1 sm:max-w-sm"
                 />
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Chip active={sessionFilter === "all"} onClick={() => setSessionFilter("all")}>
+                  <Chip active={sessionFilter === "all"} onClick={() => { setSessionFilter("all"); setSessionLimit(10); }}>
                     Все <span className="opacity-60">{curSessions.length}</span>
                   </Chip>
                   {pinnedIdx != null && buckets[pinnedIdx] && (
-                    <Chip tint active={sessionFilter === "bucket"} onClick={() => setSessionFilter("bucket")}>
+                    <Chip tint active={sessionFilter === "bucket"} onClick={() => { setSessionFilter("bucket"); setSessionLimit(10); }}>
                       {buckets[pinnedIdx].shortLabel}
                     </Chip>
                   )}
-                  <Chip active={sessionFilter === "long"} onClick={() => setSessionFilter("long")}>
+                  <Chip active={sessionFilter === "long"} onClick={() => { setSessionFilter("long"); setSessionLimit(10); }}>
                     15+ мин
                   </Chip>
-                  <Chip active={sessionFilter === "offline"} onClick={() => setSessionFilter("offline")}>
+                  <Chip active={sessionFilter === "offline"} onClick={() => { setSessionFilter("offline"); setSessionLimit(10); }}>
                     <Wifi size={12} /> Офлайн
                   </Chip>
                 </div>
@@ -1708,30 +1757,44 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
             ) : (
               <>
                 <ul className="divide-y divide-line/60">
-                  {sortedSessions.slice(0, sessionLimit).map(({ s }, i) => (
-                    <li key={`${s.stationId}-${s.startedAt}-${i}`} className="flex items-center gap-3 py-2.5">
-                      <Cover s={{ name: s.stationName ?? "", logo: s.stationLogo }} size={42} radius={26} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold">{s.stationName}</div>
-                        <div className="truncate text-xs text-muted">
-                          {new Date(s.startedAt).toLocaleString("ru", {
-                            day: "numeric",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                          {s.genre ? ` · ${s.genre}` : ""}
-                          {s.city ? ` · ${s.city}` : ""}
+                  {sortedSessions.slice(0, sessionLimit).map(({ s }, i) => {
+                    const catalogStation = stationById.get(s.stationId);
+                    return (
+                      <li key={`${s.stationId}-${s.startedAt}-${i}`} className="flex items-center gap-3 py-2.5">
+                        <Cover s={{ name: s.stationName ?? "", logo: s.stationLogo }} size={42} radius={26} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-semibold">{s.stationName}</div>
+                          <div className="truncate text-xs text-muted">
+                            {new Date(s.startedAt).toLocaleString("ru", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                            {s.genre ? ` · ${s.genre}` : ""}
+                            {s.city ? ` · ${s.city}` : ""}
+                          </div>
                         </div>
-                      </div>
-                      {s.offline && (
-                        <span className="tag tag-ok">
-                          <Download size={11} /> офлайн
-                        </span>
-                      )}
-                      <span className="shrink-0 text-sm font-semibold tnum">{fmtDuration(s.seconds, true)}</span>
-                    </li>
-                  ))}
+                        {s.offline && (
+                          <span className="tag tag-ok">
+                            <Download size={11} /> офлайн
+                          </span>
+                        )}
+                        <span className="shrink-0 text-sm font-semibold tnum">{fmtDuration(s.seconds, true)}</span>
+                        {catalogStation && onPlayStation && (
+                          <button
+                            type="button"
+                            onClick={() => onPlayStation(catalogStation)}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-tint hover:text-tint-ink"
+                            aria-label={`Включить «${catalogStation.name}»`}
+                            title={`Включить «${catalogStation.name}»`}
+                          >
+                            <Play size={13} fill="currentColor" strokeWidth={0} />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
 
                 {sortedSessions.length > sessionLimit && (
@@ -1748,6 +1811,7 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
               </>
             )}
           </Card>
+          </div>
         </>
       )}
     </div>
