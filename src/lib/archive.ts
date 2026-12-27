@@ -2,6 +2,7 @@ import type { PlaylistItem } from "./types";
 import { lookupArchiveAlbumBriefly } from "./albumArt";
 import { CDDA_SECTOR_BYTES, CDDA_SECTORS_PER_SECOND, makeCddaTrackUrl, parseCueSheet, type CueAudioTrack } from "./cdda";
 import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipUrl";
+import { safeStorage } from "./safeStorage";
 import { fixText } from "./text";
 
 /**
@@ -250,12 +251,15 @@ function stripHostPrefix(title: string): string {
 }
 
 function toAlbum(d: Doc, match?: AlbumSearchMatch, verifiedFiles?: VerifiedAlbum): Album {
+  const cachedMeta = albumMetaCache.get(d.identifier);
   return {
     id: d.identifier,
     title: stripHostPrefix(fixText(one(d.title))) || d.identifier,
     creator: fixText(one(d.creator) || one(d.artist)),
     year: d.year ? String(d.year) : "",
     downloads: Number(d.downloads) || 0,
+    cover: cachedMeta?.cover || `https://archive.org/services/img/${encodeURIComponent(d.identifier)}`,
+    ...(cachedMeta?.count ? { trackCount: cachedMeta.count } : {}),
     ...(verifiedFiles ?? {}),
     ...(match ? { match } : {}),
   };
@@ -748,10 +752,22 @@ export async function searchArchiveAudio(text: string, page: number, signal?: Ab
   return { albums: docs.map((d) => toAlbum(d)), hasMore: relaxed.docs.length >= SEARCH_PAGE_SIZE && pg * SEARCH_PAGE_SIZE < relaxed.total, limited: false };
 }
 
+const TEXT_SEARCH_CACHE_LIMIT = 60;
+const TEXT_SEARCH_TTL_MS = 10 * 60_000;
+const textSearchCache = new Map<string, { at: number; page: AlbumSearchPage }>();
+
 /** Exact phrase search: performer first, then artist-led titles and subject tags when metadata is sparse. */
 export async function searchTextAlbums(text: string, scope: AlbumSearchScope, page: number, signal?: AbortSignal): Promise<AlbumSearchPage> {
   const variants = searchVariants(text);
   if (!variants.length) return { albums: [], hasMore: false };
+
+  const cacheKey = `${scope}|${page}|${variants.join("|")}`;
+  const hit = textSearchCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < TEXT_SEARCH_TTL_MS) {
+    textSearchCache.delete(cacheKey);
+    textSearchCache.set(cacheKey, hit);
+    return hit.page;
+  }
 
   const needed = page * SEARCH_PAGE_SIZE + 1;
   let collected: { hits: SearchHit[]; exhausted: boolean; limited: boolean };
@@ -797,11 +813,17 @@ export async function searchTextAlbums(text: string, scope: AlbumSearchScope, pa
 
   const ranked = sortSearchHits(collected.hits);
   const start = (page - 1) * SEARCH_PAGE_SIZE;
-  return {
+  const out: AlbumSearchPage = {
     albums: ranked.slice(start, start + SEARCH_PAGE_SIZE).map(({ doc, match, verifiedFiles }) => toAlbum(doc, match, verifiedFiles)),
     hasMore: ranked.length > start + SEARCH_PAGE_SIZE || !collected.exhausted,
     limited: collected.limited,
   };
+  if (textSearchCache.size >= TEXT_SEARCH_CACHE_LIMIT) {
+    const oldest = textSearchCache.keys().next().value;
+    if (oldest !== undefined) textSearchCache.delete(oldest);
+  }
+  textSearchCache.set(cacheKey, { at: Date.now(), page: out });
+  return out;
 }
 
 interface FileRow {
@@ -1088,14 +1110,54 @@ export async function inspectAlbum(id: string): Promise<AlbumInspection> {
 
 /* --- Ленивая дозагрузка меты альбома для карточек ленты: «сколько треков» + честная обложка --- */
 
-const albumMetaCache = new Map<string, { count?: number; cover?: string }>();
+const ALBUM_META_STORAGE_KEY = "pr.archiveAlbumMeta.v1";
+const ALBUM_META_CACHE_LIMIT = 400;
+
+function loadPersistedAlbumMeta(): Map<string, { count?: number; cover?: string }> {
+  const map = new Map<string, { count?: number; cover?: string }>();
+  try {
+    const raw = safeStorage.getItem(ALBUM_META_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return map;
+    for (const item of parsed) {
+      if (!Array.isArray(item) || typeof item[0] !== "string") continue;
+      const count = typeof item[1] === "number" && item[1] > 0 ? item[1] : undefined;
+      const cover = typeof item[2] === "string" && item[2] ? item[2] : undefined;
+      if (count || cover) map.set(item[0], { count, cover });
+      if (map.size >= ALBUM_META_CACHE_LIMIT) break;
+    }
+  } catch {
+    /* ignore */
+  }
+  return map;
+}
+
+const albumMetaCache = loadPersistedAlbumMeta();
 const albumMetaInFlight = new Map<string, Promise<{ count?: number; cover?: string }>>();
+let albumMetaPersistTimer: ReturnType<typeof setTimeout> | null = null;
 let albumMetaActive = 0;
 const albumMetaWaiters: (() => void)[] = [];
 
-/** Мягкое ограничение параллелизма (максимум 4 карточки проверяются одновременно) — бережём сеть и IA. */
+function schedulePersistAlbumMeta() {
+  if (albumMetaPersistTimer !== null) return;
+  albumMetaPersistTimer = setTimeout(() => {
+    albumMetaPersistTimer = null;
+    try {
+      const compact: [string, number, string][] = [];
+      for (const [id, v] of albumMetaCache.entries()) {
+        compact.push([id, v.count ?? 0, v.cover ?? ""]);
+      }
+      safeStorage.setItem(ALBUM_META_STORAGE_KEY, JSON.stringify(compact));
+    } catch {
+      /* ignore quota */
+    }
+  }, 800);
+}
+
+/** Мягкое ограничение параллелизма (до 6 карточек одновременно) — быстро и без перегрузки IA. */
 async function withAlbumMetaSlot<T>(run: () => Promise<T>): Promise<T> {
-  if (albumMetaActive >= 4) await new Promise<void>((res) => albumMetaWaiters.push(res));
+  if (albumMetaActive >= 6) await new Promise<void>((res) => albumMetaWaiters.push(res));
   albumMetaActive++;
   try {
     return await run();
@@ -1107,7 +1169,7 @@ async function withAlbumMetaSlot<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * Счетчик треков и обложка альбома для карточки без её открытия.
- * Результат кэшируется на сессию; обложка мгновенно падает на services/img превью Archive.org.
+ * Результат кэшируется в памяти и safeStorage; обложка мгновенно падает на services/img превью Archive.org.
  */
 export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: string }> {
   const cached = albumMetaCache.get(id);
@@ -1116,14 +1178,16 @@ export function ensureAlbumMeta(id: string): Promise<{ count?: number; cover?: s
   if (!inFlight) {
     inFlight = withAlbumMetaSlot(() => inspectAlbum(id))
       .then((r) => {
-        // services/img — штатный thumb тира: у многих аудио-релизов это настоящая обложка
-        // (Archive строит его из картинки в тире). Волна/превью отсеиваются ниже по стеку:
-        // прокси mode=cover + пиксельный детектор Cover рисует тогда фирменную плитку.
         const value = {
           count: r.count && r.count > 0 ? r.count : undefined,
           cover: r.cover || `https://archive.org/services/img/${encodeURIComponent(id)}`,
         };
+        if (albumMetaCache.size >= ALBUM_META_CACHE_LIMIT) {
+          const oldest = albumMetaCache.keys().next().value;
+          if (oldest !== undefined) albumMetaCache.delete(oldest);
+        }
         albumMetaCache.set(id, value);
+        schedulePersistAlbumMeta();
         return value;
       })
       .catch(() => ({ count: undefined, cover: undefined }))
@@ -1300,6 +1364,7 @@ async function zipAlbumTracks(
 /** Треклисты за сессию: пре-фетч выдачи и раскрытие релиза не дёргают /metadata повторно. */
 const albumTracksCache = new Map<string, AlbumContents>();
 const ALBUM_TRACKS_CACHE_LIMIT = 300;
+const inflightAlbumTracks = new Map<string, Promise<AlbumContents>>();
 
 export async function albumTracks(
   id: string,
@@ -1312,13 +1377,28 @@ export async function albumTracks(
     albumTracksCache.set(id, cached);
     return cached;
   }
-  const built = await buildAlbumTracks(id, signal, hint);
-  if (albumTracksCache.size >= ALBUM_TRACKS_CACHE_LIMIT) {
-    const oldest = albumTracksCache.keys().next().value;
-    if (oldest !== undefined) albumTracksCache.delete(oldest);
-  }
-  albumTracksCache.set(id, built);
-  return built;
+  const pending = inflightAlbumTracks.get(id);
+  if (pending) return pending;
+  const task = buildAlbumTracks(id, signal, hint)
+    .then((built) => {
+      if (albumTracksCache.size >= ALBUM_TRACKS_CACHE_LIMIT) {
+        const oldest = albumTracksCache.keys().next().value;
+        if (oldest !== undefined) albumTracksCache.delete(oldest);
+      }
+      albumTracksCache.set(id, built);
+      return built;
+    })
+    .finally(() => {
+      inflightAlbumTracks.delete(id);
+    });
+  inflightAlbumTracks.set(id, task);
+  return task;
+}
+
+/** Тихий фоновый прогрев треклиста при наведении на карточку релиза на ПК. */
+export function prefetchAlbumTracks(id: string, hint?: Pick<Album, "title" | "creator" | "year">): void {
+  if (albumTracksCache.has(id) || inflightAlbumTracks.has(id)) return;
+  void albumTracks(id, undefined, hint).catch(() => undefined);
 }
 
 async function buildAlbumTracks(

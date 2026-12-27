@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, RotateCcw, Disc3, Download, ExternalLink, Info, ListPlus, Loader2, Play, Shuffle, Sparkles, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, History, ListMusic, RotateCcw, Disc3, Download, ExternalLink, ListPlus, Loader2, Play, Shuffle, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import { useVirtualWindow } from "../../ui/virtualWindow";
 import type { PlaylistItem } from "../../types";
-import { ARCHIVE_GENRES, COLLECTIONS, albumTracks, ensureAlbumMeta, searchAlbums, searchTextAlbums, type Album, type AlbumContents, type Collection } from "../../../lib/archive";
+import { ARCHIVE_GENRES, COLLECTION_GROUPS, COLLECTIONS, albumTracks, ensureAlbumMeta, prefetchAlbumTracks, searchAlbums, searchTextAlbums, type Album, type AlbumContents, type Collection } from "../../../lib/archive";
 import { audiusCanDownload, searchAudiusTracks } from "../../../lib/audius";
 import { searchCommonsTracks } from "../../../lib/commons";
 import type { DiscoveredMusicTrack } from "../../../lib/discoveredMusic";
@@ -11,6 +11,7 @@ import { searchOpenverseTracks } from "../../../lib/openverse";
 import { openPicker } from "../../../lib/picker";
 import { player } from "../../../lib/player";
 import { itemToStation } from "../../../lib/playlistModel";
+import { safeStorage } from "../../../lib/safeStorage";
 import { ArchiveIssuePanel } from "../../ui/ArchiveIssuePanel";
 import { Cover } from "../../ui/Cover";
 import { Modal, toast } from "../../ui/Modal";
@@ -36,40 +37,94 @@ function playTrackItems(items: PlaylistItem[], startIdx: number, title: string, 
   void player.play(start, stations.map((s) => s.id), { sourceContext: { kind: "album", title } });
 }
 
-/** Аудит №61: у релизов без обложки подтягиваем настоящую обложку через ensureAlbumMeta. */
-function fillAlbumCovers(albums: Album[], signal: AbortSignal, onPatch: (patch: Map<string, string>) => void) {
-  const missing = albums.filter((a) => !a.cover).slice(0, 12);
+/** Потоковая гидрация обложек и количества треков: карточки оживают по мере ответа, не дожидаясь самого медленного. */
+function fillAlbumMeta(
+  albums: Album[],
+  signal: AbortSignal,
+  onPatch: (patch: Map<string, { cover?: string; trackCount?: number }>) => void,
+) {
+  const missing = albums.filter((a) => !a.cover || !a.trackCount).slice(0, 16);
   if (!missing.length) return;
-  Promise.all(
-    missing.map(async (a) => {
-      try {
-        const m = await ensureAlbumMeta(a.id);
-        return m.cover ? { id: a.id, cover: m.cover } : null;
-      } catch {
-        return null;
-      }
-    }),
-  ).then((ups) => {
-    if (signal.aborted) return;
-    const patch = new Map(ups.filter((u): u is { id: string; cover: string } => !!u).map((u) => [u.id, u.cover] as const));
-    if (!patch.size) return;
-    onPatch(patch);
-  });
+  let pending = new Map<string, { cover?: string; trackCount?: number }>();
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = () => {
+    flushTimer = null;
+    if (signal.aborted || !pending.size) return;
+    const batch = pending;
+    pending = new Map();
+    onPatch(batch);
+  };
+
+  signal.addEventListener("abort", () => {
+    if (flushTimer !== null) clearTimeout(flushTimer);
+  }, { once: true });
+
+  for (const a of missing) {
+    void ensureAlbumMeta(a.id)
+      .then((m) => {
+        if (signal.aborted || (!m.cover && !m.count)) return;
+        pending.set(a.id, { cover: m.cover, trackCount: m.count });
+        if (flushTimer === null) flushTimer = setTimeout(flush, 50);
+      })
+      .catch(() => undefined);
+  }
 }
 
 
+const RECENT_ARCHIVE_KEY = "pr.archiveRecent.v1";
+
+function readRecentQueries(): string[] {
+  try {
+    const raw = safeStorage.getItem(RECENT_ARCHIVE_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecentQuery(term: string, prev: string[]): string[] {
+  const clean = term.trim();
+  if (clean.length < 2) return prev;
+  const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+  safeStorage.setItem(RECENT_ARCHIVE_KEY, JSON.stringify(next));
+  return next;
+}
+
 export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
   const [q, setQ] = useState("");
+  const [recentQueries, setRecentQueries] = useState<string[]>(() => readRecentQueries());
   const [mode, setMode] = useState<"artist" | "track" | "all">("artist");
-  const [src, setSrc] = useState<"all" | "ia" | "audius" | "openverse" | "commons">("all");
+  const [src, setSrc] = useState<"all" | "ia" | "audius" | "openverse" | "commons">("ia");
   const [col, setCol] = useState<Collection>(COLLECTIONS[0]);
+  const [colGroup, setColGroup] = useState<Collection["group"] | "all">("all");
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [pageNum, setPageNum] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [fallbackExpanded, setFallbackExpanded] = useState(false);
+  const [sortBy, setSortBy] = useState<"popular" | "year_desc" | "year_asc" | "exact">("popular");
+  const [decadeFilter, setDecadeFilter] = useState<"all" | "2020s" | "2010s" | "2000s" | "90s" | "80s" | "older">("all");
+  const [formatFilter, setFormatFilter] = useState<"all" | "album" | "single" | "cover">("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [playingAlbumId, setPlayingAlbumId] = useState<string | null>(null);
   const [tracksRes, setTracksRes] = useState<DiscoveredMusicTrack[]>([]);
   const [loading, setLoading] = useState(true);
   // Аудит №19/106: «Источники не отвечают» + «Повторить»; №57: честная ошибка Apple 429
   const [srcErr, setSrcErr] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
+  const patchAlbumMeta = (patch: Map<string, { cover?: string; trackCount?: number }>) => {
+    setAlbums((prev) =>
+      prev.map((a) => {
+        const m = patch.get(a.id);
+        if (!m) return a;
+        return { ...a, cover: m.cover ?? a.cover, trackCount: m.trackCount ?? a.trackCount };
+      }),
+    );
+  };
 
   const [openAlbum, setOpenAlbum] = useState<Album | null>(null);
   const [albumData, setAlbumData] = useState<AlbumContents | null>(null);
@@ -87,17 +142,24 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
     const ctl = new AbortController();
     setLoading(true);
     setSrcErr(null);
-    const delay = q.trim() ? 360 : 40;
+    setPageNum(1);
+    setHasMore(false);
+    setFallbackExpanded(false);
+    const delay = q.trim() ? 320 : 40;
     const t = window.setTimeout(async () => {
       try {
+        const trimmed = q.trim();
+        if (trimmed.length >= 2) {
+          setRecentQueries((prev) => pushRecentQuery(trimmed, prev));
+        }
         if (showDirectTracks) {
-          const term = q.trim() || col.title;
+          const term = trimmed || col.title;
           const scope = mode === "artist" ? "artist" : "all";
           const jobs: Promise<DiscoveredMusicTrack[]>[] = [];
           let failed = 0, total = 0, lastErr: unknown = null;
-          const job = (p: Promise<DiscoveredMusicTrack[]>) => {
+          const job = (pr: Promise<DiscoveredMusicTrack[]>) => {
             total++;
-            return p.catch((e: unknown) => { failed++; lastErr = e; return [] as DiscoveredMusicTrack[]; });
+            return pr.catch((e: unknown) => { failed++; lastErr = e; return [] as DiscoveredMusicTrack[]; });
           };
           if (src === "all" || src === "audius") jobs.push(job(searchAudiusTracks({ text: term, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
           if (src === "all" || src === "openverse") jobs.push(job(searchOpenverseTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
@@ -108,17 +170,33 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
             setSrcErr(failed === total && total > 0 ? (lastErr instanceof Error ? lastErr.message : null) : null);
             setTracksRes(merged);
           }
-        } else if (q.trim()) {
-          const matchedGenre = ARCHIVE_GENRES.find((g) => g.label.toLowerCase() === q.trim().toLowerCase());
-          const page = matchedGenre
+        } else if (trimmed) {
+          const matchedGenre = ARCHIVE_GENRES.find((g) => g.label.toLowerCase() === trimmed.toLowerCase());
+          let page = matchedGenre
             ? await searchAlbums(matchedGenre.query, 1, ctl.signal)
-            : await searchTextAlbums(q.trim(), mode === "artist" ? "artist" : "all", 1, ctl.signal);
-          if (!ctl.signal.aborted) setAlbums(page.albums);
-          fillAlbumCovers(page.albums, ctl.signal, (patch) => setAlbums((prev) => prev.map((a) => (patch.has(a.id) ? { ...a, cover: patch.get(a.id)! } : a))));
+            : await searchTextAlbums(trimmed, mode === "artist" ? "artist" : "all", 1, ctl.signal);
+          let expanded = false;
+          // Умный авто-фолбек: если в режиме «Исполнитель» нашлось 0–1 релизов, расширяем поиск на названия и темы
+          if (!matchedGenre && mode === "artist" && page.albums.length <= 1 && !ctl.signal.aborted) {
+            const broader = await searchTextAlbums(trimmed, "all", 1, ctl.signal);
+            if (broader.albums.length > page.albums.length) {
+              page = broader;
+              expanded = true;
+            }
+          }
+          if (!ctl.signal.aborted) {
+            setAlbums(page.albums);
+            setHasMore(page.hasMore);
+            setFallbackExpanded(expanded);
+          }
+          fillAlbumMeta(page.albums, ctl.signal, patchAlbumMeta);
         } else {
           const page = await searchAlbums(col.query, 1, ctl.signal);
-          if (!ctl.signal.aborted) setAlbums(page.albums);
-          fillAlbumCovers(page.albums, ctl.signal, (patch) => setAlbums((prev) => prev.map((a) => (patch.has(a.id) ? { ...a, cover: patch.get(a.id)! } : a))));
+          if (!ctl.signal.aborted) {
+            setAlbums(page.albums);
+            setHasMore(page.hasMore);
+          }
+          fillAlbumMeta(page.albums, ctl.signal, patchAlbumMeta);
         }
       } catch (e) {
         if (!ctl.signal.aborted) {
@@ -135,6 +213,81 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
       ctl.abort();
     };
   }, [p.online, q, mode, src, col, showDirectTracks, retryNonce]);
+
+  const loadMoreAlbums = async () => {
+    if (loadingMore || !hasMore || showDirectTracks) return;
+    const nextPage = pageNum + 1;
+    setLoadingMore(true);
+    try {
+      const trimmed = q.trim();
+      const matchedGenre = trimmed ? ARCHIVE_GENRES.find((g) => g.label.toLowerCase() === trimmed.toLowerCase()) : undefined;
+      const scope = fallbackExpanded || mode === "all" ? "all" : "artist";
+      const page = trimmed
+        ? matchedGenre
+          ? await searchAlbums(matchedGenre.query, nextPage)
+          : await searchTextAlbums(trimmed, scope, nextPage)
+        : await searchAlbums(col.query, nextPage);
+      setAlbums((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        const extra = page.albums.filter((x) => !seen.has(x.id));
+        return [...prev, ...extra];
+      });
+      setPageNum(nextPage);
+      setHasMore(page.hasMore);
+      const ctl = new AbortController();
+      fillAlbumMeta(page.albums, ctl.signal, patchAlbumMeta);
+    } catch {
+      toast("Не удалось догрузить следующую страницу", "error");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const playAlbumDirect = async (album: Album) => {
+    if (playingAlbumId === album.id) return;
+    setPlayingAlbumId(album.id);
+    try {
+      const res = await albumTracks(album.id, undefined, album);
+      if (res.tracks.length > 0) {
+        playTrackItems(res.tracks, 0, res.title || album.title);
+      } else {
+        setOpenAlbum(album);
+      }
+    } catch {
+      setOpenAlbum(album);
+    } finally {
+      setPlayingAlbumId(null);
+    }
+  };
+
+  const displayedAlbums = useMemo(() => {
+    const filtered = albums.filter((a) => {
+      if (formatFilter === "album" && a.trackCount != null && a.trackCount <= 1) return false;
+      if (formatFilter === "single" && a.trackCount != null && a.trackCount !== 1) return false;
+      if (formatFilter === "cover" && !a.cover) return false;
+      if (decadeFilter !== "all") {
+        const y = parseInt(a.year, 10);
+        if (!y) return false;
+        if (decadeFilter === "2020s" && y < 2020) return false;
+        if (decadeFilter === "2010s" && (y < 2010 || y > 2019)) return false;
+        if (decadeFilter === "2000s" && (y < 2000 || y > 2009)) return false;
+        if (decadeFilter === "90s" && (y < 1990 || y > 1999)) return false;
+        if (decadeFilter === "80s" && (y < 1980 || y > 1989)) return false;
+        if (decadeFilter === "older" && y >= 1980) return false;
+      }
+      return true;
+    });
+    if (sortBy === "popular") return filtered;
+    const copy = [...filtered];
+    if (sortBy === "year_desc") {
+      copy.sort((a, b) => (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0) || b.downloads - a.downloads);
+    } else if (sortBy === "year_asc") {
+      copy.sort((a, b) => (parseInt(a.year, 10) || 9999) - (parseInt(b.year, 10) || 9999) || b.downloads - a.downloads);
+    } else if (sortBy === "exact") {
+      copy.sort((a, b) => Number(Boolean(b.exact)) - Number(Boolean(a.exact)) || b.downloads - a.downloads);
+    }
+    return copy;
+  }, [albums, formatFilter, decadeFilter, sortBy]);
 
   useEffect(() => {
     if (!openAlbum) {
@@ -175,64 +328,180 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
       : albumData.tracks
     : [];
 
+  const activeFiltersCount =
+    (formatFilter !== "all" ? 1 : 0) +
+    (decadeFilter !== "all" ? 1 : 0) +
+    (sortBy !== "popular" ? 1 : 0) +
+    (src !== "ia" ? 1 : 0);
+
   return (
-    <div className="space-y-5">
-      <div className="card flex flex-col items-start gap-3 p-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 gap-3">
-          <Info size={19} className="mt-0.5 shrink-0 text-accent" />
-          <p className="leading-relaxed text-muted">
-            <b className="text-ink">О каталоге.</b> Здесь — открытые источники: Internet Archive, Audius, Openverse и Wikimedia Commons. Онлайн слушается прямо из сети; офлайн играют только те треки, которые вы явно скачали в плеер или добавили в офлайн-плейлист — поиск сам ничего не сохраняет.
-          </p>
+    <div className="space-y-4">
+      {/* Единая ровная стеклянная панель поиска (в 1 строку на ПК, компактно на телефоне) */}
+      <div className="card sticky top-0 z-20 space-y-2.5 p-2.5 backdrop-blur-2xl lg:static lg:p-3">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <SearchInput
+            className="min-w-0 flex-1"
+            value={q}
+            onChange={setQ}
+            placeholder="Поиск по Archive.org: артист, альбом, жанр…"
+            label="Запрос для поиска офлайн-музыки"
+          />
+          <div className="flex items-center gap-2">
+            <Segmented
+              className="min-w-0 flex-1 md:w-auto md:flex-none"
+              value={mode}
+              onChange={setMode}
+              ariaLabel="Тип поиска"
+              options={[
+                { id: "artist", label: "Исполнитель" },
+                { id: "track", label: "Трек" },
+                { id: "all", label: "Везде" },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              className={cn(
+                "btn btn-sm shrink-0",
+                filtersOpen || activeFiltersCount > 0 ? "btn-tint" : "btn-ghost",
+              )}
+            >
+              <SlidersHorizontal size={15} />
+              <span className="hidden sm:inline">Фильтры</span>
+              {activeFiltersCount > 0 && (
+                <span className="grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-white tnum">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
-        {p.onOpenFeed && (
-          <button type="button" onClick={p.onOpenFeed} className="pill-link shrink-0">
-            <Sparkles size={13} /> Бесконечная лента →
-          </button>
+
+        {/* Выдвижная панель фильтров — не захламляет экран, пока не нужна */}
+        {filtersOpen && (
+          <div className="space-y-3 border-t border-line/60 pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-semibold text-muted">Формат:</span>
+              <Chip active={formatFilter === "all"} onClick={() => setFormatFilter("all")}>Все</Chip>
+              <Chip active={formatFilter === "album"} onClick={() => setFormatFilter("album")}>Альбомы (2+)</Chip>
+              <Chip active={formatFilter === "single"} onClick={() => setFormatFilter("single")}>Синглы</Chip>
+              <Chip active={formatFilter === "cover"} onClick={() => setFormatFilter("cover")}>С обложкой</Chip>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Select label="Эпоха" value={decadeFilter} onChange={(v) => setDecadeFilter(v as typeof decadeFilter)}>
+                <option value="all">Любой год</option>
+                <option value="2020s">2020-е</option>
+                <option value="2010s">2010-е</option>
+                <option value="2000s">2000-е</option>
+                <option value="90s">90-е</option>
+                <option value="80s">80-е</option>
+                <option value="older">70-е и раньше</option>
+              </Select>
+              <Select label="Сортировка релизов" value={sortBy} onChange={(v) => setSortBy(v as typeof sortBy)}>
+                <option value="popular">По популярности</option>
+                <option value="year_desc">Сначала новые</option>
+                <option value="year_asc">Сначала старые</option>
+                <option value="exact">Точные совпадения</option>
+              </Select>
+              <Select label="Источник музыки" value={src} onChange={(v) => setSrc(v as typeof src)}>
+                <option value="ia">Internet Archive</option>
+                <option value="all">Все источники</option>
+                <option value="audius">Audius</option>
+                <option value="openverse">Openverse</option>
+                <option value="commons">Wikimedia Commons</option>
+              </Select>
+            </div>
+            {activeFiltersCount > 0 && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm text-xs"
+                  onClick={() => {
+                    setFormatFilter("all");
+                    setDecadeFilter("all");
+                    setSortBy("popular");
+                    setSrc("ia");
+                  }}
+                >
+                  <X size={13} /> Сбросить все фильтры
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2.5">
-        <Segmented
-          className="w-full sm:w-auto"
-          value={mode}
-          onChange={setMode}
-          ariaLabel="Тип поиска"
-          options={[
-            { id: "artist", label: "Исполнитель" },
-            { id: "track", label: "Трек" },
-            { id: "all", label: "Везде" },
-          ]}
-        />
-        <SearchInput className="min-w-[14rem] flex-1" value={q} onChange={setQ} placeholder="Исполнитель, альбом или жанр" label="Запрос для поиска офлайн-музыки" />
-        <Select label="Источник музыки" value={src} onChange={(v) => setSrc(v as typeof src)} className="w-48">
-          <option value="all">Все источники</option>
-          <option value="ia">Internet Archive</option>
-          <option value="audius">Audius</option>
-          <option value="openverse">Openverse</option>
-          <option value="commons">Wikimedia Commons</option>
-        </Select>
-      </div>
+      {/* Подборки и недавние запросы — строгий монохромный Obsidian Glass, без кислотных иконок */}
+      {!q.trim() && (
+        <div className="space-y-2">
+          {recentQueries.length > 0 && (
+            <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 no-scrollbar lg:mx-0 lg:flex-wrap lg:px-0">
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted">
+                <History size={12} /> Недавние:
+              </span>
+              {recentQueries.map((term) => (
+                <Chip key={term} onClick={() => setQ(term)}>
+                  {term}
+                </Chip>
+              ))}
+            </div>
+          )}
 
-      <div>
-        <div className="eyebrow mb-2">Коллекции и жанры</div>
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar lg:mx-0 lg:flex-wrap lg:px-0">
-          {COLLECTIONS.slice(0, 12).map((c) => (
-            <Chip
-              key={c.id}
-              tint
-              active={!q && !showDirectTracks && col.id === c.id}
-              onClick={() => {
-                setQ("");
-                setMode("artist");
-                setSrc("ia");
-                setCol(c);
-              }}
+          <div className="-mx-4 flex items-center gap-1 overflow-x-auto border-b border-line/50 px-4 pb-2 no-scrollbar lg:mx-0 lg:flex-wrap lg:px-0">
+            <button
+              type="button"
+              onClick={() => setColGroup("all")}
+              className={cn(
+                "shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition",
+                colGroup === "all" ? "bg-surface-2 text-ink" : "text-muted hover:text-ink",
+              )}
             >
-              {c.title}
-            </Chip>
-          ))}
+              Все подборки
+            </button>
+            {COLLECTION_GROUPS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setColGroup(g.id)}
+                className={cn(
+                  "shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition",
+                  colGroup === g.id ? "bg-surface-2 text-ink" : "text-muted hover:text-ink",
+                )}
+              >
+                {g.title}
+              </button>
+            ))}
+          </div>
+
+          <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 py-0.5 no-scrollbar lg:mx-0 lg:flex-wrap lg:px-0">
+            {(colGroup === "all" ? COLLECTIONS.slice(0, 14) : COLLECTIONS.filter((c) => c.group === colGroup)).map((c) => {
+              const active = !showDirectTracks && col.id === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={c.desc}
+                  onClick={() => {
+                    setQ("");
+                    setMode("artist");
+                    setSrc("ia");
+                    setCol(c);
+                  }}
+                  className={cn(
+                    "shrink-0 whitespace-nowrap rounded-xl border px-3.5 py-2 text-[0.83rem] font-semibold transition active:scale-[0.98]",
+                    active
+                      ? "border-accent/50 bg-accent/15 text-accent shadow-[0_0_20px_-6px_var(--accent)]"
+                      : "border-[var(--air-card-border)] bg-surface/60 text-ink/85 backdrop-blur-md hover:border-white/20 hover:bg-surface-2 hover:text-ink",
+                  )}
+                >
+                  {c.title}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {srcErr && !loading && (
         <div className="card flex flex-wrap items-center gap-3 p-3.5 text-sm" role="alert">
@@ -302,37 +571,148 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
         </div>
       ) : (
         <div>
-          <div className="eyebrow mb-3">{q.trim() ? `Результаты: «${q.trim()}»` : col.title}</div>
-          {loading ? (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-4">
-              {Array.from({ length: 8 }, (_, i) => (
-                <div key={i} className="space-y-2.5">
-                  <i className="skeleton block aspect-square w-full rounded-[24%]" />
-                  <i className="skeleton block h-3.5 w-3/4 rounded" />
-                  <i className="skeleton block h-3 w-1/2 rounded" />
-                </div>
-              ))}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-base font-bold tracking-tight">
+                {q.trim() ? `Результаты: «${q.trim()}»` : col.title}
+              </h3>
+              {!loading && displayedAlbums.length > 0 && (
+                <span className="text-xs font-medium text-muted tnum">
+                  {displayedAlbums.length} {plural(displayedAlbums.length, "релиз", "релиза", "релизов")}
+                </span>
+              )}
+              {fallbackExpanded && (
+                <span className="tag tag-tint">Расширили поиск</span>
+              )}
             </div>
-          ) : albums.length === 0 ? (
+          </div>
+          {loading ? (
+            <div className="relative min-h-[22rem]">
+              {/* Фоновая сетка скелетонов именно там, где спавнятся альбомы */}
+              <div className="grid grid-cols-2 gap-3.5 opacity-45 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4" aria-hidden="true">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <div key={i} className="space-y-2.5">
+                    <i className="skeleton block aspect-square w-full rounded-[22px]" />
+                    <i className="skeleton block h-3.5 w-3/4 rounded" />
+                    <i className="skeleton block h-3 w-1/2 rounded" />
+                  </div>
+                ))}
+              </div>
+              {/* Крупная стеклянная сцена загрузки в верхней-центральной части сетки (над мини-плеером) */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-4 pt-10 sm:pt-14">
+                <div className="island flex min-w-[min(22rem,calc(100vw-3rem))] max-w-[26rem] flex-col items-center gap-4 rounded-[28px] border border-[var(--air-card-border)] px-9 py-7 text-center shadow-[0_28px_70px_-16px_rgb(0_0_0/0.7)] backdrop-blur-2xl">
+                  <div className="relative grid h-20 w-20 place-items-center">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-accent/20" style={{ animationDuration: "2s" }} />
+                    <span className="absolute inset-2.5 animate-ping rounded-full bg-accent/30" style={{ animationDuration: "2s", animationDelay: "0.5s" }} />
+                    <span className="relative grid h-14 w-14 place-items-center rounded-full bg-accent/18 text-accent ring-1 ring-accent/45 shadow-[0_0_24px_-4px_var(--accent)]">
+                      <Disc3 size={28} className="animate-spin" style={{ animationDuration: "2.2s" }} />
+                    </span>
+                  </div>
+                  <div className="w-full min-w-0">
+                    <div className="truncate font-display text-base font-bold tracking-tight text-ink sm:text-lg">
+                      {q.trim() ? `Ищем «${q.trim()}»…` : `Загружаем «${col.title}»…`}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-center gap-2.5 text-xs font-medium text-muted sm:text-sm">
+                      <span>Internet Archive</span>
+                      <span className="eqbars text-accent" aria-hidden>
+                        <i /><i /><i /><i />
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : displayedAlbums.length === 0 ? (
             <EmptyState icon={Disc3} title="Релизы не найдены" text="Попробуйте переключить режим на «Трек» или выбрать другую коллекцию." />
           ) : (
-            <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-4">
-              {albums.map((c, i) => (
-                <button key={c.id} onClick={() => setOpenAlbum(c)} className="group rise text-left" style={{ ["--i" as string]: Math.min(i, 12) }}>
-                  <Cover
-                    s={{ name: c.title, logo: c.cover, icon: "g:disc" }}
-                    size="fill"
-                    className="transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                  <div className="mt-2.5 truncate text-[0.95rem] font-semibold">{c.title}</div>
-                  <div className="truncate text-xs text-muted">{[c.creator || "Сборник", c.year].filter(Boolean).join(" · ")}</div>
-                  <div className="mt-1.5 flex gap-1.5">
-                    <span className="tag">{c.trackCount && c.trackCount > 1 ? `${c.trackCount} тр.` : "Альбом"}</span>
-                    <span className="tag tag-ok">Archive.org</span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+                {displayedAlbums.map((c, i) => {
+                  const busyPlay = playingAlbumId === c.id;
+                  const tracksBadge =
+                    c.trackCount && c.trackCount > 0
+                      ? `${c.trackCount} ${plural(c.trackCount, "трек", "трека", "треков")}`
+                      : "Сборник";
+                  return (
+                    <div
+                      key={c.id}
+                      onPointerEnter={() => prefetchAlbumTracks(c.id, c)}
+                      className="group rise relative flex flex-col text-left"
+                      style={{ ["--i" as string]: Math.min(i, 12) }}
+                    >
+                      <div className="relative overflow-hidden rounded-[22px] ring-1 ring-white/10 shadow-[0_12px_32px_-16px_rgb(0_0_0/0.6)] transition-shadow duration-300 group-hover:shadow-[0_18px_40px_-14px_rgb(0_0_0/0.75)]">
+                        <button
+                          type="button"
+                          onClick={() => setOpenAlbum(c)}
+                          className="block w-full text-left"
+                          aria-label={`Открыть релиз «${c.title}»`}
+                        >
+                          <Cover
+                            s={{ name: c.title, logo: c.cover, icon: "g:disc" }}
+                            size="fill"
+                            radius={0}
+                            className="transition-transform duration-500 ease-out group-hover:scale-[1.05]"
+                          />
+                        </button>
+
+                        {/* Мягкий нижний градиент для читаемости стеклянных бейджей */}
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+
+                        {/* Бейдж года в правом верхнем углу */}
+                        {c.year && (
+                          <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white/90 backdrop-blur-md tnum">
+                            {c.year}
+                          </span>
+                        )}
+
+                        {/* Стеклянный бейдж количества треков в левом нижнем углу */}
+                        <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm backdrop-blur-md tnum">
+                          <ListMusic size={12} className="shrink-0 text-accent" />
+                          <span>{tracksBadge}</span>
+                        </span>
+
+                        {/* Кнопка 1-клик Play в правом нижнем углу */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void playAlbumDirect(c);
+                          }}
+                          disabled={busyPlay}
+                          aria-label={`Слушать сразу «${c.title}»`}
+                          title="Слушать сразу"
+                          className="absolute bottom-2.5 right-2.5 grid h-9 w-9 place-items-center rounded-full bg-accent text-white shadow-lg transition duration-200 hover:scale-105 active:scale-95 sm:h-10 sm:w-10 sm:opacity-0 sm:translate-y-1 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+                        >
+                          {busyPlay ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+                        </button>
+                      </div>
+
+                      <button type="button" onClick={() => setOpenAlbum(c)} className="mt-2.5 px-0.5 text-left">
+                        <div className="truncate text-[0.94rem] font-semibold leading-snug tracking-tight transition-colors group-hover:text-accent">
+                          {c.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-muted">
+                          {c.creator || "Сборник Archive.org"}
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {hasMore && (
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={loadingMore}
+                    onClick={() => void loadMoreAlbums()}
+                  >
+                    {loadingMore ? <Loader2 size={15} className="animate-spin" /> : null}
+                    {loadingMore ? "Загружаем ещё…" : "Показать ещё"}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
