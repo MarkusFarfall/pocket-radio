@@ -1,4 +1,3 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
 import { db, setSetting, setSettingsBulk } from "./db";
 import type { FallbackInfo, Station } from "./types";
 import { ambientBridge as ambient } from "./ambientBridge";
@@ -13,10 +12,13 @@ import { AudioOutputGraph, bufferedAheadFor } from "./player/audioGraph";
 import { StreamSourceController, isHlsStream, isInfiniteLiveRadio, type StreamAttachEnv } from "./player/streamAttach";
 import { MetaPoller } from "./player/metaPoller";
 import { PlaybackTimers, describeMediaErrorCode, isFiniteEndedTrack } from "./player/recovery";
+import { createPlayerHooks, shallowEqual } from "./player/hooks";
+import { recognizeCurrentTrack } from "./player/recognizer";
+import { computeEqualizerUpdate } from "./player/equalizerController";
+import { scheduleAutoSkip } from "./player/errorRecovery";
 import { parse7zTrackUrl } from "./sevenZipUrl";
 import type { SevenZipStreamPlayer } from "./sevenZipStream";
 import { loadProgress } from "./playlistModel";
-import { fixText } from "./text";
 import { markSyncKey } from "./syncBus";
 import { stationDocKey, prefDocKey } from "./syncKeys";
 import { connectivity } from "./connectivity";
@@ -24,9 +26,7 @@ import { isHardwareVolumeDevice, onHardwareVolumeModeChange } from "./deviceVolu
 import { isLanUrl, mixedContentRisk } from "./templates";
 import {
   loadEqualizerSettings,
-  normalizeEqualizerSettings,
   saveEqualizerPreset,
-  saveEqualizerSettings,
   selectEqualizerPreset,
   setEqualizerBand,
   setEqualizerPreamp,
@@ -534,8 +534,10 @@ class Engine {
 
   private set(p: Partial<PlayerState>) {
     let changed = false;
-    for (const k of Object.keys(p) as (keyof PlayerState)[]) {
-      if (!Object.is(this.state[k], p[k])) {
+    for (const k in p) {
+      if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
+      const key = k as keyof PlayerState;
+      if (!Object.is(this.state[key], p[key])) {
         changed = true;
         break;
       }
@@ -1327,33 +1329,29 @@ class Engine {
   /* ------------------------------ эквалайзер и сон ------------------------------ */
 
   updateEqualizer(settings: EqualizerSettings) {
-    const previous = this.state.equalizer;
-    const next = normalizeEqualizerSettings(settings);
-    const enabling = !previous.enabled && next.enabled;
     const ambientActive = this.state.fallback?.kind === "ambient";
     const hasStation = !!this.state.station;
     const graphReady =
-      !next.enabled ||
+      !settings.enabled ||
       !hasStation ||
       ambientActive ||
       (!!this.output.eqGraph && !this.output.eqGraph.failed) ||
       this.ensureEqualizerGraph();
-    const processingChanged =
-      previous.enabled !== next.enabled ||
-      previous.preampDb !== next.preampDb ||
-      previous.autoHeadroom !== next.autoHeadroom ||
-      previous.matchLevel !== next.matchLevel ||
-      previous.gainsDb.some((gain, index) => gain !== next.gainsDb[index]);
-    const bypass = next.enabled && !processingChanged ? this.state.equalizerBypass : false;
-    let availability = this.state.equalizerAvailability;
-    if (ambientActive) availability = ambient.equalizerAvailability;
-    else if (!hasStation) availability = "idle";
-    else if (next.enabled && !graphReady) availability = "unsupported";
-    else if (enabling && this.output.isNativeActive && graphReady) availability = "checking";
-    else if (this.output.isEqActive && this.output.eqAudio.readyState >= 2 && !this.output.eqGraph?.failed) availability = "available";
-    else if (!next.enabled && this.output.isNativeActive && availability === "checking") availability = "idle";
+    const { next, bypass, availability, enabling } = computeEqualizerUpdate({
+      previous: this.state.equalizer,
+      rawNext: settings,
+      previousBypass: this.state.equalizerBypass,
+      previousAvailability: this.state.equalizerAvailability,
+      ambientActive,
+      ambientAvailability: ambient.equalizerAvailability,
+      hasStation,
+      isEqActive: this.output.isEqActive,
+      isNativeActive: this.output.isNativeActive,
+      eqReadyState: this.output.eqAudio.readyState,
+      eqGraphFailed: !!this.output.eqGraph?.failed,
+      graphReady,
+    });
     this.set({ equalizer: next, equalizerBypass: bypass, equalizerAvailability: availability });
-    saveEqualizerSettings(next);
     ambient.setEqualizer(next, bypass);
     this.applyEqualizerGraph();
     if (enabling && hasStation && !ambientActive && this.output.isNativeActive && graphReady) {
@@ -1519,54 +1517,25 @@ class Engine {
     if (this.stream.delayHandle?.disconnected && !this.live.active) this.retryLive(st, this.token, true);
   };
 
-  async recognizeTrack(
+  recognizeTrack(
     signal: AbortSignal,
     onProgress?: (p: import("./trackRecognizer").RecognizeProgress) => void
   ): Promise<import("./trackRecognizer").RecognizeOutcome> {
-    const st = this.state.station;
-    if (!st || this.state.fallback || st.id.startsWith("ambient:")) {
-      return { status: "error", message: "Включите радиостанцию или трек для распознавания" };
-    }
-    const { recognizeCurrentBroadcast } = await import("./trackRecognizer");
-    let cleanUrl = st.url;
-    if ((st.kind === "hls" || st.kind === "http" || st.kind === "shoutcast") && mixedContentRisk(cleanUrl)) {
-      cleanUrl = cleanUrl.replace(/^http:\/\//i, "https://");
-    }
-    const outcome = await recognizeCurrentBroadcast(
+    return recognizeCurrentTrack(
       {
+        getStation: () => this.state.station,
+        hasFallback: () => !!this.state.fallback,
+        getHistory: () => this.state.history,
         getRecentSlice: (sec) => this.stream.delayHandle?.getRecentAudioBytes(sec) ?? null,
         getWebAudioTap: () => this.output.getVisualTap(),
-        streamUrl: st.kind === "lan" || st.kind === "hls" ? null : cleanUrl,
+        applyMatch: (meta, history) => {
+          this.set({ meta, history });
+          this.updateMediaSession();
+        },
       },
       signal,
       onProgress
     );
-
-    if (outcome.status === "matched" && this.state.station?.id === st.id) {
-      const title = fixText(outcome.track.title);
-      const artist = fixText(outcome.track.artist);
-      if (title) {
-        const alreadySame =
-          this.state.history[0]?.title.toLowerCase() === title.toLowerCase() &&
-          (this.state.history[0]?.artist ?? "").toLowerCase() === artist.toLowerCase();
-        const history = alreadySame
-          ? this.state.history
-          : [
-              {
-                title,
-                artist: artist || undefined,
-                ts: Date.now(),
-                stationId: st.id,
-                stationName: st.name,
-                logo: outcome.track.coverUrl || st.logo,
-              },
-              ...this.state.history,
-            ].slice(0, 30);
-        this.set({ meta: { title, artist: artist || undefined }, history });
-        this.updateMediaSession();
-      }
-    }
-    return outcome;
   }
 
   private onPause = () => {
@@ -1920,11 +1889,14 @@ class Engine {
     const a = this.audio;
     if (a.duration === Infinity) this.stream.observedInfiniteDuration = true;
     const dur = isFinite(a.duration) ? a.duration : 0;
-    this.setTime({ position: a.currentTime, duration: dur });
+    const pos = a.currentTime;
+    if (dur !== this.time.duration || Math.abs(pos - this.time.position) >= 0.04) {
+      this.setTime({ position: pos, duration: dur });
+    }
     const st = this.state.station;
-    if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 15000 && a.currentTime > 1) {
+    if (!this.state.isLive && st && Date.now() - this.lastResumeSave > 15000 && pos > 1) {
       this.persistResume();
-      updateMediaPositionState(dur, a.currentTime, a.playbackRate > 0 ? a.playbackRate : this.state.rate);
+      updateMediaPositionState(dur, pos, a.playbackRate > 0 ? a.playbackRate : this.state.rate);
     }
   };
 
@@ -1958,82 +1930,19 @@ class Engine {
 
     const failedSt = this.state.station;
     if (!failedSt || !this.wantsPlayback || this.state.fallback) return;
-    const failedId = failedSt.id;
-    this.timers.failedIds.add(failedId);
-    if (failedId.startsWith("audius:")) {
-      import("./audius").then((m) => m.markAudiusTrackDead(failedId)).catch(() => undefined);
-    }
-
-    const isPlaylistTrack = failedId.startsWith("pli:");
-    const isSurprise = this.state.sourceContext?.kind === "surprise";
-    const isLocalTrack = isPlaylistTrack && (this.state.fromCache || failedSt.url.startsWith("blob:"));
-    if (!isPlaylistTrack && !isSurprise) return;
-    if (this.state.noAutoSkip) return;
-    if (!isLocalTrack && this.dialogOpenCheck()) return;
-
-    const maxSkips = isSurprise ? 10 : 3;
-    const lookupNext = () =>
-      isPlaylistTrack
-        ? this.hasNext()
-          ? this.queueStore.nextUntriedInQueue(this.state.queue, failedId, this.timers.failedIds)
-          : undefined
-        : this.queueStore.nextUntriedInQueue(this.state.queue, failedId, this.timers.failedIds);
-    const nextCandidate = lookupNext();
-    const canRefillSurprise = !nextCandidate && isSurprise && !!this.surpriseRefill;
-
-    if ((nextCandidate || canRefillSurprise) && this.timers.skipStreak < maxSkips) {
-      const alive = () =>
-        this.state.status === "error" && !this.state.fallback && this.state.station?.id === failedId && this.wantsPlayback;
-      const delay = isSurprise ? 150 : 600;
-      this.timers.autoSkipTimer = window.setTimeout(() => {
-        this.timers.autoSkipTimer = null;
-        if (!alive()) return;
-        void (isLocalTrack ? Promise.resolve(true) : connectivity.probe()).then(async (online) => {
-          if (!online || !alive()) return;
-          const next = lookupNext();
-          if (next) {
-            this.timers.skipStreak++;
-            this.announceOnPlay = true;
-            toast(
-              isPlaylistTrack
-                ? "Трек недоступен — включаем следующий"
-                : `«${failedSt.name}» не отвечает — включаем следующую…`,
-              "info",
-              undefined,
-              "player-skip"
-            );
-            void this.play(next, this.state.queue, {
-              sourcePlaylistId: this.state.sourcePlaylistId,
-              sourceContext: this.state.sourceContext,
-              autoSkipped: true,
-            });
-          } else if (canRefillSurprise && this.surpriseRefill) {
-            try {
-              const { pick, queue } = await this.surpriseRefill(failedId, failedSt.url);
-              if (!alive()) return;
-              this.timers.skipStreak++;
-              this.announceOnPlay = true;
-              toast(`«${failedSt.name}» не отвечает — ищем другую станцию…`, "info", undefined, "player-skip");
-              void this.play(pick, queue, {
-                sourceContext: this.state.sourceContext,
-                autoSkipped: true,
-              });
-            } catch {
-              /* если каталог не дал новых кандидатов — оставляем честный статус ошибки */
-            }
-          }
-        });
-      }, delay);
-    } else if ((nextCandidate || isPlaylistTrack || (isSurprise && this.timers.skipStreak > 0)) && this.timers.skipStreak >= maxSkips) {
-      toast(
-        isPlaylistTrack
-          ? "Следующие треки в очереди тоже не отвечают — очередь остановлена"
-          : "Несколько станций подряд не ответили — перебор остановлен",
-        "info",
-        undefined,
-        "player-skip"
-      );
-    }
+    scheduleAutoSkip(failedSt, {
+      timers: this.timers,
+      queueStore: this.queueStore,
+      getState: () => this.state,
+      wantsPlayback: () => this.wantsPlayback,
+      hasNext: () => this.hasNext(),
+      isDialogOpen: () => this.dialogOpenCheck(),
+      markAnnounceOnPlay: () => { this.announceOnPlay = true; },
+      getSurpriseRefill: () => this.surpriseRefill,
+      playNext: (next, queue, opts) => {
+        void this.play(next, queue, opts);
+      },
+    });
   }
 
   /* ------------------------------- статистика ------------------------------- */
@@ -2085,50 +1994,5 @@ class Engine {
 }
 
 export const player = new Engine();
-
-export function shallowEqual<T extends Record<string, unknown>>(a: T, b: T): boolean {
-  if (Object.is(a, b)) return true;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  for (const k of keysA) {
-    if (!Object.is(a[k], b[k])) return false;
-  }
-  return true;
-}
-
-export function usePlayerSelector<T>(
-  selector: (state: PlayerState) => T,
-  isEqual: (a: T, b: T) => boolean = Object.is
-): T {
-  const selectorRef = useRef(selector);
-  const isEqualRef = useRef(isEqual);
-  selectorRef.current = selector;
-  isEqualRef.current = isEqual;
-  const cacheRef = useRef<{ has: boolean; state?: PlayerState; value?: T }>({ has: false });
-  const getSnapshot = useCallback(() => {
-    const state = player.getState();
-    if (cacheRef.current.has && cacheRef.current.state === state) {
-      return cacheRef.current.value as T;
-    }
-    const next = selectorRef.current(state);
-    if (cacheRef.current.has && isEqualRef.current(cacheRef.current.value as T, next)) {
-      cacheRef.current.state = state;
-      return cacheRef.current.value as T;
-    }
-    cacheRef.current = { has: true, state, value: next };
-    return next;
-  }, []);
-  return useSyncExternalStore(player.subscribe, getSnapshot);
-}
-
-export function usePlayer(): PlayerState {
-  return useSyncExternalStore(player.subscribe, player.getState);
-}
-export function usePlayerTime(): TimeState {
-  return useSyncExternalStore(player.subscribeTime, player.getTime);
-}
-/** Буфер «Машины времени» — отдельная подписка, чтобы тик ~1 раз/с не ре-рендерил весь App. */
-export function usePlayerDelay(): PlayerDelay | null {
-  return useSyncExternalStore(player.subscribeDelay, player.getDelay);
-}
+export { shallowEqual };
+export const { usePlayerSelector, usePlayer, usePlayerTime, usePlayerDelay } = createPlayerHooks(player);
