@@ -848,7 +848,7 @@ class Engine {
   private async fallbackEqToNative(station: Station, my: number, resumePosition?: number): Promise<void> {
     if (my !== this.token || !this.output.isEqActive || this.equalizerFallbackToken === my) return;
     this.equalizerFallbackToken = my;
-    this.cors.markOriginNoCors(station.url);
+    if (connectivity.isOnline()) this.cors.markOriginNoCors(station.url);
     const resume = this.wantsPlayback && this.state.status !== "paused" && this.state.status !== "idle";
     this.switching = true;
     this.output.eqAudio.pause();
@@ -1707,6 +1707,12 @@ class Engine {
 
   private retryLive(st: Station, my: number, fastFirst = false): boolean {
     if (my !== this.token || !this.state.isLive || this.state.fallback || this.state.status === "error" || this.state.station?.id !== st.id || !this.wantsPlayback) return false;
+    // Пока сети нет — не сжигаем попытки и дедлайн впустую; onRouteChange поднимет эфир при возврате связи.
+    if (!connectivity.isOnline() && st.kind !== "lan" && !isLanUrl(st.url)) {
+      this.live.cancel();
+      this.set({ status: "buffering" });
+      return true;
+    }
     if (this.live.waiting) return true;
     const nextUntried = this.queueStore.nextUntriedInQueue(this.state.queue, st.id, this.timers.failedIds);
     const initialLimit = this.wasPlaying || this.state.sourceContext?.kind === "surprise" ? 0 : nextUntried ? 1 : 2;
@@ -1771,14 +1777,23 @@ class Engine {
   }
 
   private onRouteChange = () => {
-    this.cors.clearOriginCache();
     const { station, status, isLive, fallback } = this.state;
     if (!this.wantsPlayback || !isLive || !station || fallback || station.kind === "lan" || isLanUrl(station.url)) return;
+    if (!connectivity.isOnline()) return;
+    // Если эфир упал в error во время долгого обрыва сети — при возврате связи поднимаем его сами.
+    if (status === "error") {
+      this.live.reset();
+      void this.play(station, this.state.queue, {
+        sourcePlaylistId: this.state.sourcePlaylistId,
+        sourceContext: this.state.sourceContext,
+      });
+      return;
+    }
     if (status !== "playing" && status !== "loading" && status !== "buffering") return;
     this.routeChangedAt = Date.now();
     this.stream.delayHandle?.networkChanged();
     if (status === "buffering" && !this.live.active && !this.stream.delayHandle) {
-      if (!this.retryLive(station, this.token)) this.fail("Не удалось восстановить эфир", this.token);
+      if (!this.retryLive(station, this.token, true)) this.fail("Не удалось восстановить эфир", this.token);
     }
     this.live.expedite();
   };
