@@ -1,9 +1,10 @@
-import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, Fragment, Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Draft, PlayStatus, Playlist, PlaylistItem, Station } from "./design/types";
 import { toPlayStatus } from "./design/types";
 import type { PlayerActions, PlayerSnapshot, ViewProps } from "./design/contracts";
 import { setStationHue, useAppearance } from "./design/theme";
 import { AppShell, DropOverlay, InstallBanner, MoreSheet, OfflineBanner } from "./design/shell/AppShell";
+import { preloadArtwork } from "./design/ui/Cover";
 import { MiniPlayer } from "./design/player/MiniPlayer";
 const GlobeOverlay = lazy(() => import("./design/globe/GlobeOverlay").then((m) => ({ default: m.GlobeOverlay })));
 // Stage — тяжёлый полноэкранный плеер, на первом кадре не нужен: ленивый чанк (аудит №27)
@@ -114,6 +115,7 @@ const AddStationChooser = lazy(() => loadMiscModals().then((m) => ({ default: m.
 const OfflineOfferModal = lazy(() => loadMiscModals().then((m) => ({ default: m.OfflineOfferModal })));
 const PlaylistPicker = lazy(() => loadMiscModals().then((m) => ({ default: m.PlaylistPicker })));
 const RecoveryOfferModal = lazy(() => loadMiscModals().then((m) => ({ default: m.RecoveryOfferModal })));
+const CommandPalette = lazy(() => import("./design/modals/CommandPalette"));
 
 const cleanUrl = (u: string) => normalizeUrl(u).replace(/\/+$/, "").toLowerCase();
 const noopSubscribe = () => () => {};
@@ -211,9 +213,19 @@ export default function App() {
           <AuthModal open={authModalOpen} onClose={() => setAuthOpen(false)} onDone={() => setAuthOpen(false)} />
         </Suspense>
       )}
+      <VisualAnalyserSync />
       <Toasts />
     </>
   );
+}
+
+/** Изолированная подписка на appearance.dynamicBg, чтобы AppWorkspace не перерисовывался при смене настроек вида. */
+function VisualAnalyserSync() {
+  const ap = useAppearance();
+  useEffect(() => {
+    player.setVisualAnalyserWanted(ap.dynamicBg);
+  }, [ap.dynamicBg]);
+  return null;
 }
 
 function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
@@ -222,7 +234,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [initialRoute] = useState(() => parseAppRoute(typeof location !== "undefined" ? location.pathname : "/"));
   const history = useTabNav(initialRoute.explicit ? initialRoute.tab : getAppPrefs().startTab);
   const nav = useBackNav();
-  const { tab, go: setTab } = history;
+  const { tab, go: goTab } = history;
+  const setTab = useCallback((next: Parameters<typeof goTab>[0]) => {
+    startTransition(() => {
+      goTab(next);
+    });
+  }, [goTab]);
 
   const stationsRaw = useStations();
   const stations = useMemo(() => stationsRaw ?? [], [stationsRaw]);
@@ -269,15 +286,27 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const lastPlayed = useLastPlayedStation(tab === "home");
 
   const p = usePlayerSelector(selectAppPlayer, shallowEqual);
-  const ap = useAppearance();
+  const stationIndex = useMemo(() => {
+    const byId = new Map<string, Station>();
+    const byUrl = new Map<string, Station>();
+    for (const s of stations) {
+      byId.set(s.id, s);
+      if (s.url) {
+        const key = cleanUrl(s.url);
+        if (!byUrl.has(key)) byUrl.set(key, s);
+      }
+    }
+    return { byId, byUrl };
+  }, [stations]);
   const savedStation = useMemo<Station | null | undefined>(() => {
     const st = p.station;
     if (!st) return null;
     if (st.id.startsWith("ambient:") || st.id.startsWith("pli:")) return undefined;
     if (!loaded) return undefined;
-    const targetUrl = st.url ? cleanUrl(st.url) : "";
-    return stations.find((x) => x.id === st.id || (targetUrl && cleanUrl(x.url) === targetUrl)) ?? null;
-  }, [p.station, stations, loaded]);
+    const hitById = stationIndex.byId.get(st.id);
+    if (hitById) return hitById;
+    return st.url ? (stationIndex.byUrl.get(cleanUrl(st.url)) ?? null) : null;
+  }, [p.station, stationIndex, loaded]);
   const dropCtxRef = useRef({ tab, openPlaylistId: null as string | null, playlists });
   const handleDroppedAudioFiles = useCallback(async (files: File[]) => {
     const { addLocalFiles } = await import("./lib/localFiles");
@@ -346,7 +375,18 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [qrStation, setQrStation] = useState<Station | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [accountOpen, setAccountOpen] = useState(false);
   const [previewOffline, setPreviewOffline] = useState(false);
   const [previewRecovery, setPreviewRecovery] = useState(false);
@@ -378,6 +418,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
       if (conn?.saveData || /(^|-)(slow-)?2g|3g$/i.test(conn?.effectiveType ?? "")) return;
       void loadStage();
+      void loadCatalog();
+      void loadPlaylists();
+      void loadSettings();
     };
     let disarm: (() => void) | undefined;
     const arm = () => {
@@ -457,9 +500,17 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     setStationHue(currentStationName ? hueOf(currentStationName) : null);
   }, [currentStationName]);
 
+  // Тихий прогрев первых 16 значков каталога в idle-время
   useEffect(() => {
-    player.setVisualAnalyserWanted(ap.dynamicBg);
-  }, [ap.dynamicBg]);
+    if (!loaded || !stations.length) return;
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => preloadArtwork(stations, 16), { timeout: 2500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(() => preloadArtwork(stations, 16), 900);
+    return () => window.clearTimeout(t);
+  }, [loaded, stations]);
 
   // Каталог → движок плеера + автозапуск при старте
   useEffect(() => {
@@ -1573,6 +1624,29 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       {helpEverOpen && (
         <Suspense fallback={null}>
           <ShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+        </Suspense>
+      )}
+      {cmdOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdOpen}
+            onClose={() => setCmdOpen(false)}
+            stations={stations}
+            playlists={playlists}
+            onPlayStation={(s) => void player.play(s, stations.map((x) => x.id))}
+            onOpenTab={(t) => {
+              setTab(t);
+              if (t !== "playlists") setOpenPlaylistId(null);
+            }}
+            onOpenPlaylist={(id) => {
+              setTab("playlists");
+              setOpenPlaylistId(id);
+            }}
+            onAddStation={() => setAddChoiceOpen(true)}
+            onOpenEq={() => setEqOpen(true)}
+            onOpenStage={() => setStageOpen(true)}
+            hasPlayer={Boolean(p.station)}
+          />
         </Suspense>
       )}
 

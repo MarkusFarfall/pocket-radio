@@ -23,6 +23,7 @@ import {
 } from "./shared";
 
 const PlaylistQrModal = lazy(() => import("../../modals/Share").then((m) => ({ default: m.PlaylistQrModal })));
+import { SortableContainer, SortableRow } from "../../ui/SortableList";
 
 /* =========================== ДЕТАЛЬНАЯ СТРАНИЦА ПЛЕЙЛИСТА =========================== */
 
@@ -572,6 +573,17 @@ export function PlaylistDetail({
               </button>
             </EmptyState>
           ) : (
+            <SortableContainer
+              ids={visibleItems.map((x) => x.id)}
+              disabled={!reorder}
+              onReorder={(fromIdx, toIdx) => {
+                const moved = visibleItems[fromIdx];
+                if (!moved) return;
+                const step = toIdx > fromIdx ? 1 : -1;
+                const count = Math.abs(toIdx - fromIdx);
+                for (let k = 0; k < count; k++) onMoveItem(pl.id, moved.id, step);
+              }}
+            >
             <ul ref={listRef} className="card divide-y divide-line/60 p-1.5">
               {virtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: virtual.padTop }} />}
               {visibleItems.map((it, offset) => {
@@ -593,6 +605,10 @@ export function PlaylistDetail({
                     compact={tracksView === "compact"}
                     current={current}
                   >
+                    <SortableRow id={it.id} enabled={reorder} className="flex min-w-0 flex-1 items-center gap-3">
+                      {(dragHandle) => (
+                        <>
+                    {dragHandle}
                     <span
                       className={cn(
                         "w-5 shrink-0 text-center text-xs font-semibold text-muted tnum",
@@ -710,11 +726,15 @@ export function PlaylistDetail({
                         </>
                       )}
                     </div>
+                        </>
+                      )}
+                    </SortableRow>
                   </PlaylistItemRowWrapper>
                 );
               })}
               {virtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: virtual.padBottom }} />}
             </ul>
+            </SortableContainer>
           )}
           {reorder && (
             <button className="btn btn-tint btn-sm" onClick={() => setReorder(false)}>

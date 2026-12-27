@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   Award,
@@ -38,6 +38,8 @@ import {
 import { Cover } from "../ui/Cover";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, useCountUp } from "../ui/primitives";
 import { KIND_LABEL, fmtBytes, fmtDuration, plural } from "../util";
+
+const StatsRecharts = lazy(() => import("./StatsRecharts").then((m) => ({ default: m.StatsRecharts })));
 
 type Period = "7" | "30" | "90" | "365" | "all";
 type Metric = "time" | "sessions" | "stations" | "offline" | "traffic";
@@ -804,6 +806,14 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
             />
             <Kpi label="Трафик эфира" value={fmtBytes(trafficBytes)} sub="оценка по битрейту" i={7} />
           </div>
+
+          {/* ИНТЕРАКТИВНЫЕ ГРАФИКИ RECHARTS (ЛЕНИВЫЙ ЧАНК) */}
+          <Suspense fallback={<div className="card h-[288px] animate-pulse bg-surface-2/40" aria-hidden="true" />}>
+            <StatsRecharts
+              buckets={buckets}
+              slices={categoryStats.map((c) => ({ name: c.name, value: c.sec }))}
+            />
+          </Suspense>
 
           {/* ИНТЕРАКТИВНЫЙ ЦЕНТР ДИНАМИКИ */}
           <Card

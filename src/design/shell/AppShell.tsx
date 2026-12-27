@@ -20,6 +20,7 @@ import type { AuthUser } from "../types";
 import { MOBILE_PRIMARY, NAV, type Tab } from "../nav";
 import { Avatar, Logo } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
+import { MotionRoot, PageTransition } from "../ui/MotionPrimitives";
 // Фон — WebGL-сцены (~100 КБ): первый кадр не ждёт их (аудит №27)
 const DynamicBackground = lazy(() => import("../ui/DynamicBackground").then((m) => ({ default: m.DynamicBackground })));
 import { setAppearance, useAppearance, useResolvedTheme } from "../theme";
@@ -373,7 +374,9 @@ export function AppShell(p: ShellProps) {
                   : "[--dock:calc(5.5rem+env(safe-area-inset-bottom))] lg:[--dock:1.5rem]"
               )}
             >
-              {p.children}
+              <MotionRoot>
+                <PageTransition pageKey={p.tab}>{p.children}</PageTransition>
+              </MotionRoot>
             </div>
           </main>
 

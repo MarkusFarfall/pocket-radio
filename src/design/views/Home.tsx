@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useMemo, useState } from "react";
 import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
@@ -13,6 +13,8 @@ import { Chip, Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives
 import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
 import { PlanetCard } from "./PlanetCard";
+
+const SwiperRail = lazy(() => import("../ui/SwiperRail"));
 
 export interface HomeProps extends ViewProps {
   activeStation?: Station | null;
@@ -32,10 +34,14 @@ export interface HomeProps extends ViewProps {
   onOpenGlobe?: () => void;
 }
 
-const Rail = ({ children }: { children: React.ReactNode }) => (
-  // pt-1.5: кольцо выделения (ring-offset 3px + ring 2px) рисуется снаружи карточки,
-  // а overflow-x-auto клипует и по вертикали — без верхнего резерва срезается верх кольца.
+const CssRail = ({ children }: { children: React.ReactNode }) => (
   <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pt-1.5 pb-2 no-scrollbar [scroll-padding-left:1rem] [scroll-padding-right:1rem] lg:-mx-10 lg:px-10 lg:[scroll-padding-left:2.5rem] lg:[scroll-padding-right:2.5rem] [&>*]:snap-start [&>*:last-child]:mr-4">{children}</div>
+);
+
+const Rail = ({ children }: { children: React.ReactNode }) => (
+  <Suspense fallback={<CssRail>{children}</CssRail>}>
+    <SwiperRail>{children}</SwiperRail>
+  </Suspense>
 );
 
 function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel?: string; value: number; unit?: string; i: number }) {

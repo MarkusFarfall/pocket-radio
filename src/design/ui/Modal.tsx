@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
+import { X } from "lucide-react";
+import { Toaster } from "sonner";
 import { cn } from "../../utils/cn";
 import { useOverlayStep } from "../../lib/appHistory";
+import { useResolvedTheme } from "../theme";
 import { INTERACTIVE_SELECTOR, useOverlayFocus, useOverlayLock } from "./overlayKernel";
 import { dismissToast, toast, useToasts, type ToastAction, type ToastItem } from "../../lib/toast";
 
@@ -188,31 +190,29 @@ export function ConfirmDialog({
 
 /* --------------------------------- Toast --------------------------------- */
 export function Toasts() {
-  const list = useToasts();
-  return createPortal(
-    <div
-      // Живой регион: скринридер объявляет уведомления (аудит №12/110); ошибки — через role=alert внутри
-      role="status"
-      aria-live="polite"
-      aria-atomic="false"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[120] flex flex-col items-center gap-2 px-4 pt-[calc(env(safe-area-inset-top)+3.75rem)] lg:inset-x-auto lg:bottom-28 lg:right-6 lg:top-auto lg:items-end lg:p-0"
-    >
-      {list.map((t) => {
-        const I = t.kind === "ok" ? CheckCircle2 : t.kind === "error" ? TriangleAlert : Info;
-        return (
-          <div key={t.id} role={t.kind === "error" ? "alert" : undefined} className="island pointer-events-auto flex max-w-[min(26rem,calc(100vw-2rem))] items-center gap-3 !rounded-2xl py-2.5 pl-3.5 pr-2.5 text-sm font-medium" style={{ animation: "toast-in .5s var(--spring) both" }}>
-            <I size={18} className={cn("shrink-0", t.kind === "error" ? "text-bad" : "text-accent")} />
-            <span className="min-w-0 flex-1 leading-snug">{t.msg}</span>
-            {t.action && (
-              <button type="button" aria-label={`${t.action.label}: ${t.msg}`} className="shrink-0 rounded-lg bg-current/10 px-2.5 py-1.5 text-xs font-bold text-accent transition hover:bg-current/18" onClick={() => { t.action!.run(); dismissToast(t.id); }}>
-                {t.action.label}
-              </button>
-            )}
-            <button type="button" className="grid h-7 w-7 shrink-0 place-items-center rounded-full opacity-60 hover:bg-current/12 hover:opacity-100" onClick={() => dismissToast(t.id)} aria-label="Закрыть"><X size={14} /></button>
-          </div>
-        );
-      })}
-    </div>,
-    document.body
+  const dark = useResolvedTheme() === "dark";
+  return (
+    <Toaster
+      theme={dark ? "dark" : "light"}
+      position="bottom-right"
+      visibleToasts={3}
+      closeButton
+      offset="6.5rem"
+      mobileOffset="4.5rem"
+      toastOptions={{
+        classNames: {
+          toast:
+            "island !rounded-2xl !border !border-[var(--air-card-border)] !bg-surface/95 !text-ink !shadow-[0_18px_48px_-12px_rgb(0_0_0/0.45)] !backdrop-blur-xl",
+          title: "!text-sm !font-medium !leading-snug !text-ink",
+          description: "!text-xs !text-muted",
+          actionButton:
+            "!rounded-lg !bg-accent/15 !px-2.5 !py-1.5 !text-xs !font-bold !text-accent hover:!bg-accent/25",
+          cancelButton: "!rounded-lg !bg-surface-2 !text-muted",
+          closeButton: "!border-[var(--air-card-border)] !bg-surface-2 !text-muted hover:!text-ink",
+          success: "!border-ok/30",
+          error: "!border-bad/35",
+        },
+      }}
+    />
   );
 }

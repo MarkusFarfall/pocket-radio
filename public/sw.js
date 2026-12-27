@@ -4,34 +4,36 @@
  *  - same-origin статика:   StaleWhileRevalidate;
  *  - аудио и кросс-доменные потоки: НЕ перехватываются (идут напрямую, в т.ч. LAN).
  * Каталог, избранное и статистика лежат в IndexedDB и от SW не зависят. */
-const VERSION = "v43"; // редизайн Obsidian Glass и новая сцена Mesh Gradient
+const VERSION = "v45"; // мгновенный кэш значков и обложек (Cache-First + proxy)
 const SHELL = "radio-shell-" + VERSION;
 const SHELL_LIMIT = 120;
 const AUDIO_CACHE = "radio-audio-v1";
-const IMG_CACHE = "radio-img-v2";
-const IMG_LIMIT = 220;
+const IMG_CACHE = "radio-img-v3";
+const IMG_LIMIT = 600;
 
-// Картинки с других доменов (фото паков, логотипы станций, обложки подкастов):
-// отдаём из кэша сразу и обновляем в фоне, чтобы без сети интерфейс не «пустел».
-// Важно: opaque-ответ (от <img без crossorigin> или MediaSession) нельзя отдавать на CORS-запрос
-// (<img crossorigin="anonymous">), иначе браузер отклонит картинку с сетевой ошибкой.
+// Картинки (логотипы станций, проксированные favicon /api/*, обложки паков и подкастов):
+// Cache-First — если значок уже в кэше, отдаём мгновенно без лишнего сетевого шторма.
+// Важно: opaque-ответ нельзя отдавать на CORS-запрос (<img crossorigin="anonymous">).
 async function imageStrategy(req) {
   const cache = await caches.open(IMG_CACHE);
   const hit = await cache.match(req, { ignoreVary: true });
   const usableHit = hit && !(req.mode === "cors" && hit.type === "opaque") ? hit : null;
-  const net = fetch(req)
-    .then(async (res) => {
-      if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) {
-        if (res.type !== "opaque" || !hit || hit.type === "opaque") {
-          await cache.put(req, res.clone());
-          const keys = await cache.keys();
-          if (keys.length > IMG_LIMIT) await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
+  if (usableHit) return usableHit;
+  try {
+    const res = await fetch(req);
+    if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) {
+      if (res.type !== "opaque" || !hit || hit.type === "opaque") {
+        await cache.put(req, res.clone());
+        const keys = await cache.keys();
+        if (keys.length > IMG_LIMIT) {
+          await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
         }
       }
-      return res;
-    })
-    .catch(() => usableHit || Response.error());
-  return usableHit || net;
+    }
+    return res;
+  } catch {
+    return Response.error();
+  }
 }
 // v34: тяжёлые иконки для установки PWA (512 png) в precache не кладём — манифест тянет их сам при установке.
 const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "logo-160.jpg"];
@@ -79,7 +81,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => (k.startsWith("radio-shell-") && k !== SHELL) || k === "radio-img-v1")
+            .filter((k) => (k.startsWith("radio-shell-") && k !== SHELL) || k === "radio-img-v1" || k === "radio-img-v2")
             .map((k) => caches.delete(k))
         )
       )
@@ -91,7 +93,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (req.destination === "image" && url.origin !== self.location.origin) {
+  if (req.destination === "image" && (url.origin !== self.location.origin || url.pathname.startsWith("/api/"))) {
     event.respondWith(imageStrategy(req));
     return;
   }

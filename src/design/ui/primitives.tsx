@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { ChevronDown, Search, UserRound, X, type LucideIcon } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { getStockAvatar, type StockAvatar } from "../../lib/avatars";
 import type { AuthUser } from "../types";
+import { LottiePulse } from "./LottiePulse";
 
 /* Константы-классы с теми же именами, что и в старом проекте: код со старыми btnPrimary/btnGhost/inputCls
    автоматически получает новый вид. */
@@ -88,9 +90,15 @@ export function Eq({ active, className }: { active: boolean; className?: string 
 
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" disabled={disabled} aria-checked={checked} aria-label={`${label}: ${checked ? "включено" : "выключено"}`} onClick={() => !disabled && onChange(!checked)} className={cn("switch", disabled && "pointer-events-none opacity-45")}>
-      <span className="switch-knob" />
-    </button>
+    <SwitchPrimitive.Root
+      checked={checked}
+      onCheckedChange={(v) => !disabled && onChange(v)}
+      disabled={disabled}
+      aria-label={`${label}: ${checked ? "включено" : "выключено"}`}
+      className={cn("switch", disabled && "pointer-events-none opacity-45")}
+    >
+      <SwitchPrimitive.Thumb className="switch-knob" />
+    </SwitchPrimitive.Root>
   );
 }
 
@@ -234,7 +242,7 @@ export function EmptyState({ icon: Icon, title, text, children, className }: { i
   return (
     <div className={cn("flex flex-col items-center rounded-[var(--r-card)] border border-dashed border-line px-6 py-12 text-center", className)}>
       <div className="relative grid h-16 w-16 place-items-center rounded-[22px] bg-tint text-tint-ink">
-        <span className="absolute inset-0 rounded-[22px] border-2 border-tint" style={{ animation: "ring-out 3.2s ease-out infinite" }} />
+        <LottiePulse size={88} className="absolute -inset-3" />
         <Icon size={28} strokeWidth={1.7} />
       </div>
       <p className="mt-5 font-display text-lg font-bold tracking-tight">{title}</p>

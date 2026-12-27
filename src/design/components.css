@@ -899,3 +899,46 @@
   .stage-btn { min-width: 2.75rem; min-height: 2.75rem; }
   .tag { min-height: 1.9rem; }
 }
+
+/* GPU-композитор для смены вкладок (0 КБ JS, минимальный INP) */
+@keyframes tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-enter {
+  animation: tab-enter 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter {
+    animation: none;
+  }
+}
+
+/* Изоляция пересчёта стилей/макета на карточках и плитках (INP / scroll perf) */
+.card,
+.tile-air {
+  contain: layout style;
+}
+
+/* Пропуск layout/paint для offscreen-секций настроек (rendering-content-visibility) */
+[data-setting] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+/* Экономия GPU на мобильных устройствах: снижаем радиус blur поверх WebGL-фона */
+@media (max-width: 767px), (pointer: coarse) {
+  .island,
+  .modal-panel,
+  .card {
+    --tw-backdrop-blur: blur(10px);
+  }
+}

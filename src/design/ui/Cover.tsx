@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { artworkUrl, isGeneratedWaveformCover } from "../../lib/artwork";
+import { safeStorage } from "../../lib/safeStorage";
 import { proxiedLogoUrl, stationLogoFallback } from "../../lib/stationLogo";
 import { cn } from "../../utils/cn";
 import { hueOf, initials } from "../util";
@@ -20,9 +21,50 @@ export interface CoverSource {
 /** Если у картинки натуральная ширина ≥ этого значения — считаем её «настоящей обложкой» и растягиваем на плитку. */
 const HI_RES = 220;
 const ARTWORK_META_LIMIT = 600;
+const ARTWORK_META_STORAGE_KEY = "pr.artworkMeta.v1";
 type ArtworkMeta = { w: number; h?: number; rejected: boolean };
-const artworkMetaCache = new Map<string, ArtworkMeta>();
+
+function loadPersistedArtworkMeta(): Map<string, ArtworkMeta> {
+  const map = new Map<string, ArtworkMeta>();
+  try {
+    const raw = safeStorage.getItem(ARTWORK_META_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return map;
+    for (const item of parsed) {
+      if (!Array.isArray(item) || typeof item[0] !== "string" || typeof item[1] !== "number") continue;
+      map.set(item[0], {
+        w: item[1],
+        h: typeof item[2] === "number" ? item[2] : undefined,
+        rejected: item[3] === 1,
+      });
+      if (map.size >= ARTWORK_META_LIMIT) break;
+    }
+  } catch {
+    /* ignore corrupted cache */
+  }
+  return map;
+}
+
+const artworkMetaCache = loadPersistedArtworkMeta();
 const artworkUrlListeners = new Map<string, Set<() => void>>();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePersistArtworkMeta() {
+  if (persistTimer !== null) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      const compact: [string, number, number, 0 | 1][] = [];
+      for (const [url, meta] of artworkMetaCache.entries()) {
+        compact.push([url, meta.w, meta.h ?? 0, meta.rejected ? 1 : 0]);
+      }
+      safeStorage.setItem(ARTWORK_META_STORAGE_KEY, JSON.stringify(compact));
+    } catch {
+      /* ignore quota */
+    }
+  }, 600);
+}
 
 function subscribeArtworkUrl(url: string | undefined, cb: () => void) {
   if (!url) return () => {};
@@ -47,8 +89,34 @@ function rememberArtworkMeta(url: string, entry: ArtworkMeta) {
     if (oldest !== undefined) artworkMetaCache.delete(oldest);
   }
   artworkMetaCache.set(url, entry);
+  schedulePersistArtworkMeta();
   // Будим ТОЛЬКО те экземпляры Cover, которые показывают именно этот URL (вместо всех 50–100 обложек сразу).
   artworkUrlListeners.get(url)?.forEach((fn) => fn());
+}
+
+const preloadedUrls = new Set<string>();
+
+/** Тихий фоновый прогрев значков и обложек в кэш браузера + SW (уважает saveData / 2g). */
+export function preloadArtwork(sources: CoverSource[], limit = 14): void {
+  if (typeof window === "undefined" || !sources.length) return;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (conn?.saveData || /(^|-)(slow-)?2g|3g$/i.test(conn?.effectiveType ?? "")) return;
+  let queued = 0;
+  for (const s of sources) {
+    if (queued >= limit) break;
+    const url = proxiedLogoUrl(artworkUrl(s.logo) ?? stationLogoFallback(s));
+    if (!url || preloadedUrls.has(url)) continue;
+    const known = artworkMetaCache.get(url);
+    if (known?.rejected) continue;
+    preloadedUrls.add(url);
+    queued += 1;
+    const img = new Image();
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    const cors = corsAttr(url);
+    if (cors) img.crossOrigin = cors;
+    img.src = url;
+  }
 }
 
 function corsAttr(url?: string): "anonymous" | undefined {
@@ -204,6 +272,7 @@ export const Cover = memo(function Cover({
           alt=""
           loading={imgLoading}
           decoding="async"
+          fetchPriority={playing ? "high" : "auto"}
           crossOrigin={effectiveCors}
           referrerPolicy="no-referrer"
           onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
@@ -238,6 +307,7 @@ export const Cover = memo(function Cover({
               alt=""
               loading={imgLoading}
               decoding="async"
+              fetchPriority={playing ? "high" : "auto"}
               crossOrigin={effectiveCors}
               referrerPolicy="no-referrer"
               onLoad={(e) => handleImgLoad(e.currentTarget, logo)}
