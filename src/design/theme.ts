@@ -17,7 +17,7 @@ import { safeStorage } from "../lib/safeStorage";
  */
 export type ThemeMode = "light" | "dark" | "system";
 export type ArtMotion = "rings" | "drift" | "still";
-export type DynamicBgSceneId = "aurora" | "pulsar" | "terrain" | "vinyl";
+export type DynamicBgSceneId = "mesh" | "aurora" | "pulsar" | "terrain" | "vinyl";
 export type DynamicBgScope = "everywhere" | "stage";
 export type DynamicBgQuality = "auto" | "high" | "medium" | "low";
 export type PulsarShapeMode = "auto" | "sphere" | "galaxy" | "torus";
@@ -73,7 +73,7 @@ export interface Appearance {
 
 const APPEARANCE_KEY = "radio.appearance";
 const THEME_KEY = "radio.theme";
-const FALLBACK_HUE = 118;
+const FALLBACK_HUE = 268;
 
 export const DYNAMIC_BG_SCENES: {
   id: DynamicBgSceneId;
@@ -81,6 +81,12 @@ export const DYNAMIC_BG_SCENES: {
   badge: string;
   desc: string;
 }[] = [
+  {
+    id: "mesh",
+    name: "Mesh Gradient",
+    badge: "Шейдер · Зерно",
+    desc: "Плавные объёмные переливы из цветов станции с тонким плёночным зерном, реакцией на бас и мягким параллаксом курсора.",
+  },
   {
     id: "aurora",
     name: "Жидкая Аврора",
@@ -227,7 +233,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   reduceMotion: false,
   tintByStation: true,
   dynamicBg: false,
-  dynamicBgScene: "aurora",
+  dynamicBgScene: "mesh",
   dynamicBgPalette: "station",
   dynamicBgSyncTheme: true,
   dynamicBgScope: "everywhere",
@@ -297,6 +303,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
 
   const dynamicBg = typeof v.dynamicBg === "boolean" ? v.dynamicBg : DEFAULT_APPEARANCE.dynamicBg;
   const dynamicBgScene: DynamicBgSceneId =
+    v.dynamicBgScene === "mesh" ||
     v.dynamicBgScene === "aurora" ||
     v.dynamicBgScene === "pulsar" ||
     v.dynamicBgScene === "terrain" ||

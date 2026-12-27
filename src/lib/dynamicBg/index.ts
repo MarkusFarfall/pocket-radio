@@ -14,6 +14,10 @@ export async function createSceneEngine(
   variant: "shell" | "stage" | "preview"
 ): Promise<DynamicSceneEngine> {
   switch (sceneId) {
+    case "mesh": {
+      const { createMeshEngine } = await import("./meshEngine");
+      return createMeshEngine(canvas);
+    }
     case "pulsar": {
       const { createPulsarEngine } = await import("./pulsarEngine");
       return createPulsarEngine(canvas, variant);

@@ -219,9 +219,9 @@ export function AppShell(p: ShellProps) {
                   onFocus={() => p.onPrefetchTab?.(n.id)}
                   onClick={() => p.onTab(n.id)}
                 >
-                  <n.icon size={19} strokeWidth={p.tab === n.id ? 2.2 : 1.9} />
+                  <n.icon size={19} strokeWidth={p.tab === n.id ? 2 : 1.7} className={p.tab === n.id ? "text-accent" : undefined} />
                   {n.label}
-                  <kbd className="ml-auto text-[0.65rem] font-bold opacity-75">{i + 1}</kbd>
+                  <kbd className="ml-auto text-[0.65rem] font-bold opacity-70">{i + 1}</kbd>
                 </button>
               ))}
             </nav>

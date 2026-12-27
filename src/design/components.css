@@ -655,10 +655,10 @@
   .swap > .off { opacity: 0; transform: scale(0.4) rotate(-50deg); }
 
   /* ---------------------------- навигация ---------------------------- */
-  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.3s var(--spring), background-color 0.3s ease; }
+  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: color-mix(in oklab, var(--tint) 18%, transparent); border: 1px solid color-mix(in oklab, var(--tint) 32%, transparent); box-shadow: inset 3px 0 0 var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.3s var(--spring), background-color 0.3s ease, border-color 0.3s ease; }
   .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
   .nav-item:hover { color: var(--ink); }
-  .nav-item[aria-current="page"] { color: var(--tint-ink); }
+  .nav-item[aria-current="page"] { color: var(--ink); }
   .bn-item:focus-visible { outline-offset: -3px; }
   .bn-item {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;

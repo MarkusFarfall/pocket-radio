@@ -157,11 +157,11 @@ function resolveTierRenderSpec(
   tier: QualityTier
 ): { maxDpr: number; maxEdge: number; fineQuality: number } {
   if (variant === "preview") {
-    return scene === "aurora"
+    return scene === "aurora" || scene === "mesh"
       ? { maxDpr: 0.65, maxEdge: 280, fineQuality: 0.72 }
       : { maxDpr: 0.85, maxEdge: 340, fineQuality: 0.75 };
   }
-  if (scene === "aurora") {
+  if (scene === "aurora" || scene === "mesh") {
     const isStage = variant === "stage";
     if (tier >= 3) return { maxDpr: isStage ? 0.85 : 0.65, maxEdge: isStage ? 1280 : 960, fineQuality: 1.0 };
     if (tier === 2) return { maxDpr: isStage ? 0.65 : 0.5, maxEdge: isStage ? 960 : 720, fineQuality: 0.82 };
