@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { Activity, Check, Monitor, Moon, Sparkles, Sun } from "lucide-react";
 import { cn } from "../../../utils/cn";
-import { ACCENT_PRESETS, DYNAMIC_BG_PALETTES, DYNAMIC_BG_SCENES, type DynamicBgQuality, type DynamicBgSceneId, type DynamicBgScope, type PulsarShapeMode, setAppearance, useAppearance, useDynamicPalette } from "../../theme";
+import { ACCENT_PRESETS, DYNAMIC_BG_PALETTES, DYNAMIC_BG_SCENES, type DynamicBgQuality, type DynamicBgSceneId, type DynamicBgScope, type MeshPresetMode, type PulsarShapeMode, setAppearance, useAppearance, useDynamicPalette } from "../../theme";
 import { useDynamicBgStatus } from "../../ui/DynamicBackground";
 import { Segmented, SettingGroup, SettingRow, Slider, Toggle } from "../../ui/primitives";
 import { Advanced } from "./shared";
@@ -88,6 +88,7 @@ export function Appearance() {
                           scene={sc.id}
                           palette={activeDynPal}
                           pulsarShape={ap.dynamicBgPulsarShape}
+                          meshPreset={ap.dynamicBgMeshPreset}
                           demoPulse
                           className="absolute inset-0"
                         />
@@ -116,6 +117,25 @@ export function Appearance() {
             })}
           </div>
         </SettingRow>
+
+        {ap.dynamicBgScene === "mesh" && (
+          <SettingRow
+            title="Стиль сетки «Obsidian Liquid Mesh»"
+            desc="Обсидиан — глубокое жидкое стекло с мягкими линиями, Шёлк — плавные блики без сетки, Контур — чёткие топографические изолинии (также работает двойной клик в полном плеере)"
+            stack
+          >
+            <Segmented
+              className="w-full sm:w-auto"
+              value={ap.dynamicBgMeshPreset}
+              onChange={(v) => setAppearance({ dynamicBgMeshPreset: v as MeshPresetMode })}
+              options={[
+                { id: "obsidian", label: "Обсидиан" },
+                { id: "silk", label: "Шёлк" },
+                { id: "contour", label: "Контур" },
+              ]}
+            />
+          </SettingRow>
+        )}
 
         {ap.dynamicBgScene === "pulsar" && (
           <SettingRow

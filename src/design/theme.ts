@@ -21,6 +21,7 @@ export type DynamicBgSceneId = "mesh" | "aurora" | "pulsar" | "terrain" | "vinyl
 export type DynamicBgScope = "everywhere" | "stage";
 export type DynamicBgQuality = "auto" | "high" | "medium" | "low";
 export type PulsarShapeMode = "auto" | "sphere" | "galaxy" | "torus";
+export type MeshPresetMode = "obsidian" | "silk" | "contour";
 
 export interface DynamicBgPalette {
   id: string;
@@ -69,6 +70,7 @@ export interface Appearance {
   dynamicBgFps: "auto" | 30 | 60;
   /** Форма 3D-облака в сцене «Пульсар» */
   dynamicBgPulsarShape: PulsarShapeMode;
+  dynamicBgMeshPreset: MeshPresetMode;
 }
 
 const APPEARANCE_KEY = "radio.appearance";
@@ -243,6 +245,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   dynamicBgQuality: "auto",
   dynamicBgFps: "auto",
   dynamicBgPulsarShape: "auto",
+  dynamicBgMeshPreset: "obsidian",
 };
 
 export const ACCENT_PRESETS: { name: string; hue: number }[] = [
@@ -344,6 +347,12 @@ export function normalizeAppearance(raw: unknown): Appearance {
     v.dynamicBgPulsarShape === "torus"
       ? v.dynamicBgPulsarShape
       : DEFAULT_APPEARANCE.dynamicBgPulsarShape;
+  const dynamicBgMeshPreset: MeshPresetMode =
+    v.dynamicBgMeshPreset === "obsidian" ||
+    v.dynamicBgMeshPreset === "silk" ||
+    v.dynamicBgMeshPreset === "contour"
+      ? v.dynamicBgMeshPreset
+      : DEFAULT_APPEARANCE.dynamicBgMeshPreset;
 
   return {
     mode,
@@ -365,6 +374,7 @@ export function normalizeAppearance(raw: unknown): Appearance {
     dynamicBgQuality,
     dynamicBgFps: v.dynamicBgFps === 60 || v.dynamicBgFps === 30 ? v.dynamicBgFps : "auto",
     dynamicBgPulsarShape,
+    dynamicBgMeshPreset,
   };
 }
 

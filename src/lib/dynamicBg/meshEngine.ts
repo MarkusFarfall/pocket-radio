@@ -246,6 +246,7 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
 
   /* ─── преаллоцированное состояние (0 аллокаций в render) ─── */
   private sceneIndex = 0;
+  private lastPresetPref: string | undefined;
   private readonly phase = new Float32Array([1.3, 4.1, 2.2, 5.0]);
   private readonly cur = new Float32Array(P_N);
   private readonly aud = new Float32Array(4);
@@ -439,6 +440,10 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     const dt = dtIn > 0.1 ? 0.1 : dtIn < 0 ? 0 : dtIn;
     const cur = this.cur;
     const aud = this.aud;
+    if (opts.meshPreset && opts.meshPreset !== this.lastPresetPref) {
+      this.lastPresetPref = opts.meshPreset;
+      this.sceneIndex = opts.meshPreset === "silk" ? 1 : opts.meshPreset === "contour" ? 2 : 0;
+    }
     const sc = SCENE_PARAMS[this.sceneIndex] ?? SCENE_PARAMS[0];
 
     const k = snap ? 1 : ema(dt, 1.1);

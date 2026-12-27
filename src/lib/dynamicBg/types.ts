@@ -1,4 +1,4 @@
-import type { DynamicBgPalette, PulsarShapeMode } from "../../design/theme";
+import type { DynamicBgPalette, MeshPresetMode, PulsarShapeMode } from "../../design/theme";
 
 export interface RgbColor {
   r: number;
@@ -75,6 +75,7 @@ export interface SceneRenderOptions {
   /** Режим: "shell" — деликатный фон под интерфейсом, "stage" — полноэкранный плеер, "preview" — миниатюра в настройках */
   variant: "shell" | "stage" | "preview";
   pulsarShape: PulsarShapeMode;
+  meshPreset?: MeshPresetMode;
 }
 
 export interface DynamicSceneEngine {
@@ -205,3 +206,4 @@ export class SmoothPalette {
 
 export const PULSAR_SHAPE_NAMES = ["Сфера", "Галактика", "Тор-узел"] as const;
 export const TERRAIN_CAMERA_NAMES = ["Классический полёт", "Бреющий вираж", "Высокая панорама"] as const;
+export const MESH_PRESET_NAMES = ["Обсидиан", "Шёлк", "Контур"] as const;

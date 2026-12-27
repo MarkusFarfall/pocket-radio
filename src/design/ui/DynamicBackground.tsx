@@ -4,13 +4,16 @@ import {
   type DynamicBgPalette,
   type DynamicBgQuality,
   type DynamicBgSceneId,
+  type MeshPresetMode,
   type PulsarShapeMode,
+  setAppearance,
   useAppearance,
   useDynamicPalette,
 } from "../theme";
 import { player } from "../../lib/player";
 import {
   AudioReactiveSampler,
+  MESH_PRESET_NAMES,
   PULSAR_SHAPE_NAMES,
   SmoothPalette,
   TERRAIN_CAMERA_NAMES,
@@ -180,6 +183,7 @@ export interface DynamicBackgroundProps {
   scene?: DynamicBgSceneId;
   palette?: DynamicBgPalette;
   pulsarShape?: PulsarShapeMode;
+  meshPreset?: MeshPresetMode;
   reactivity?: number;
   paused?: boolean;
   /** Для превью в настройках — имитировать живую пульсацию даже без включённого трека */
@@ -204,6 +208,7 @@ export function DynamicBackground({
   scene: sceneProp,
   palette: paletteProp,
   pulsarShape: shapeProp,
+  meshPreset: meshPresetProp,
   reactivity: reactivityProp,
   paused = false,
   demoPulse = false,
@@ -216,6 +221,7 @@ export function DynamicBackground({
   const scene = sceneProp ?? ap.dynamicBgScene;
   const palette = paletteProp ?? autoPalette;
   const pulsarShape = shapeProp ?? ap.dynamicBgPulsarShape;
+  const meshPreset = meshPresetProp ?? ap.dynamicBgMeshPreset;
   const reactivity = reactivityProp ?? ap.dynamicBgReactivity;
   const qualityMode = ap.dynamicBgQuality;
 
@@ -224,6 +230,7 @@ export function DynamicBackground({
 
   const latestRef = useRef({
     pulsarShape,
+    meshPreset,
     reactivity,
     qualityMode,
     fps: ap.dynamicBgFps,
@@ -233,6 +240,7 @@ export function DynamicBackground({
   });
   latestRef.current = {
     pulsarShape,
+    meshPreset,
     reactivity,
     qualityMode,
     fps: ap.dynamicBgFps,
@@ -547,7 +555,11 @@ export function DynamicBackground({
           if (isUiEl(e.target)) return;
           if (engine.nextMode) {
             const nextIdx = engine.nextMode(1);
-            if (scene === "pulsar") {
+            if (scene === "mesh") {
+              const preset = (["obsidian", "silk", "contour"] as const)[nextIdx] ?? "obsidian";
+              setAppearance({ dynamicBgMeshPreset: preset });
+              toast(`Стиль сетки: ${MESH_PRESET_NAMES[nextIdx] ?? "Обсидиан"}`, "info");
+            } else if (scene === "pulsar") {
               toast(`Форма «Пульсара»: ${PULSAR_SHAPE_NAMES[nextIdx]}`, "info");
             } else if (scene === "terrain") {
               toast(`Ракурс: ${TERRAIN_CAMERA_NAMES[nextIdx] ?? "Классический полёт"}`, "info");
@@ -673,7 +685,7 @@ export function DynamicBackground({
       }
       rafId = requestAnimationFrame(tick);
 
-      const { reduceMotion, reactivity: sens, pulsarShape: pShape, demoPulse: demo, qualityMode: qMode } =
+      const { reduceMotion, reactivity: sens, pulsarShape: pShape, meshPreset: mPreset, demoPulse: demo, qualityMode: qMode } =
         latestRef.current;
       const idleSec = (now - ptrState.lastAt) / 1000;
       const blurredForMs = !windowFocused ? now - windowBlurAt : 0;
@@ -746,6 +758,7 @@ export function DynamicBackground({
         tier,
         variant,
         pulsarShape: pShape,
+        meshPreset: mPreset,
       });
       staticRendered = true;
 
