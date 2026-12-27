@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Clock, Compass, Database, Disc3, Download, HardDrive, Link2, Loader2, Play, SearchX, Shuffle, Smartphone, Trash2, Upload, WifiOff, X } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { CheckSquare, ChevronDown, Clock, Compass, Database, Disc3, Download, HardDrive, Link2, Loader2, Play, SearchX, Shuffle, Smartphone, Square, Trash2, Upload, WifiOff, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { OfflineItem, Playlist, PlaylistItem } from "../../types";
 import { animateDelete, offlineTrackDeleteKey, useDeleteMotion } from "../../../lib/deleteMotion";
@@ -12,6 +12,7 @@ import { Cover } from "../../ui/Cover";
 import { ConfirmDialog, toast } from "../../ui/Modal";
 import { PlCover, isPodcast, offlineCount } from "../../ui/Playlist";
 import { Chip, EmptyState, Eq, SearchInput, Select } from "../../ui/primitives";
+import { useVirtualWindow } from "../../ui/virtualWindow";
 import { fmtBytes, fmtClock, fmtDuration } from "../../util";
 
 /* =========================== ВКЛАДКА «МУЗЫКА ОФЛАЙН» =========================== */
@@ -124,16 +125,24 @@ export function OfflineHub({
     };
   }, [offlineItems.length, dl.running]);
 
+  const deferredQ = useDeferredValue(q);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const trackListRef = useRef<HTMLUListElement>(null);
+
   const totalBytes = useMemo(() => offlineItems.reduce((a, x) => a + (x.size || 0), 0), [offlineItems]);
   const totalDuration = useMemo(() => offlineTracks.reduce((a, x) => a + (x.duration ?? 0), 0), [offlineTracks]);
   const localCount = useMemo(() => offlineTracks.filter((x) => x.local).length, [offlineTracks]);
   const downloadedCount = offlineTracks.length - localCount;
   const localBytes = useMemo(() => offlineTracks.filter((x) => x.local).reduce((a, x) => a + x.size, 0), [offlineTracks]);
   const downloadedBytes = Math.max(0, totalBytes - localBytes);
-  const largestTrack = useMemo(
-    () => (offlineTracks.length ? [...offlineTracks].sort((a, b) => b.size - a.size)[0] : null),
-    [offlineTracks]
-  );
+  const largestTrack = useMemo(() => {
+    let best: OfflineTrack | null = null;
+    for (const t of offlineTracks) {
+      if (!best || t.size > best.size) best = t;
+    }
+    return best;
+  }, [offlineTracks]);
 
   // Статистика офлайн-готовности по каждому плейлисту
   const playlistStats = useMemo(() => {
@@ -162,21 +171,32 @@ export function OfflineHub({
   const fullOfflinePlaylists = playlistStats.filter((x) => x.full).length;
   const partialOfflinePlaylists = playlistStats.filter((x) => !x.full && x.offCount > 0).length;
 
+  const podcastPlaylistIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const pl of playlists) {
+      if (isPodcast(pl)) ids.add(pl.id);
+    }
+    return ids;
+  }, [playlists]);
+
   const isPodcastTrack = useCallback(
     (t: OfflineTrack) => {
-      if (t.playlists.some((ref) => {
-        const found = playlists.find((pl) => pl.id === ref.id);
-        return found ? isPodcast(found) : false;
-      })) {
-        return true;
-      }
+      if (t.playlists.some((ref) => podcastPlaylistIds.has(ref.id))) return true;
       return /подкаст|podcast|выпуск|серия/i.test(`${t.station.genre} ${t.album}`);
     },
-    [playlists]
+    [podcastPlaylistIds]
   );
 
+  const { musicCount, podcastCount } = useMemo(() => {
+    let pod = 0;
+    for (const t of offlineTracks) {
+      if (isPodcastTrack(t)) pod++;
+    }
+    return { musicCount: offlineTracks.length - pod, podcastCount: pod };
+  }, [offlineTracks, isPodcastTrack]);
+
   const filteredTracks = useMemo(() => {
-    const needle = normalizeMusicSearch(q);
+    const needle = normalizeMusicSearch(deferredQ);
     const words = needle.split(" ").filter(Boolean);
     const rows = offlineTracks.filter((row) => {
       if (sourceFilter === "local" && !row.local) return false;
@@ -198,7 +218,42 @@ export function OfflineHub({
       if (sort === "artist") return (a.station.city || a.album).localeCompare(b.station.city || b.album, "ru");
       return b.downloadedAt - a.downloadedAt;
     });
-  }, [offlineTracks, q, sourceFilter, playlistFilter, sort, isPodcastTrack]);
+  }, [offlineTracks, deferredQ, sourceFilter, playlistFilter, sort, isPodcastTrack]);
+
+  const trackVirtual = useVirtualWindow(trackListRef, filteredTracks.length, 64, filteredTracks.length > 60);
+  const visibleTracks =
+    trackVirtual.padTop === 0 && trackVirtual.padBottom === 0
+      ? filteredTracks
+      : filteredTracks.slice(trackVirtual.start, trackVirtual.end);
+
+  const selectedBytes = useMemo(() => {
+    if (!selectedIds.size) return 0;
+    let sum = 0;
+    for (const t of offlineTracks) {
+      if (selectedIds.has(t.station.id)) sum += t.size;
+    }
+    return sum;
+  }, [offlineTracks, selectedIds]);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const removeVodsInBatches = async (targets: OfflineTrack[]) => {
+    let freed = 0;
+    const CHUNK = 16;
+    for (let i = 0; i < targets.length; i += CHUNK) {
+      const slice = targets.slice(i, i + CHUNK);
+      await Promise.all(slice.map((t) => removeVod({ id: t.station.id, url: t.station.url })));
+      for (const t of slice) freed += t.size;
+    }
+    return freed;
+  };
 
   const playOfflineQueue = async (startTrack?: OfflineTrack, shuffleQueue = false) => {
     const pool = filteredTracks;
@@ -231,17 +286,22 @@ export function OfflineHub({
     });
   };
 
+  const handleRemoveSelected = async () => {
+    const targets = offlineTracks.filter((t) => !t.local && selectedIds.has(t.station.id));
+    if (!targets.length) return;
+    const freed = await removeVodsInBatches(targets);
+    setSelectedIds(new Set());
+    setSelecting(false);
+    toast(`Удалено из памяти: ${targets.length} (${fmtBytes(freed)})`, "ok");
+  };
+
   const handleClearAllDownloads = async () => {
     const targets = offlineTracks.filter((t) => !t.local);
     if (!targets.length) {
       toast("Сетевых загрузок в кэше нет", "info");
       return;
     }
-    let freed = 0;
-    for (const t of targets) {
-      await removeVod({ id: t.station.id, url: t.station.url });
-      freed += t.size;
-    }
+    const freed = await removeVodsInBatches(targets);
     toast(`Очищено загрузок: ${targets.length} (${fmtBytes(freed)})`, "ok");
   };
 
@@ -300,13 +360,54 @@ export function OfflineHub({
       {/* Полный список всех скачанных и локальных треков */}
       <section className="space-y-3.5">
         {offlineTracks.length > 0 && (
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold tracking-tight">Треки</h2>
-            <span className="text-xs font-semibold text-muted tnum">
-              {filteredTracks.length !== offlineTracks.length
-                ? `Показано ${filteredTracks.length} из ${offlineTracks.length}`
-                : totalDuration > 0 ? fmtDuration(totalDuration, true) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-display text-lg font-bold tracking-tight">Треки</h2>
+              <span className="text-xs font-semibold text-muted tnum">
+                {filteredTracks.length !== offlineTracks.length
+                  ? `Показано ${filteredTracks.length} из ${offlineTracks.length}`
+                  : totalDuration > 0 ? fmtDuration(totalDuration, true) : null}
+              </span>
+            </div>
+            {downloadedCount > 0 && (
+              <button
+                type="button"
+                className={cn("btn btn-sm", selecting ? "btn-tint" : "btn-ghost")}
+                onClick={() => {
+                  setSelecting((v) => !v);
+                  setSelectedIds(new Set());
+                }}
+              >
+                <CheckSquare size={15} /> {selecting ? "Готово" : "Выбрать"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {selecting && (
+          <div className="card flex flex-wrap items-center justify-between gap-2 border-accent/35 p-3 text-sm">
+            <span className="font-medium">
+              {selectedIds.size > 0
+                ? `Выбрано: ${selectedIds.size} (${fmtBytes(selectedBytes)})`
+                : "Отметьте скачанные треки для удаления из кэша"}
             </span>
+            <div className="flex items-center gap-1.5">
+              {selectedIds.size > 0 && (
+                <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => void handleRemoveSelected()}>
+                  <Trash2 size={14} /> Удалить ({selectedIds.size})
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setSelectedIds(new Set());
+                  setSelecting(false);
+                }}
+              >
+                Отмена
+              </button>
+            </div>
           </div>
         )}
 
@@ -348,14 +449,14 @@ export function OfflineHub({
                   </Select>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:flex-wrap sm:px-0">
                   {(
                     [
                       ["all", "Все", offlineTracks.length],
                       ["downloaded", "Из интернета", downloadedCount],
                       ["local", "С устройства", localCount],
-                      ["music", "Музыка", offlineTracks.filter((t) => !isPodcastTrack(t)).length],
-                      ["podcast", "Подкасты", offlineTracks.filter((t) => isPodcastTrack(t)).length],
+                      ["music", "Музыка", musicCount],
+                      ["podcast", "Подкасты", podcastCount],
                     ] as [OfflineSourceChip, string, number][]
                   )
                     .filter(([id, , cnt]) => id === "all" || cnt > 0 || sourceFilter === id)
@@ -388,7 +489,7 @@ export function OfflineHub({
                         setSourceFilter("all");
                         setPlaylistFilter("all");
                       }}
-                      className="ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                      className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
                     >
                       <X size={13} /> Сбросить
                     </button>
@@ -412,20 +513,28 @@ export function OfflineHub({
                 </button>
               </EmptyState>
             ) : (
-              <ul className="card divide-y divide-line/60 p-1.5">
-                {filteredTracks.map((t, idx) => (
-                  <OfflineTrackRowItem
-                    key={t.station.id}
-                    t={t}
-                    idx={idx}
-                    current={nowId === t.station.id}
-                    playing={nowId === t.station.id && nowPlaying}
-                    isPodcast={isPodcastTrack(t)}
-                    onPlay={() => void playOfflineQueue(t, false)}
-                    onOpenPlaylist={onOpenPlaylist}
-                    onRemove={() => void handleRemoveSingleCached(t)}
-                  />
-                ))}
+              <ul ref={trackListRef} className="card divide-y divide-line/60 p-1.5">
+                {trackVirtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: trackVirtual.padTop }} />}
+                {visibleTracks.map((t, offset) => {
+                  const idx = trackVirtual.padTop === 0 && trackVirtual.padBottom === 0 ? offset : trackVirtual.start + offset;
+                  return (
+                    <OfflineTrackRowItem
+                      key={t.station.id}
+                      t={t}
+                      idx={idx}
+                      current={nowId === t.station.id}
+                      playing={nowId === t.station.id && nowPlaying}
+                      isPodcast={isPodcastTrack(t)}
+                      selecting={selecting}
+                      selected={selectedIds.has(t.station.id)}
+                      onToggleSelect={() => toggleSelect(t.station.id)}
+                      onPlay={() => void playOfflineQueue(t, false)}
+                      onOpenPlaylist={onOpenPlaylist}
+                      onRemove={() => void handleRemoveSingleCached(t)}
+                    />
+                  );
+                })}
+                {trackVirtual.padBottom > 0 && <li aria-hidden data-pad="1" style={{ height: trackVirtual.padBottom }} />}
               </ul>
             )}
           </>
@@ -774,6 +883,9 @@ function OfflineTrackRowItem({
   current,
   playing,
   isPodcast,
+  selecting,
+  selected,
+  onToggleSelect,
   onPlay,
   onOpenPlaylist,
   onRemove,
@@ -783,6 +895,9 @@ function OfflineTrackRowItem({
   current: boolean;
   playing: boolean;
   isPodcast: boolean;
+  selecting: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
   onPlay: () => void;
   onOpenPlaylist: (id: string) => void;
   onRemove: () => void;
@@ -796,18 +911,31 @@ function OfflineTrackRowItem({
       data-deleting={del.deleting || undefined}
       className={cn(
         "del-row row-hover flex items-center gap-2.5 rounded-2xl px-2.5 py-2 rise sm:gap-3",
-        current && "bg-tint-soft"
+        current && "bg-tint-soft",
+        selecting && selected && "bg-accent/10"
       )}
       style={{
         ["--i" as string]: Math.min(idx, 12),
         ...(del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined),
       }}
     >
-      <span className="hidden w-5 shrink-0 text-center text-xs font-semibold text-muted tnum sm:block">
-        {current ? <Eq active={playing} className="text-accent" /> : idx + 1}
-      </span>
+      {selecting && !t.local ? (
+        <button
+          type="button"
+          onClick={onToggleSelect}
+          aria-pressed={selected}
+          aria-label={`Выбрать «${t.station.name}»`}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-accent transition hover:bg-accent/15"
+        >
+          {selected ? <CheckSquare size={18} /> : <Square size={18} className="text-muted" />}
+        </button>
+      ) : (
+        <span className="hidden w-5 shrink-0 text-center text-xs font-semibold text-muted tnum sm:block">
+          {current ? <Eq active={playing} className="text-accent" /> : idx + 1}
+        </span>
+      )}
 
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onPlay}>
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={selecting && !t.local ? onToggleSelect : onPlay}>
         <Cover
           s={{
             name: t.station.name,
