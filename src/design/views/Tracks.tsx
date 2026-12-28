@@ -542,12 +542,13 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                     className="btn btn-ghost btn-sm btn-pill"
                     onClick={() => {
                       const allIds = filteredTracks.map((t) => t.id).filter((id): id is number => id !== undefined);
-                      setSelectedIds(selectedIds.size === allIds.length ? new Set() : new Set(allIds));
+                      const allVisibleSelected = allIds.length > 0 && selectedTracks.length === allIds.length;
+                      setSelectedIds(allVisibleSelected ? new Set() : new Set(allIds));
                     }}
                   >
-                    {selectedIds.size === filteredTracks.length && filteredTracks.length > 0 ? "Снять всё" : "Выбрать все"}
+                    {filteredTracks.length > 0 && selectedTracks.length === filteredTracks.length ? "Снять всё" : "Выбрать все"}
                   </button>
-                  <span className="text-muted">Выбрано: {selectedIds.size}</span>
+                  <span className="text-muted">Выбрано: {selectedTracks.length}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {selectedPlayableItems.length > 0 && (
@@ -565,17 +566,25 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                       <ListPlus size={14} /> В плейлист ({selectedPlayableItems.length})
                     </button>
                   )}
-                  {selectedIds.size > 0 && (
+                  {selectedTracks.length > 0 && (
                     <button
                       type="button"
                       className="btn btn-sm btn-pill btn-ghost text-bad hover:bg-bad/10"
                       onClick={() => {
-                        for (const id of selectedIds) onRemoveTrack(id);
-                        setSelectedIds(new Set());
+                        for (const t of selectedTracks) {
+                          if (t.id !== undefined) onRemoveTrack(t.id);
+                        }
+                        setSelectedIds((prev) => {
+                          const next = new Set(prev);
+                          for (const t of selectedTracks) {
+                            if (t.id !== undefined) next.delete(t.id);
+                          }
+                          return next;
+                        });
                         setSelecting(false);
                       }}
                     >
-                      <Trash2 size={14} /> Удалить ({selectedIds.size})
+                      <Trash2 size={14} /> Удалить ({selectedTracks.length})
                     </button>
                   )}
                 </div>
