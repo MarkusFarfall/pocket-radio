@@ -1,6 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Check, CircleAlert, Copy, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2, X } from "lucide-react";
-import { saveTrack, trackLabel } from "../../lib/db";
+import { AudioLines, Check, CircleAlert, Copy, Disc3, Download, ExternalLink, Link2, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2, X } from "lucide-react";
+import { saveTrack, trackLabel, updateSavedTrack } from "../../lib/db";
 import { player, shallowEqual, usePlayerSelector, usePlayerTime, type PlayerState } from "../../lib/player";
 import { artistOfMeta } from "../../lib/text";
 import { setInlinePlayer } from "../../lib/inlinePlayer";
@@ -68,6 +68,7 @@ const selectReleaseModalPlayer = (s: PlayerState) => ({ station: s.station, stat
 
 type TrackFilter = "all" | "playable" | "radio" | "archive";
 type TrackSort = "recent" | "title" | "artist";
+type TrackView = "list" | "artists";
 
 function savedToItem(t: SavedTrack): PlaylistItem {
   return {
@@ -88,12 +89,16 @@ function copyText(text: string, okMsg: string) {
     .catch(() => toast("Не удалось скопировать", "error"));
 }
 
-/** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском, фильтрами и очередью. */
+/** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском, фильтрами, артистами, мультивыбором и привязкой аудио. */
 export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
   const [localQuery, setLocalQuery] = useState("");
   const deferredLocalQuery = useDeferredValue(localQuery);
   const [filter, setFilter] = useState<TrackFilter>("all");
   const [sortBy, setSortBy] = useState<TrackSort>("recent");
+  const [viewMode, setViewMode] = useState<TrackView>("list");
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [linkingTrack, setLinkingTrack] = useState<SavedTrack | null>(null);
 
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -132,6 +137,22 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     if (sortBy === "artist") return list.sort((a, b) => (a.artist || "я").localeCompare(b.artist || "я", "ru"));
     return list.sort((a, b) => b.ts - a.ts);
   }, [tracks, deferredLocalQuery, filter, sortBy]);
+
+  const artistGroups = useMemo(() => {
+    const map = new Map<string, { name: string; tracks: SavedTrack[]; playable: SavedTrack[]; cover?: string }>();
+    for (const t of filteredTracks) {
+      const name = t.artist?.trim() || "Без исполнителя";
+      let g = map.get(name);
+      if (!g) {
+        g = { name, tracks: [], playable: [], cover: t.logo };
+        map.set(name, g);
+      }
+      g.tracks.push(t);
+      if (t.url) g.playable.push(t);
+      if (!g.cover && t.logo) g.cover = t.logo;
+    }
+    return [...map.values()].sort((a, b) => b.tracks.length - a.tracks.length || a.name.localeCompare(b.name, "ru"));
+  }, [filteredTracks]);
 
   const playableFilteredItems = useMemo(
     () => filteredTracks.filter((t) => !!t.url).map(savedToItem),
@@ -271,10 +292,11 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     [online, inspect, clearArchiveSearch],
   );
 
-  /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза. */
+  /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза + режим привязки аудио. */
   const findForTrack = useCallback(
     async (t: SavedTrack) => {
       const q = t.artist ? `${t.artist} ${t.title}` : t.title;
+      if (!t.url && t.id !== undefined) setLinkingTrack(t);
       setQuery(q);
       archiveSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       await runSearch(q);
@@ -326,22 +348,39 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     });
   }, []);
 
-  /* ---------------- сохранение в «Треки» ---------------- */
+  /* ---------------- сохранение / привязка аудио в «Треки» ---------------- */
 
-  const rememberArchiveTrack = useCallback(async (item: PlaylistItem, album: Album, cover?: string) => {
-    const ok = await saveTrack({
-      title: item.title,
-      artist: item.subtitle || album.creator || undefined,
-      station: "Archive.org",
-      stationId: "archive",
-      logo: cover || item.logo,
-      url: item.url,
-      source: "archive",
-      album: album.title,
-    });
-    setJustSavedIds((prev) => new Set(prev).add(sidOf(item)));
-    toast(ok ? `«${item.title}» — в Треках` : `«${item.title}» уже в Треках`, ok ? "ok" : "info");
-  }, []);
+  const rememberArchiveTrack = useCallback(
+    async (item: PlaylistItem, album: Album, cover?: string) => {
+      if (linkingTrack && linkingTrack.id !== undefined && item.url) {
+        const ok = await updateSavedTrack(linkingTrack.id, {
+          url: item.url,
+          logo: cover || item.logo,
+          album: album.title,
+          source: "archive",
+        });
+        if (ok) {
+          toast(`Аудио привязано к «${linkingTrack.title}»`, "ok");
+          setLinkingTrack(null);
+          setModalAlbum(null);
+          return;
+        }
+      }
+      const ok = await saveTrack({
+        title: item.title,
+        artist: item.subtitle || album.creator || undefined,
+        station: "Archive.org",
+        stationId: "archive",
+        logo: cover || item.logo,
+        url: item.url,
+        source: "archive",
+        album: album.title,
+      });
+      setJustSavedIds((prev) => new Set(prev).add(sidOf(item)));
+      toast(ok ? `«${item.title}» — в Треках` : `«${item.title}» уже в Треках`, ok ? "ok" : "info");
+    },
+    [linkingTrack],
+  );
 
   /* ---------------- сохранённые треки ---------------- */
 
@@ -363,6 +402,24 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
   const isItemSaved = useCallback(
     (item: PlaylistItem) => justSavedIds.has(sidOf(item)) || (!!item.url && savedUrls.has(item.url)),
     [justSavedIds, savedUrls],
+  );
+
+  const toggleSelect = useCallback((id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectedTracks = useMemo(
+    () => filteredTracks.filter((t) => t.id !== undefined && selectedIds.has(t.id)),
+    [filteredTracks, selectedIds],
+  );
+  const selectedPlayableItems = useMemo(
+    () => selectedTracks.filter((t) => !!t.url).map(savedToItem),
+    [selectedTracks],
   );
 
   return (
@@ -395,6 +452,16 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
               )}
               <button
                 type="button"
+                className={cn("btn btn-sm btn-pill", selecting ? "btn-tint" : "btn-ghost")}
+                onClick={() => {
+                  setSelecting((v) => !v);
+                  setSelectedIds(new Set());
+                }}
+              >
+                <Check size={14} /> {selecting ? "Готово" : "Выбрать"}
+              </button>
+              <button
+                type="button"
                 className="btn btn-sm btn-pill btn-ghost"
                 onClick={() => copyText(filteredTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
                 title="Скопировать список треков"
@@ -423,16 +490,29 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                 placeholder="Поиск по своим трекам…"
                 className="min-w-full flex-1 sm:max-w-xs"
               />
-              <Segmented
-                ariaLabel="Сортировка треков"
-                value={sortBy}
-                onChange={setSortBy}
-                options={[
-                  { id: "recent", label: "Новые" },
-                  { id: "title", label: "А–Я" },
-                  { id: "artist", label: "Артист" },
-                ]}
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Segmented
+                  ariaLabel="Режим отображения"
+                  value={viewMode}
+                  onChange={setViewMode}
+                  options={[
+                    { id: "list", label: "Список" },
+                    { id: "artists", label: "Артисты" },
+                  ]}
+                />
+                {viewMode === "list" && (
+                  <Segmented
+                    ariaLabel="Сортировка треков"
+                    value={sortBy}
+                    onChange={setSortBy}
+                    options={[
+                      { id: "recent", label: "Новые" },
+                      { id: "title", label: "А–Я" },
+                      { id: "artist", label: "Артист" },
+                    ]}
+                  />
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -454,9 +534,97 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
               )}
             </div>
 
+            {selecting && (
+              <div className="card flex flex-wrap items-center justify-between gap-2 p-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm btn-pill"
+                    onClick={() => {
+                      const allIds = filteredTracks.map((t) => t.id).filter((id): id is number => id !== undefined);
+                      setSelectedIds(selectedIds.size === allIds.length ? new Set() : new Set(allIds));
+                    }}
+                  >
+                    {selectedIds.size === filteredTracks.length && filteredTracks.length > 0 ? "Снять всё" : "Выбрать все"}
+                  </button>
+                  <span className="text-muted">Выбрано: {selectedIds.size}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedPlayableItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-pill btn-soft"
+                      onClick={() =>
+                        openPicker({
+                          items: selectedPlayableItems,
+                          suggest: "Избранные треки",
+                          cover: selectedPlayableItems[0]?.logo,
+                        })
+                      }
+                    >
+                      <ListPlus size={14} /> В плейлист ({selectedPlayableItems.length})
+                    </button>
+                  )}
+                  {selectedIds.size > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-pill btn-ghost text-bad hover:bg-bad/10"
+                      onClick={() => {
+                        for (const id of selectedIds) onRemoveTrack(id);
+                        setSelectedIds(new Set());
+                        setSelecting(false);
+                      }}
+                    >
+                      <Trash2 size={14} /> Удалить ({selectedIds.size})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {filteredTracks.length === 0 ? (
               <div className="card p-6 text-center text-sm text-muted">
                 По выбранному фильтру треков не найдено.
+              </div>
+            ) : viewMode === "artists" ? (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {artistGroups.map((g) => (
+                  <div key={g.name} className="card card-hover flex items-center gap-3 p-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalQuery(g.name === "Без исполнителя" ? "" : g.name);
+                        setViewMode("list");
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <Cover s={{ name: g.name, logo: g.cover }} size={48} radius={24} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold">{g.name}</span>
+                        <span className="block truncate text-xs text-muted">
+                          {g.tracks.length} {plural(g.tracks.length, "трек", "трека", "треков")}
+                          {g.playable.length > 0 ? ` · ${g.playable.length} с аудио` : ""}
+                        </span>
+                      </span>
+                    </button>
+                    {g.playable.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          playAlbum(
+                            { id: "", title: g.name, creator: g.name, year: "", downloads: 0 },
+                            g.playable.map(savedToItem),
+                          )
+                        }
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition hover:scale-105 active:scale-90"
+                        aria-label={`Слушать треки ${g.name}`}
+                        title={`Слушать все треки ${g.name}`}
+                      >
+                        <Play size={14} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             ) : (
               <ul ref={savedListRef} className="card divide-y divide-line overflow-hidden">
@@ -465,6 +633,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                 )}
                 {visibleSavedTracks.map((t) => {
                   const sid = sidOf(savedToItem(t));
+                  const isSel = t.id !== undefined && selectedIds.has(t.id);
                   return (
                     <li key={t.id ?? `${t.title}:${t.ts}`}>
                       <SavedTrackRowView
@@ -472,9 +641,15 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                         current={currentSid === sid}
                         playing={currentSid === sid && p === "playing"}
                         loading={currentSid === sid && p === "loading"}
+                        selecting={selecting}
+                        selected={isSel}
+                        onToggleSelect={() => t.id !== undefined && toggleSelect(t.id)}
                         onPlay={() => playSaved(t)}
                         onFind={() => void findForTrack(t)}
                         onAddToPlaylist={() => openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo })}
+                        onDownloadOffline={() =>
+                          openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo, downloadAfterAdd: true })
+                        }
                         onCopy={() => copyText(trackLabel(t), "Скопировано")}
                         onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
                       />
@@ -492,6 +667,22 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
 
       {/* ---------- поиск на Archive.org ---------- */}
       <section ref={archiveSectionRef} className="card p-3.5">
+        {linkingTrack && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-tint-soft px-3.5 py-2 text-xs font-semibold text-tint">
+            <span className="flex min-w-0 items-center gap-2 truncate">
+              <Link2 size={14} className="shrink-0" />
+              <span className="truncate">Привязка аудио для «{trackLabel(linkingTrack)}» — нажмите «Привязать» у нужной дорожки</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setLinkingTrack(null)}
+              className="shrink-0 rounded-full p-1 hover:bg-tint/15"
+              aria-label="Отменить привязку"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tint-soft text-tint">
             <Disc3 size={17} />
@@ -568,6 +759,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                     <AlbumResultRow
                       album={a}
                       state={opened[a.id]}
+                      linking={!!linkingTrack}
                       onOpen={() => setModalAlbum(a)}
                       onPlayAll={() => {
                         const st = opened[a.id];
@@ -589,6 +781,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
         album={modalAlbum}
         state={modalAlbum ? opened[modalAlbum.id] : undefined}
         isItemSaved={isItemSaved}
+        linkingTitle={linkingTrack?.title}
         onClose={() => setModalAlbum(null)}
         onPlayAlbum={(a, tracks, shuffle) => playAlbum(a, tracks, shuffle)}
         onPlayOne={playOne}
@@ -604,6 +797,7 @@ function ReleaseModal({
   album,
   state,
   isItemSaved,
+  linkingTitle,
   onClose,
   onPlayAlbum,
   onPlayOne,
@@ -612,6 +806,7 @@ function ReleaseModal({
   album: Album | null;
   state?: AlbumRowState;
   isItemSaved(item: PlaylistItem): boolean;
+  linkingTitle?: string;
   onClose(): void;
   onPlayAlbum(album: Album, tracks: PlaylistItem[], shuffle?: boolean): void;
   onPlayOne(items: PlaylistItem[], start: PlaylistItem, title: string): void;
@@ -773,11 +968,11 @@ function ReleaseModal({
                           <button
                             type="button"
                             onClick={() => void onSave(item, a, resolvedCover)}
-                            className={cn("btn btn-sm btn-pill shrink-0", saved ? "btn-soft text-tint" : "btn-ghost")}
-                            aria-label={saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
+                            className={cn("btn btn-sm btn-pill shrink-0", linkingTitle ? "btn-tint" : saved ? "btn-soft text-tint" : "btn-ghost")}
+                            aria-label={linkingTitle ? `Привязать к «${linkingTitle}»` : saved ? `Уже в Треках: ${item.title}` : `В Треки: ${item.title}`}
                           >
-                            {saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
-                            {saved ? "В треках" : "В Треки"}
+                            {linkingTitle ? <Link2 size={14} /> : saved ? <span className="text-[11px] font-bold">✓</span> : <Plus size={14} />}
+                            {linkingTitle ? "Привязать" : saved ? "В треках" : "В Треки"}
                           </button>
                           {/* Аудит №65: у трека рядом есть «В плейлист» и «Скачать офлайн» */}
                           <button
@@ -868,6 +1063,7 @@ function InlineSeek() {
 const AlbumResultRow = memo(function AlbumResultRow({
   album,
   state,
+  linking,
   onOpen,
   onPlayAll,
   onPlayItem,
@@ -875,6 +1071,7 @@ const AlbumResultRow = memo(function AlbumResultRow({
 }: {
   album: Album;
   state?: AlbumRowState;
+  linking?: boolean;
   onOpen(): void;
   onPlayAll(): void;
   onPlayItem(item: PlaylistItem, items: PlaylistItem[]): void;
@@ -914,12 +1111,12 @@ const AlbumResultRow = memo(function AlbumResultRow({
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-pill btn-ghost shrink-0 !px-2"
+              className={cn("btn btn-sm btn-pill shrink-0", linking ? "btn-tint" : "btn-ghost !px-2")}
               onClick={() => void onSaveTrack(state!.tracks[0], album, cover)}
-              aria-label={`В Треки: ${state!.tracks[0].title}`}
-              title="В Треки"
+              aria-label={linking ? `Привязать: ${state!.tracks[0].title}` : `В Треки: ${state!.tracks[0].title}`}
+              title={linking ? "Привязать аудио к треку" : "В Треки"}
             >
-              <Plus size={15} />
+              {linking ? <><Link2 size={14} /> Привязать</> : <Plus size={15} />}
             </button>
           </>
         ) : count > 1 ? (
@@ -945,9 +1142,13 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
   current,
   playing,
   loading,
+  selecting,
+  selected,
+  onToggleSelect,
   onPlay,
   onFind,
   onAddToPlaylist,
+  onDownloadOffline,
   onCopy,
   onRemove,
 }: {
@@ -955,28 +1156,46 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
   current: boolean;
   playing: boolean;
   loading: boolean;
+  selecting: boolean;
+  selected: boolean;
+  onToggleSelect(): void;
   onPlay(): void;
   onFind(): void;
   onAddToPlaylist(): void;
+  onDownloadOffline(): void;
   onCopy(): void;
   onRemove(): void;
 }) {
   const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
+  const extQuery = encodeURIComponent(trackLabel(t));
   return (
     <div
       data-deleting={del.deleting || undefined}
       style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
       className={cn(
-        "del-row row-hover flex items-center gap-2.5 px-3.5 py-2.5",
-        current && "bg-tint-soft/35",
+        "del-row row-hover flex items-center gap-2 px-3.5 py-2.5",
+        (current || selected) && "bg-tint-soft/35",
       )}
     >
+      {selecting && (
+        <button
+          type="button"
+          onClick={onToggleSelect}
+          className={cn(
+            "grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition",
+            selected ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent",
+          )}
+          aria-label={selected ? `Снять выбор: ${t.title}` : `Выбрать: ${t.title}`}
+        >
+          {selected && <Check size={13} strokeWidth={3} />}
+        </button>
+      )}
       <button
         type="button"
-        onClick={t.url ? onPlay : onFind}
+        onClick={selecting ? onToggleSelect : t.url ? onPlay : onFind}
         className="group flex min-w-0 flex-1 items-center gap-3 text-left"
-        aria-label={t.url ? (playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`) : `Найти на Archive.org: ${t.title}`}
-        title={t.url ? undefined : "Нет прямого аудио — найти на Archive.org"}
+        aria-label={selecting ? `Выбрать: ${t.title}` : t.url ? (playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`) : `Найти на Archive.org: ${t.title}`}
+        title={t.url ? undefined : "Нет прямого аудио — найти и привязать на Archive.org"}
       >
         <span className={cn("relative shrink-0", !t.url && "opacity-90")}>
           <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} playing={playing} />
@@ -1008,44 +1227,90 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
         </span>
       </button>
 
-      {t.url ? (
-        <button
-          type="button"
-          onClick={onAddToPlaylist}
-          className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
-          aria-label={`В плейлист: ${t.title}`}
-          title="В плейлист"
-        >
-          <ListPlus size={15} />
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={onFind}
-          className="btn btn-sm btn-pill btn-ghost shrink-0"
-          title="Найти аудио на Archive.org"
-        >
-          <Search size={13} /> <span className="max-sm:hidden">Archive</span>
-        </button>
+      {!selecting && (
+        <>
+          {t.url ? (
+            <>
+              <button
+                type="button"
+                onClick={onAddToPlaylist}
+                className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+                aria-label={`В плейлист: ${t.title}`}
+                title="В плейлист"
+              >
+                <ListPlus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={onDownloadOffline}
+                className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+                aria-label={`Скачать офлайн: ${t.title}`}
+                title="Скачать офлайн"
+              >
+                <Download size={15} />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onFind}
+                className="btn btn-sm btn-pill btn-soft shrink-0"
+                title="Найти и привязать аудио на Archive.org"
+              >
+                <Link2 size={13} /> <span className="max-sm:hidden">Привязать</span>
+              </button>
+              <div className="hidden items-center gap-1 md:flex">
+                <a
+                  href={`https://www.youtube.com/results?search_query=${extQuery}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full bg-surface-2 px-2 py-1 text-[10px] font-bold text-muted transition hover:bg-tint-soft hover:text-ink"
+                  title="Найти на YouTube"
+                >
+                  YT
+                </a>
+                <a
+                  href={`https://open.spotify.com/search/${extQuery}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full bg-surface-2 px-2 py-1 text-[10px] font-bold text-muted transition hover:bg-tint-soft hover:text-ink"
+                  title="Найти в Spotify"
+                >
+                  SP
+                </a>
+                <a
+                  href={`https://music.yandex.ru/search?text=${extQuery}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full bg-surface-2 px-2 py-1 text-[10px] font-bold text-muted transition hover:bg-tint-soft hover:text-ink"
+                  title="Найти в Яндекс Музыке"
+                >
+                  ЯМ
+                </a>
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onCopy}
+            className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
+            aria-label={`Копировать: ${t.title}`}
+            title="Копировать название"
+          >
+            <Copy size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full hover:text-bad"
+            aria-label={`Удалить из Треков: ${t.title}`}
+            title="Удалить"
+          >
+            <Trash2 size={15} />
+          </button>
+        </>
       )}
-      <button
-        type="button"
-        onClick={onCopy}
-        className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
-        aria-label={`Копировать: ${t.title}`}
-        title="Копировать название"
-      >
-        <Copy size={14} />
-      </button>
-      <button
-        type="button"
-        onClick={onRemove}
-        className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full hover:text-bad"
-        aria-label={`Удалить из Треков: ${t.title}`}
-        title="Удалить"
-      >
-        <Trash2 size={15} />
-      </button>
     </div>
   );
 });

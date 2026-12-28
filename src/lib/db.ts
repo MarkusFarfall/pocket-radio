@@ -533,6 +533,24 @@ export async function saveTrack(t: Omit<SavedTrack, "id" | "ts">): Promise<boole
   return true;
 }
 
+export async function updateSavedTrack(
+  id: number,
+  patch: Partial<Pick<SavedTrack, "url" | "logo" | "album" | "source">>,
+): Promise<boolean> {
+  const track = await db.tracks.get(id);
+  if (!track) return false;
+  const cleanLogo = patch.logo && /^(https:\/\/|data:image\/)/i.test(patch.logo) ? patch.logo : undefined;
+  const nextPatch: Partial<SavedTrack> = {};
+  if (patch.url) nextPatch.url = patch.url;
+  if (cleanLogo) nextPatch.logo = cleanLogo;
+  if (patch.album) nextPatch.album = patch.album;
+  if (patch.source) nextPatch.source = patch.source;
+  if (!Object.keys(nextPatch).length) return false;
+  await db.tracks.update(id, nextPatch);
+  markSyncKey(trackDocKey(track.title, track.artist));
+  return true;
+}
+
 export async function removeTrack(id: number) {
   const track = await db.tracks.get(id);
   const removed = await db.tracks.delete(id);
