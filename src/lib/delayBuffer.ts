@@ -678,10 +678,13 @@ async function run(
         if (reader === input) disconnect();
       }
     };
+    let reconnectedAt = 0;
+    let preReconnectEnd = 0;
     const reconnect = async () => {
       if (stopped || !disconnected || reconnecting) throw new Error("Поток уже переключён");
       const request = new AbortController();
       reconnecting = request;
+      preReconnectEnd = getBounds().end;
       try {
         const res = await fetch(urls[urlIndex], { cache: "no-store", credentials: "omit", signal: request.signal });
         if (!res.ok || !res.body) throw new Error(String(res.status));
@@ -692,6 +695,7 @@ async function run(
         if (stopped || request.signal.aborted) return;
         reader = input;
         lastDataAt = performance.now();
+        reconnectedAt = lastDataAt;
         disconnected = false;
         void pump(input);
       } catch (error) {
@@ -711,8 +715,9 @@ async function run(
     // --- Фаза 3: слежение за окном «Машины времени» ---
     const tick = () => {
       if (stopped) return;
-      const silenceLimit = lastDataAt <= routeChangedAt ? 2000 : 8000;
-      if (!disconnected && performance.now() - lastDataAt > silenceLimit && getBounds().end - el.currentTime < 3) disconnect();
+      const now = performance.now();
+      const silenceLimit = lastDataAt <= routeChangedAt ? 2500 : 12000;
+      if (!disconnected && now - lastDataAt > silenceLimit && getBounds().end - el.currentTime < 3) disconnect();
       if (!el.buffered.length) return;
       const start = el.buffered.start(0);
       const end = el.buffered.end(el.buffered.length - 1);
@@ -733,6 +738,21 @@ async function run(
       }
 
       if (!userDetachedFromLive) {
+        const reserve = protection.reserve(now);
+        // После реконнекта Icecast/Shoutcast часто шлёт burst-on-connect (5 сек уже проигранного эфира).
+        // Проскакиваем дубль сразу, чтобы не было «отката на 5 сек и прыжка обратно».
+        if (reconnectedAt > 0) {
+          if (now - reconnectedAt > 2500) {
+            reconnectedAt = 0;
+          } else if (end - preReconnectEnd > 2.5 && ahead > Math.max(naturalLag, reserve) + 1.5 && end - reserve > start) {
+            reconnectedAt = 0;
+            try {
+              el.currentTime = end - Math.max(naturalLag, reserve);
+            } catch {
+              /* ignore */
+            }
+          }
+        }
         // Калибруем естественный запас впереди, пока слушатель «на краю»: это и есть
         // точка прямого эфира. Меряем плавно (EMA), чтобы не ловить джитс.
         if (ahead > 0.2 && ahead < NATURAL_LAG_MAX) {
@@ -741,7 +761,6 @@ async function run(
         }
         // Буфер раздулся сверх обычного запаса (устройство спало, вкладка тормозила) —
         // подтягиваем к краю. Ручную перемотку назад не трогаем: там userDetachedFromLive.
-        const reserve = protection.reserve(performance.now());
         if (lagSamples > 20 && ahead > Math.max(naturalLag, reserve) + CATCHUP_EXTRA && end - reserve > start) {
           try {
             el.currentTime = end - reserve;
