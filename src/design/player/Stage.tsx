@@ -91,9 +91,6 @@ export interface StageProps {
   similar?: Station[];
 }
 
-const clipOf = (r: DOMRect | null) =>
-  r ? `inset(${r.top}px ${window.innerWidth - r.right}px ${window.innerHeight - r.bottom}px ${r.left}px round 26px)` : "inset(100% 0px 0px 0px round 28px)";
-
 function copyToClipboard(text: string, okMsg: string) {
   navigator.clipboard
     .writeText(text)
@@ -107,13 +104,14 @@ function copyToClipboard(text: string, okMsg: string) {
  * справа (на телефоне — ниже) панель «Далее / Об источнике / История».
  */
 export function Stage(props: StageProps) {
-  const { open, origin, p, a, onClose } = props;
+  const { open, p, a, onClose } = props;
   const ap = useAppearance();
   const dynPalette = useDynamicPalette();
   const hardwareVolumeOnly = useHardwareVolumeOnly();
   const root = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [present, setPresent] = useState(open);
+  const [bgReady, setBgReady] = useState(false);
   const [zen, setZen] = useState(false);
   const [vizMenuOpen, setVizMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -121,8 +119,6 @@ export function Stage(props: StageProps) {
   const [dy, setDy] = useState(0);
   const dyRef = useRef(0);
   const drag = useRef<{ startY: number; pointerId: number; captured: boolean } | null>(null);
-  const originRef = useRef<DOMRect | null>(origin);
-  if (origin) originRef.current = origin;
   const lastStation = useRef(p.station);
   if (p.station) lastStation.current = p.station;
   const closeRef = useRef(onClose);
@@ -132,6 +128,17 @@ export function Stage(props: StageProps) {
   useOverlayFocus(root, open && present);
 
   if (open && !present) setPresent(true);
+
+  // Откладываем тяжёлую инициализацию второго WebGL-контекста до окончания 220ms анимации открытия
+  useEffect(() => {
+    if (!open) {
+      setBgReady(false);
+      return;
+    }
+    const delay = isMotionReduced() ? 0 : 230;
+    const t = window.setTimeout(() => setBgReady(true), delay);
+    return () => clearTimeout(t);
+  }, [open]);
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -148,10 +155,16 @@ export function Stage(props: StageProps) {
       inner.current?.getAnimations().forEach((anim) => anim.cancel());
       const reduced = isMotionReduced(); // аудит v2 A11Y-17: общая логика auto/off/on
       if (!reduced) {
-        el.animate([{ clipPath: clipOf(originRef.current) }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], {
-          duration: 520,
-          easing: "cubic-bezier(.2,.8,.2,1)",
-        });
+        el.animate(
+          [
+            { opacity: 0, transform: "translate3d(0, 28px, 0) scale(0.985)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+          ],
+          {
+            duration: 220,
+            easing: "cubic-bezier(.2,.9,.2,1)",
+          }
+        );
       }
     } else if (!open && present) {
       ran.current = false;
@@ -163,12 +176,17 @@ export function Stage(props: StageProps) {
         setPresent(false);
         setDy(0);
       } else {
-        inner.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" });
-        const an = el.animate([{ clipPath: "inset(0px 0px 0px 0px round 0px)" }, { clipPath: clipOf(originRef.current) }], {
-          duration: 380,
-          easing: "cubic-bezier(.6,0,.2,1)",
-          fill: "forwards",
-        });
+        const an = el.animate(
+          [
+            { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+            { opacity: 0, transform: "translate3d(0, 24px, 0) scale(0.985)" },
+          ],
+          {
+            duration: 170,
+            easing: "cubic-bezier(.4,0,.2,1)",
+            fill: "forwards",
+          }
+        );
         closeAnim = an;
         const finish = () => {
           if (cancelled) return;
@@ -179,7 +197,7 @@ export function Stage(props: StageProps) {
           setDy(0);
         };
         an.onfinish = finish;
-        fallbackTimer = window.setTimeout(finish, 420);
+        fallbackTimer = window.setTimeout(finish, 200);
       }
     }
     return () => {
@@ -383,12 +401,21 @@ export function Stage(props: StageProps) {
     >
       {stageDynActive ? (
         <>
-          <DynamicBackground
-            variant="stage"
-            paused={!open}
-            interactiveContainerRef={root}
-            className="fixed inset-0 z-0"
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0"
+            style={{
+              background: `radial-gradient(85vmax 70vmax at 30% 25%, ${dynPalette.primary}40, transparent 60%), radial-gradient(80vmax 65vmax at 75% 75%, ${dynPalette.secondary}35, transparent 65%), ${dynPalette.bg}`,
+            }}
           />
+          {bgReady && (
+            <DynamicBackground
+              variant="stage"
+              paused={!open}
+              interactiveContainerRef={root}
+              className="fixed inset-0 z-0 animate-in fade-in duration-300"
+            />
+          )}
           <div
             aria-hidden="true"
             className={cn(
@@ -464,7 +491,7 @@ export function Stage(props: StageProps) {
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
                 <div
-                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
                   style={{ animation: "pop-in .35s var(--spring) both", transformOrigin: "top right" }}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -617,7 +644,7 @@ export function Stage(props: StageProps) {
             </div>
             <div
               data-dynbg-ui="true"
-              className="mx-auto flex w-full max-w-xl items-center gap-3 rounded-[26px] border border-current/15 bg-current/[0.08] p-3 pl-3.5 backdrop-blur-2xl"
+              className="mx-auto flex w-full max-w-xl items-center gap-3 rounded-[26px] border border-current/15 bg-current/[0.08] p-3 pl-3.5 backdrop-blur-md"
               style={{ animation: "rise .45s var(--ease) both" }}
             >
               <Cover s={s} size={48} radius={24} playing={playing} />
