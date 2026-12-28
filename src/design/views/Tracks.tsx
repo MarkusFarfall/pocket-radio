@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Check, CircleAlert, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2 } from "lucide-react";
-import { saveTrack } from "../../lib/db";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { AudioLines, Check, CircleAlert, Copy, Disc3, Download, ExternalLink, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2, X } from "lucide-react";
+import { saveTrack, trackLabel } from "../../lib/db";
 import { player, shallowEqual, usePlayerSelector, usePlayerTime, type PlayerState } from "../../lib/player";
 import { artistOfMeta } from "../../lib/text";
 import { setInlinePlayer } from "../../lib/inlinePlayer";
@@ -19,7 +19,7 @@ import { Cover } from "../ui/Cover";
 import { useVirtualWindow } from "../ui/virtualWindow";
 import { Modal, toast } from "../ui/Modal";
 import { openPicker } from "../../lib/picker";
-import { EmptyState, PageHeader, SearchInput } from "../ui/primitives";
+import { Chip, EmptyState, PageHeader, SearchInput, Segmented } from "../ui/primitives";
 import { fmtClock, plural } from "../util";
 
 export interface TracksViewProps {
@@ -66,22 +66,82 @@ function AlbumCover({ album, size = 52 }: { album: Album; size?: number }) {
 const selectTracksPlayer = (s: PlayerState) => ({ status: s.status, meta: s.meta });
 const selectReleaseModalPlayer = (s: PlayerState) => ({ station: s.station, status: s.status, isLive: s.isLive });
 
-/** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском и добавлением. */
+type TrackFilter = "all" | "playable" | "radio" | "archive";
+type TrackSort = "recent" | "title" | "artist";
+
+function savedToItem(t: SavedTrack): PlaylistItem {
+  return {
+    id: `trk:${t.id ?? t.title}`,
+    title: t.title,
+    subtitle: t.artist,
+    url: t.url ?? "",
+    kind: "vod",
+    logo: t.logo,
+    addedAt: t.ts,
+  };
+}
+
+function copyText(text: string, okMsg: string) {
+  navigator.clipboard
+    .writeText(text)
+    .then(() => toast(okMsg, "ok"))
+    .catch(() => toast("Не удалось скопировать", "error"));
+}
+
+/** Вкладка «Треки»: сохранённое из эфира и с Archive.org, с поиском, фильтрами и очередью. */
 export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
+  const [localQuery, setLocalQuery] = useState("");
+  const deferredLocalQuery = useDeferredValue(localQuery);
+  const [filter, setFilter] = useState<TrackFilter>("all");
+  const [sortBy, setSortBy] = useState<TrackSort>("recent");
+
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [searched, setSearched] = useState<string | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [opened, setOpened] = useState<Record<string, AlbumRowState>>({});
-  const [savedTitles, setSavedTitles] = useState<Set<string>>(new Set());
+  const [justSavedIds, setJustSavedIds] = useState<Set<string>>(new Set());
   const searchFor = useRef<AbortController | null>(null);
   const albumFor = useRef<AbortController | null>(null);
+  const archiveSectionRef = useRef<HTMLElement>(null);
   const savedListRef = useRef<HTMLUListElement>(null);
-  const sortedTracks = useMemo(() => [...tracks].sort((a, b) => b.ts - a.ts), [tracks]);
-  const savedVirtualOn = sortedTracks.length > 40;
-  const savedVirtual = useVirtualWindow(savedListRef, sortedTracks.length, 64, savedVirtualOn);
-  const visibleSavedTracks = savedVirtualOn ? sortedTracks.slice(savedVirtual.start, savedVirtual.end) : sortedTracks;
+
+  const savedUrls = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of tracks) {
+      if (t.url) s.add(t.url);
+    }
+    return s;
+  }, [tracks]);
+
+  const savedPlayableCount = useMemo(() => tracks.filter((t) => !!t.url).length, [tracks]);
+  const savedRadioCount = useMemo(() => tracks.filter((t) => t.station !== "Archive.org").length, [tracks]);
+  const savedArchiveCount = useMemo(() => tracks.filter((t) => t.station === "Archive.org" || t.source === "archive").length, [tracks]);
+
+  const filteredTracks = useMemo(() => {
+    const q = deferredLocalQuery.trim().toLowerCase();
+    const list = tracks.filter((t) => {
+      if (filter === "playable" && !t.url) return false;
+      if (filter === "radio" && t.station === "Archive.org") return false;
+      if (filter === "archive" && t.station !== "Archive.org" && t.source !== "archive") return false;
+      if (!q) return true;
+      return `${t.title} ${t.artist ?? ""} ${t.album ?? ""} ${t.station}`.toLowerCase().includes(q);
+    });
+    if (sortBy === "title") return list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    if (sortBy === "artist") return list.sort((a, b) => (a.artist || "я").localeCompare(b.artist || "я", "ru"));
+    return list.sort((a, b) => b.ts - a.ts);
+  }, [tracks, deferredLocalQuery, filter, sortBy]);
+
+  const playableFilteredItems = useMemo(
+    () => filteredTracks.filter((t) => !!t.url).map(savedToItem),
+    [filteredTracks],
+  );
+
+  const savedVirtualOn = filteredTracks.length > 40;
+  const savedVirtual = useVirtualWindow(savedListRef, filteredTracks.length, 64, savedVirtualOn);
+  const visibleSavedTracks = savedVirtualOn ? filteredTracks.slice(savedVirtual.start, savedVirtual.end) : filteredTracks;
+
   // зеркало opened для колбэков без перезависимостей (inspect)
   const openedRef = useRef<Record<string, AlbumRowState>>({});
   useEffect(() => {
@@ -103,7 +163,6 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
 
   /* ---------------- модалка релиза ---------------- */
 
-  // Данные модалки — тот же кеш `opened`; при первом открытии докачиваем.
   useEffect(() => {
     const a = modalAlbum;
     if (!a) return;
@@ -130,29 +189,61 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     return () => ctl.abort();
   }, [modalAlbum]);
 
-  /* ---------------- Archive.org: поиск ---------------- */
+  /* ---------------- Archive.org: поиск (батчевый пре-фетч по 4) ---------------- */
 
-  // Тихо читает треклисты выдачи (кеш сессии в archive.ts): результат кладётся
-  // в opened — строки рендерятся уже с количеством треков.
-  const inspect = useCallback((albums: Album[], signal: AbortSignal) => {
-    void Promise.all(
-      albums.map(async (a) => {
-        if (openedRef.current[a.id]?.tracks.length) return;
-        try {
-          const contents = await albumTracks(a.id, signal, { title: a.title, creator: a.creator, year: a.year });
-          if (signal.aborted) return;
-          setOpened((prev) => ({ ...prev, [a.id]: { loading: false, tracks: contents.tracks, issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined } }));
-        } catch {
-          /* строка остаётся в режиме «Треки» с загрузкой по клику */
+  const inspect = useCallback((list: Album[], signal: AbortSignal) => {
+    void (async () => {
+      const BATCH = 4;
+      for (let i = 0; i < list.length; i += BATCH) {
+        if (signal.aborted) return;
+        const slice = list.slice(i, i + BATCH).filter((a) => !openedRef.current[a.id]?.tracks.length);
+        if (!slice.length) continue;
+        const results = await Promise.all(
+          slice.map(async (a) => {
+            try {
+              const contents = await albumTracks(a.id, signal, { title: a.title, creator: a.creator, year: a.year });
+              return {
+                id: a.id,
+                state: {
+                  loading: false,
+                  tracks: contents.tracks,
+                  issue: contents.issue ? `${contents.issue.label} · ${contents.issue.title}` : undefined,
+                } as AlbumRowState,
+              };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        if (signal.aborted) return;
+        const updates = results.filter((r): r is { id: string; state: AlbumRowState } => r !== null);
+        if (updates.length) {
+          setOpened((prev) => {
+            const next = { ...prev };
+            for (const u of updates) next[u.id] = u.state;
+            return next;
+          });
         }
-      }),
-    );
+      }
+    })();
+  }, []);
+
+  const clearArchiveSearch = useCallback(() => {
+    searchFor.current?.abort();
+    setQuery("");
+    setAlbums([]);
+    setSearched(null);
+    setSearchNote(null);
+    setSearching(false);
   }, []);
 
   const runSearch = useCallback(
     async (text: string, opts?: { silent?: boolean }) => {
       const q = text.trim();
-      if (!q) return;
+      if (!q) {
+        clearArchiveSearch();
+        return;
+      }
       searchFor.current?.abort();
       const ctl = new AbortController();
       searchFor.current = ctl;
@@ -170,8 +261,6 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
               ? "Архив ответил частично — показаны первые совпадения"
               : null,
         );
-        // Пре-фетч треклистов: строки сразу знают количество треков — релиз из одного
-        // трека показываем как трек (▶ + «В Треки»), раскрытие альбома становится мгновенным.
         inspect(page.albums.slice(0, 12), ctl.signal);
       } catch {
         if (!ctl.signal.aborted) setSearchNote(online ? "Archive.org не отвечает — попробуйте ещё раз" : "Нет сети");
@@ -179,7 +268,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
         if (!opts?.silent) setSearching(false);
       }
     },
-    [online, inspect],
+    [online, inspect, clearArchiveSearch],
   );
 
   /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза. */
@@ -187,8 +276,8 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     async (t: SavedTrack) => {
       const q = t.artist ? `${t.artist} ${t.title}` : t.title;
       setQuery(q);
+      archiveSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       await runSearch(q);
-      // Точный релиз ставим первым: searchRelease сопоставляет исполнителя и название
       if (t.artist) {
         try {
           const rel = await searchRelease(t.artist, t.title);
@@ -250,63 +339,159 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
       source: "archive",
       album: album.title,
     });
-    setSavedTitles((prev) => new Set(prev).add(sidOf(item)));
+    setJustSavedIds((prev) => new Set(prev).add(sidOf(item)));
     toast(ok ? `«${item.title}» — в Треках` : `«${item.title}» уже в Треках`, ok ? "ok" : "info");
   }, []);
 
   /* ---------------- сохранённые треки ---------------- */
 
-  const playSaved = useCallback((t: SavedTrack) => {
-    if (!t.url) return;
-    const item: PlaylistItem = {
-      id: `trk:${t.id ?? t.title}`,
-      title: t.title,
-      subtitle: t.artist,
-      url: t.url,
-      kind: "vod",
-      logo: t.logo,
-      addedAt: t.ts,
-    };
-    playOne([item], item, "Треки");
-  }, [playOne]);
+  const playSaved = useCallback(
+    (t: SavedTrack) => {
+      if (!t.url) return;
+      const item = savedToItem(t);
+      const targetSid = sidOf(item);
+      if (currentSid === targetSid) {
+        player.toggle();
+        return;
+      }
+      const queue = playableFilteredItems.length ? playableFilteredItems : [item];
+      playOne(queue, item, "Треки");
+    },
+    [currentSid, playableFilteredItems, playOne],
+  );
 
-  const savedPlayable = useMemo(() => tracks.filter((t) => !!t.url).length, [tracks]);
+  const isItemSaved = useCallback(
+    (item: PlaylistItem) => justSavedIds.has(sidOf(item)) || (!!item.url && savedUrls.has(item.url)),
+    [justSavedIds, savedUrls],
+  );
 
   return (
-    <div className="pb-24">
+    <div className="space-y-6 pb-24">
       <PageHeader
         eyebrow="Услышал — сохранил"
         title="Треки"
-        subtitle={`${tracks.length ? `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")} · ` : ""}${savedPlayable} ${plural(savedPlayable, "доступен", "доступны", "доступно")} для прослушивания`}
+        subtitle={`${tracks.length ? `${tracks.length} ${plural(tracks.length, "трек", "трека", "треков")} · ` : ""}${savedPlayableCount} ${plural(savedPlayableCount, "доступен", "доступны", "доступно")} для прослушивания`}
         actions={
-          tracks.length > 0 && savedPlayable > 1 ? (
-            <button
-              type="button"
-              className="btn btn-sm btn-pill btn-soft"
-              onClick={() => {
-                const items: PlaylistItem[] = tracks
-                  .filter((t) => t.url)
-                  .sort((a, b) => b.ts - a.ts)
-                  .map((t) => ({
-                    id: `trk:${t.id ?? t.title}`,
-                    title: t.title,
-                    subtitle: t.artist,
-                    url: t.url!,
-                    kind: "vod",
-                    logo: t.logo,
-                    addedAt: t.ts,
-                  }));
-                if (items.length) playAlbum({ id: "", title: "Треки", creator: "", year: "", downloads: 0 }, items);
-              }}
-            >
-              <Play size={14} fill="currentColor" strokeWidth={0} /> Слушать всё
-            </button>
+          tracks.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {playableFilteredItems.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-pill btn-tint"
+                  onClick={() => playAlbum({ id: "", title: "Треки", creator: "", year: "", downloads: 0 }, playableFilteredItems)}
+                >
+                  <Play size={14} fill="currentColor" strokeWidth={0} /> Слушать всё
+                </button>
+              )}
+              {playableFilteredItems.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-pill btn-ghost"
+                  onClick={() => playAlbum({ id: "", title: "Треки", creator: "", year: "", downloads: 0 }, playableFilteredItems, true)}
+                  title="Перемешать сохранённые треки"
+                >
+                  <Shuffle size={14} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-pill btn-ghost"
+                onClick={() => copyText(filteredTracks.map((t) => trackLabel(t)).join("\n"), "Список треков скопирован")}
+                title="Скопировать список треков"
+              >
+                <Copy size={14} /> <span className="max-sm:hidden">Список</span>
+              </button>
+            </div>
           ) : null
         }
       />
 
+      {/* ---------- сохранённые треки (Копилка — на первом месте) ---------- */}
+      <section>
+        {tracks.length === 0 ? (
+          <EmptyState
+            icon={AudioLines}
+            title="Копилка пуста"
+            text="Нажмите «В треки» в плеере во время эфира, добавьте трек из раздела «Найти» — или найдите его на Archive.org ниже."
+          />
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SearchInput
+                value={localQuery}
+                onChange={setLocalQuery}
+                placeholder="Поиск по своим трекам…"
+                className="min-w-full flex-1 sm:max-w-xs"
+              />
+              <Segmented
+                ariaLabel="Сортировка треков"
+                value={sortBy}
+                onChange={setSortBy}
+                options={[
+                  { id: "recent", label: "Новые" },
+                  { id: "title", label: "А–Я" },
+                  { id: "artist", label: "Артист" },
+                ]}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip active={filter === "all"} onClick={() => setFilter("all")}>
+                Все <span className="opacity-60">{tracks.length}</span>
+              </Chip>
+              <Chip active={filter === "playable"} onClick={() => setFilter("playable")}>
+                С аудио <span className="opacity-60">{savedPlayableCount}</span>
+              </Chip>
+              {savedRadioCount > 0 && (
+                <Chip active={filter === "radio"} onClick={() => setFilter("radio")}>
+                  С эфира <span className="opacity-60">{savedRadioCount}</span>
+                </Chip>
+              )}
+              {savedArchiveCount > 0 && (
+                <Chip active={filter === "archive"} onClick={() => setFilter("archive")}>
+                  Archive <span className="opacity-60">{savedArchiveCount}</span>
+                </Chip>
+              )}
+            </div>
+
+            {filteredTracks.length === 0 ? (
+              <div className="card p-6 text-center text-sm text-muted">
+                По выбранному фильтру треков не найдено.
+              </div>
+            ) : (
+              <ul ref={savedListRef} className="card divide-y divide-line overflow-hidden">
+                {savedVirtualOn && savedVirtual.padTop > 0 && (
+                  <li aria-hidden data-pad="1" style={{ height: savedVirtual.padTop, border: 0 }} />
+                )}
+                {visibleSavedTracks.map((t) => {
+                  const sid = sidOf(savedToItem(t));
+                  return (
+                    <li key={t.id ?? `${t.title}:${t.ts}`}>
+                      <SavedTrackRowView
+                        t={t}
+                        current={currentSid === sid}
+                        playing={currentSid === sid && p === "playing"}
+                        loading={currentSid === sid && p === "loading"}
+                        onPlay={() => playSaved(t)}
+                        onFind={() => void findForTrack(t)}
+                        onAddToPlaylist={() => openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo })}
+                        onCopy={() => copyText(trackLabel(t), "Скопировано")}
+                        onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
+                      />
+                    </li>
+                  );
+                })}
+                {savedVirtualOn && savedVirtual.padBottom > 0 && (
+                  <li aria-hidden data-pad="1" style={{ height: savedVirtual.padBottom, border: 0 }} />
+                )}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* ---------- поиск на Archive.org ---------- */}
-      <section className="card p-3.5">
+      <section ref={archiveSectionRef} className="card p-3.5">
         <div className="flex items-center gap-2">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tint-soft text-tint">
             <Disc3 size={17} />
@@ -315,12 +500,26 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
             <p className="text-sm font-bold leading-tight">Найти на Archive.org</p>
             <p className="truncate text-xs text-muted">Бесплатные аудио: исполнитель, трек или сборник</p>
           </div>
+          {searched && (
+            <button
+              type="button"
+              onClick={clearArchiveSearch}
+              className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+              aria-label="Скрыть результаты поиска"
+              title="Очистить результаты"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
         <div className="mt-3 flex gap-2">
           <div className="min-w-0 flex-1">
             <SearchInput
               value={query}
-              onChange={setQuery}
+              onChange={(v) => {
+                setQuery(v);
+                if (!v.trim() && searched) clearArchiveSearch();
+              }}
               placeholder="Исполнитель или название…"
               onEnter={() => void runSearch(query)}
             />
@@ -385,45 +584,11 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
         )}
       </section>
 
-      {/* ---------- сохранённые треки ---------- */}
-      <section className="mt-6">
-        <PageHeader eyebrow="Копилка" title={<span className="text-lg">Сохранённые</span>} />
-        {tracks.length === 0 ? (
-          <EmptyState
-            icon={AudioLines}
-            title="Копилка пуста"
-            text="Нажмите «В треки» в плеере во время эфира, добавьте трек из раздела «Найти» — или найдите его на Archive.org и сохраните прямо здесь."
-          />
-        ) : (
-          <ul ref={savedListRef} className="card divide-y divide-line overflow-hidden">
-            {savedVirtualOn && savedVirtual.padTop > 0 && (
-              <li aria-hidden data-pad="1" style={{ height: savedVirtual.padTop, border: 0 }} />
-            )}
-            {visibleSavedTracks.map((t) => (
-              <li key={t.id ?? `${t.title}:${t.ts}`}>
-                <SavedTrackRowView
-                  t={t}
-                  current={currentSid === `trk:${t.id ?? t.title}`}
-                  playing={currentSid === `trk:${t.id ?? t.title}` && p === "playing"}
-                  loading={currentSid === `trk:${t.id ?? t.title}` && p === "loading"}
-                  onPlay={() => playSaved(t)}
-                  onFind={() => void findForTrack(t)}
-                  onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
-                />
-              </li>
-            ))}
-            {savedVirtualOn && savedVirtual.padBottom > 0 && (
-              <li aria-hidden data-pad="1" style={{ height: savedVirtual.padBottom, border: 0 }} />
-            )}
-          </ul>
-        )}
-      </section>
-
       {/* ---------- модалка релиза (как в Обзоре) ---------- */}
       <ReleaseModal
         album={modalAlbum}
         state={modalAlbum ? opened[modalAlbum.id] : undefined}
-        savedTitles={savedTitles}
+        isItemSaved={isItemSaved}
         onClose={() => setModalAlbum(null)}
         onPlayAlbum={(a, tracks, shuffle) => playAlbum(a, tracks, shuffle)}
         onPlayOne={playOne}
@@ -438,7 +603,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
 function ReleaseModal({
   album,
   state,
-  savedTitles,
+  isItemSaved,
   onClose,
   onPlayAlbum,
   onPlayOne,
@@ -446,7 +611,7 @@ function ReleaseModal({
 }: {
   album: Album | null;
   state?: AlbumRowState;
-  savedTitles: Set<string>;
+  isItemSaved(item: PlaylistItem): boolean;
   onClose(): void;
   onPlayAlbum(album: Album, tracks: PlaylistItem[], shuffle?: boolean): void;
   onPlayOne(items: PlaylistItem[], start: PlaylistItem, title: string): void;
@@ -560,8 +725,7 @@ function ReleaseModal({
               {listVirtual.padTop > 0 && <li aria-hidden data-pad="1" style={{ height: listVirtual.padTop }} />}
               {tracks.slice(listVirtual.start, listVirtual.end).map((item, j) => {
                 const i = j + listVirtual.start;
-                const sid = sidOf(item);
-                const saved = savedTitles.has(sid);
+                const saved = isItemSaved(item);
                 return (
                   <li key={item.id}>
                     <div className={cn("row-hover flex items-center gap-3 rounded-2xl px-3 py-2", curIdx === i && "bg-tint-soft")}>
@@ -701,7 +865,7 @@ function InlineSeek() {
 
 /* ------------------------------ строка результата архива ------------------------------ */
 
-function AlbumResultRow({
+const AlbumResultRow = memo(function AlbumResultRow({
   album,
   state,
   onOpen,
@@ -739,7 +903,6 @@ function AlbumResultRow({
           </span>
         </button>
         {count === 1 ? (
-          // Релиз из одного трека — честный трек: ▶ и «+» сразу, весь релиз — по клику
           <>
             <button
               type="button"
@@ -773,17 +936,19 @@ function AlbumResultRow({
       {state?.issue && count === 0 && <p className="px-3 pb-1 text-xs text-muted">{state.issue}</p>}
     </div>
   );
-}
+});
 
 /* ------------------------------ строка сохранённого трека ------------------------------ */
 
-function SavedTrackRowView({
+const SavedTrackRowView = memo(function SavedTrackRowView({
   t,
   current,
   playing,
   loading,
   onPlay,
   onFind,
+  onAddToPlaylist,
+  onCopy,
   onRemove,
 }: {
   t: SavedTrack;
@@ -792,6 +957,8 @@ function SavedTrackRowView({
   loading: boolean;
   onPlay(): void;
   onFind(): void;
+  onAddToPlaylist(): void;
+  onCopy(): void;
   onRemove(): void;
 }) {
   const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
@@ -800,46 +967,58 @@ function SavedTrackRowView({
       data-deleting={del.deleting || undefined}
       style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
       className={cn(
-        "del-row row-hover flex items-center gap-3 px-3.5 py-2.5",
+        "del-row row-hover flex items-center gap-2.5 px-3.5 py-2.5",
         current && "bg-tint-soft/35",
       )}
     >
       <button
         type="button"
         onClick={t.url ? onPlay : onFind}
-        className={cn("group relative shrink-0", !t.url && "opacity-90")}
+        className="group flex min-w-0 flex-1 items-center gap-3 text-left"
         aria-label={t.url ? (playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`) : `Найти на Archive.org: ${t.title}`}
         title={t.url ? undefined : "Нет прямого аудио — найти на Archive.org"}
       >
-        <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} playing={playing} />
-        <span
-          className={cn(
-            "absolute inset-0 grid place-items-center rounded-[24%] bg-black/45 text-white transition-opacity",
-            current ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-          )}
-        >
-          {loading ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : playing ? (
-            <span className="eqbars is-paused" style={{ animationPlayState: "running" }} aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : (
-            <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-          )}
+        <span className={cn("relative shrink-0", !t.url && "opacity-90")}>
+          <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} playing={playing} />
+          <span
+            className={cn(
+              "absolute inset-0 grid place-items-center rounded-[24%] bg-black/45 text-white transition-opacity",
+              current ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+            )}
+          >
+            {loading ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : playing ? (
+              <span className="eqbars is-paused" style={{ animationPlayState: "running" }} aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <Play size={16} fill="currentColor" strokeWidth={0} className="ml-0.5" />
+            )}
+          </span>
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className={cn("block truncate text-[0.95rem] font-semibold", current && "text-tint")}>{t.title}</span>
+          <span className="block truncate text-xs text-muted">
+            {[t.artist, t.album, t.station !== "Archive.org" ? `с эфира · ${t.station}` : "Archive.org"].filter(Boolean).join(" · ")}
+          </span>
         </span>
       </button>
 
-      <div className="min-w-0 flex-1">
-        <div className={cn("truncate text-[0.95rem] font-semibold", current && "text-tint")}>{t.title}</div>
-        <div className="truncate text-xs text-muted">
-          {[t.artist, t.album, t.station !== "Archive.org" ? `с эфира · ${t.station}` : "Archive.org"].filter(Boolean).join(" · ")}
-        </div>
-      </div>
-
-      {!t.url && (
+      {t.url ? (
+        <button
+          type="button"
+          onClick={onAddToPlaylist}
+          className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+          aria-label={`В плейлист: ${t.title}`}
+          title="В плейлист"
+        >
+          <ListPlus size={15} />
+        </button>
+      ) : (
         <button
           type="button"
           onClick={onFind}
@@ -851,8 +1030,17 @@ function SavedTrackRowView({
       )}
       <button
         type="button"
+        onClick={onCopy}
+        className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
+        aria-label={`Копировать: ${t.title}`}
+        title="Копировать название"
+      >
+        <Copy size={14} />
+      </button>
+      <button
+        type="button"
         onClick={onRemove}
-        className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+        className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full hover:text-bad"
         aria-label={`Удалить из Треков: ${t.title}`}
         title="Удалить"
       >
@@ -860,6 +1048,6 @@ function SavedTrackRowView({
       </button>
     </div>
   );
-}
+});
 
 /* ------------------------------ локальные хуки ------------------------------ */
