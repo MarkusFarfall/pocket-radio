@@ -989,7 +989,7 @@ export function DynamicBackground({
       className={cn("pointer-events-none select-none overflow-hidden", paused && "invisible", className)}
       style={{ contain: "strict", transform: "translateZ(0)" }}
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas key={scene} ref={canvasRef} className="block h-full w-full" />
     </div>
   );
 }
