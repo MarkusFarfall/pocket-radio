@@ -129,16 +129,18 @@ export function Stage(props: StageProps) {
 
   if (open && !present) setPresent(true);
 
-  // Откладываем тяжёлую инициализацию второго WebGL-контекста до окончания 220ms анимации открытия
+  // Откладываем тяжёлую инициализацию второго WebGL-контекста до окончания 220ms анимации открытия;
+  // сбрасываем только после полного закрытия (!present), чтобы фон не моргал во время анимации закрытия.
   useEffect(() => {
-    if (!open) {
+    if (!present) {
       setBgReady(false);
       return;
     }
+    if (!open) return;
     const delay = isMotionReduced() ? 0 : 230;
     const t = window.setTimeout(() => setBgReady(true), delay);
     return () => clearTimeout(t);
-  }, [open]);
+  }, [open, present]);
 
   useLayoutEffect(() => {
     const el = root.current;
