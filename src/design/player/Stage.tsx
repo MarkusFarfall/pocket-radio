@@ -413,7 +413,7 @@ export function Stage(props: StageProps) {
           {bgReady && (
             <DynamicBackground
               variant="stage"
-              paused={!open}
+              paused={!present}
               interactiveContainerRef={root}
               className="fixed inset-0 z-0 animate-in fade-in duration-300"
             />
