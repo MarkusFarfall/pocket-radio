@@ -48,7 +48,7 @@ export function updateMediaSession(state: { station: Station | null; meta: Meta 
     const title = fixText(meta?.title || st.name);
     const artist = fixText(meta?.title ? meta.artist || st.name : st.city || st.genre || "Pocket Radio");
     const album = fixText(meta?.title ? st.name : "Pocket Radio");
-    const playbackState = status === "playing" || status === "buffering" ? "playing" : "paused";
+    const playbackState = status === "playing" || status === "buffering" || status === "loading" ? "playing" : "paused";
     const key = `${title}\u0001${artist}\u0001${album}\u0001${art ?? ""}\u0001${playbackState}`;
     if (key === lastKey) return;
     lastKey = key;

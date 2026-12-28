@@ -237,7 +237,11 @@ export class AudioOutputGraph {
     if (!Ctor) return false;
     let context: AudioContext | null = null;
     try {
-      context = new Ctor();
+      try {
+        context = new Ctor({ latencyHint: "playback" });
+      } catch {
+        context = new Ctor();
+      }
       this.eqAudio.crossOrigin = "anonymous";
       if (!context.audioWorklet) throw new Error("AudioWorklet недоступен");
       const bus = context.createGain();
@@ -255,13 +259,18 @@ export class AudioOutputGraph {
       this.eqGraph.onComparisonChange = (comparison) => this.handlers.onEqComparisonChange(comparison);
       this.eqGraph.onFailure = () => this.handlers.onEqFailure();
       const ac = context;
+      let lastAutoResumeAt = 0;
       ac.addEventListener("statechange", () => {
+        // Не перехватываем аудиофокус при OS-прерывании ("interrupted": звонок, навигатор, Bluetooth в машине),
+        // иначе возникает пинг-понг с системой и сброс Bluetooth-профиля.
         if (
           this.eqContext === ac &&
           this.audio === this.eqAudio &&
           this.handlers.shouldKeepContextAwake() &&
-          (ac.state === "suspended" || (ac.state as string) === "interrupted")
+          ac.state === "suspended" &&
+          Date.now() - lastAutoResumeAt > 1500
         ) {
+          lastAutoResumeAt = Date.now();
           void ac.resume().catch(() => undefined);
         }
       });
