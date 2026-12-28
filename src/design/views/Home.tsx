@@ -1,11 +1,11 @@
-import { lazy, memo, Suspense, useCallback, useMemo, useState } from "react";
-import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { BookmarkCheck, Check, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
 import { trackLabel } from "../../lib/db";
 import { savedTrackDeleteKey, stationDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
-import { daySeries, startOfDay, streakDays, todaySeconds } from "../statsMath";
+import { addCalendarDays, dayStart, secondsByLocalDay, streakDays, todaySeconds } from "../../lib/stats";
 import { Cover } from "../ui/Cover";
 import { toast } from "../ui/Modal";
 import { PlaylistCard } from "../ui/Playlist";
@@ -13,8 +13,6 @@ import { Chip, Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives
 import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
 import { PlanetCard } from "./PlanetCard";
-
-const SwiperRail = lazy(() => import("../ui/SwiperRail"));
 
 export interface HomeProps extends ViewProps {
   activeStation?: Station | null;
@@ -34,20 +32,28 @@ export interface HomeProps extends ViewProps {
   onOpenGlobe?: () => void;
 }
 
-const CssRail = ({ children }: { children: React.ReactNode }) => (
+const Rail = ({ children }: { children: React.ReactNode }) => (
   <div className="-mx-4 flex snap-x snap-proximity gap-3.5 overflow-x-auto px-4 pt-1.5 pb-2 no-scrollbar [scroll-padding-left:1rem] [scroll-padding-right:1rem] lg:-mx-10 lg:px-10 lg:[scroll-padding-left:2.5rem] lg:[scroll-padding-right:2.5rem] [&>*]:snap-start [&>*:last-child]:mr-4">{children}</div>
 );
 
-const Rail = ({ children }: { children: React.ReactNode }) => (
-  <Suspense fallback={<CssRail>{children}</CssRail>}>
-    <SwiperRail>{children}</SwiperRail>
-  </Suspense>
-);
-
-function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel?: string; value: number; unit?: string; i: number }) {
+function Stat({
+  label,
+  shortLabel,
+  value,
+  unit,
+  i,
+  onClick,
+}: {
+  label: string;
+  shortLabel?: string;
+  value: number;
+  unit?: string;
+  i: number;
+  onClick?: () => void;
+}) {
   const v = useCountUp(value);
-  return (
-    <div className="card rise min-w-0 overflow-hidden p-3 sm:p-4" style={{ ["--i" as string]: i }}>
+  const content = (
+    <>
       <div className="eyebrow truncate !text-[0.6rem] !tracking-[0.06em] sm:!text-[0.68rem] sm:!tracking-[0.12em]">
         {shortLabel ? (
           <>
@@ -62,9 +68,92 @@ function Stat({ label, shortLabel, value, unit, i }: { label: string; shortLabel
         <span className="truncate">{Math.round(v)}</span>
         {unit && <span className="shrink-0 font-sans text-[0.72rem] font-semibold text-muted sm:text-sm">{unit}</span>}
       </div>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="card card-hover rise min-w-0 overflow-hidden p-3 text-left transition active:scale-[0.98] sm:p-4"
+        style={{ ["--i" as string]: i }}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div className="card rise min-w-0 overflow-hidden p-3 sm:p-4" style={{ ["--i" as string]: i }}>
+      {content}
     </div>
   );
 }
+
+const WeekActivityCard = memo(function WeekActivityCard({
+  week,
+  weekTotal,
+  weekMax,
+  today0,
+  fullWidth,
+  onOpenStats,
+}: {
+  week: { t: number; seconds: number; label: string }[];
+  weekTotal: number;
+  weekMax: number;
+  today0: number;
+  fullWidth: boolean;
+  onOpenStats: () => void;
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const active = hoveredIdx != null ? week[hoveredIdx] : null;
+  return (
+    <section className={cn("min-w-0", fullWidth && "lg:col-span-2")}>
+      <SectionTitle
+        eyebrow={active ? `${active.label} · ${fmtDuration(active.seconds, true)}` : "За последние 7 дней"}
+        action={
+          <button type="button" className="pill-link tnum" onClick={onOpenStats}>
+            {fmtDuration(weekTotal, true)} →
+          </button>
+        }
+      >
+        Активность
+      </SectionTitle>
+      <div
+        className="card flex h-[calc(100%-3rem)] min-h-44 items-end gap-2.5 p-4 pt-6"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        {week.map((d, i) => {
+          const isToday = d.t === today0;
+          const isActive = hoveredIdx === i;
+          return (
+            <button
+              key={d.t}
+              type="button"
+              onMouseEnter={() => setHoveredIdx(i)}
+              onClick={() => setHoveredIdx(isActive ? null : i)}
+              className="group flex h-full flex-1 flex-col items-center justify-end gap-2"
+              title={`${d.label}: ${fmtDuration(d.seconds, true)}`}
+              aria-label={`${d.label}: ${fmtDuration(d.seconds, true)}`}
+            >
+              <div className="flex w-full flex-1 items-end">
+                <i
+                  className={cn(
+                    "block w-full origin-bottom rounded-lg transition-opacity",
+                    isToday || isActive ? "bg-tint" : "bg-surface-2 group-hover:bg-tint/60"
+                  )}
+                  style={{ height: `${Math.max(6, (d.seconds / weekMax) * 100)}%`, animation: `grow-y .9s var(--ease) ${i * 70}ms both` }}
+                />
+              </div>
+              <span className={cn("text-[0.7rem] font-semibold uppercase", isToday || isActive ? "text-ink" : "text-muted")}>
+                {d.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+});
 
 function copyText(text: string, okMsg: string) {
   navigator.clipboard
@@ -183,7 +272,20 @@ export const Home = memo(function Home(props: HomeProps) {
     }
     return { stationById: byId, stationByUrl: byUrl };
   }, [stations]);
-  const week = useMemo(() => daySeries(sessions, 7), [sessions]);
+  const today0 = dayStart(Date.now());
+  const week = useMemo(() => {
+    const start = addCalendarDays(today0, -6);
+    const end = addCalendarDays(today0, 1);
+    const byDay = secondsByLocalDay(sessions, start, end);
+    return Array.from({ length: 7 }, (_, i) => {
+      const t = addCalendarDays(start, i);
+      return {
+        t,
+        seconds: byDay.get(t) ?? 0,
+        label: new Date(t).toLocaleDateString("ru", { weekday: "short" }),
+      };
+    });
+  }, [sessions, today0]);
   const today = useMemo(() => todaySeconds(sessions), [sessions]);
   const streak = useMemo(() => streakDays(sessions), [sessions]);
   const weekTotal = useMemo(() => week.reduce((a, d) => a + d.seconds, 0), [week]);
@@ -405,6 +507,23 @@ export const Home = memo(function Home(props: HomeProps) {
         </div>
       </section>
 
+      {/* ---------- мобильный ряд «Недавно» ---------- */}
+      {otherRecent.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar md:hidden">
+          {otherRecent.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onPlay(s, defaultQueue.length ? defaultQueue : [s.id])}
+              className="card card-hover flex shrink-0 items-center gap-2.5 rounded-2xl px-2.5 py-2 text-left"
+            >
+              <Cover s={s} size={34} radius={20} />
+              <span className="max-w-[9rem] truncate text-xs font-semibold">{s.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* ---------- сегодня ---------- */}
       <section className="grid grid-cols-3 gap-2 sm:gap-3">
         <Stat
@@ -412,9 +531,10 @@ export const Home = memo(function Home(props: HomeProps) {
           value={today >= 7200 ? Math.round((today / 3600) * 10) / 10 : Math.round(today / 60)}
           unit={today >= 7200 ? "ч" : "мин"}
           i={2}
+          onClick={() => go("stats")}
         />
-        <Stat label="Серия" value={streak} unit="дн." i={3} />
-        <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." i={4} />
+        <Stat label="Серия" value={streak} unit="дн." i={3} onClick={() => go("stats")} />
+        <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." i={4} onClick={() => go("catalog")} />
       </section>
 
       {/* ---------- радио планета (мини-витрина глобуса) ---------- */}
@@ -451,32 +571,17 @@ export const Home = memo(function Home(props: HomeProps) {
             </div>
           </section>
         )}
-        <section className={cn("min-w-0", !picks.length && "lg:col-span-2")}>
-          <SectionTitle eyebrow="За последние 7 дней" action={<span className="text-sm font-semibold text-muted tnum">{fmtDuration(weekTotal, true)}</span>}>
-            Активность
-          </SectionTitle>
-          <div className="card flex h-[calc(100%-3rem)] min-h-44 items-end gap-2.5 p-4 pt-6">
-            {week.map((d, i) => {
-              const isToday = d.t === startOfDay(Date.now());
-              return (
-                <div key={d.t} className="flex h-full flex-1 flex-col items-center justify-end gap-2" title={fmtDuration(d.seconds)}>
-                  <div className="flex w-full flex-1 items-end">
-                    <i
-                      className={cn("block w-full origin-bottom rounded-lg", isToday ? "bg-tint" : "bg-surface-2")}
-                      style={{ height: `${Math.max(6, (d.seconds / weekMax) * 100)}%`, animation: `grow-y .9s var(--ease) ${i * 70}ms both` }}
-                    />
-                  </div>
-                  <span className={cn("text-[0.7rem] font-semibold uppercase", isToday ? "text-ink" : "text-muted")}>
-                    {new Date(d.t).toLocaleDateString("ru", { weekday: "short" })}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <WeekActivityCard
+          week={week}
+          weekTotal={weekTotal}
+          weekMax={weekMax}
+          today0={today0}
+          fullWidth={!picks.length}
+          onOpenStats={() => go("stats")}
+        />
       </div>
 
-      {playlists.length > 0 && (
+      {nonEmptyPlaylists.length > 0 && (
         <section>
           <SectionTitle eyebrow="Онлайн и локально" action={<button type="button" className="pill-link" onClick={() => go("playlists")}>Все плейлисты →</button>}>
             Плейлисты
@@ -554,10 +659,14 @@ export const Home = memo(function Home(props: HomeProps) {
           )}
         </section>
       )}
-      <p className="flex items-center gap-2 pt-2 text-xs text-muted">
-        <Clock size={13} />
-        <Flame size={13} /> Больше музыки и подкастов — в разделе «Найти»: паки, поиск по миру, подкасты и музыка для офлайна.
-      </p>
+      <button
+        type="button"
+        onClick={() => go("discover")}
+        className="flex items-center gap-2 pt-2 text-left text-xs text-muted transition hover:text-ink"
+      >
+        <Flame size={13} className="shrink-0 text-accent" />
+        <span>Больше музыки и подкастов — в разделе «Найти»: паки, поиск по миру, подкасты и офлайн-музыка →</span>
+      </button>
     </div>
   );
 });
