@@ -361,7 +361,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
     >
       <button type="button" onPointerEnter={onPrefetchOpen} onFocus={onPrefetchOpen} onClick={open} aria-label="Открыть плеер" className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
         <div className="relative">
-          <Cover s={s} size={46} radius={26} playing={playing} className="transition-transform duration-500 group-hover:scale-105" />
+          <Cover s={s} size={46} radius={26} playing={playing} className="transition-transform duration-200 group-hover:scale-105" />
           {playing && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-tint text-tint-ink ring-2 ring-[var(--island-bg)]"><i className="live-dot !h-1.5 !w-1.5" /></span>}
         </div>
         <div className="min-w-0 flex-1">

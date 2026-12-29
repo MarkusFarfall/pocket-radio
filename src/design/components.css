@@ -18,18 +18,18 @@
 @keyframes shimmer-sweep { to { transform: translateX(130%); } }
 
 /* Обложка плавно проявляется, когда картинка доехала (без тяжёлого blur-фильтра на десятках плиток) */
-.art-in { animation: art-in 0.35s var(--ease) both; }
+.art-in { animation: art-in 0.22s var(--ease-out) both; }
 @keyframes art-in {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: none; }
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes pop-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
-@keyframes island-in { from { opacity: 0; transform: translateY(20px) scale(0.97); } to { opacity: 1; transform: none; } }
-@keyframes globe-card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes modal-in { from { opacity: 0; transform: translateY(18px) scale(0.965); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes island-in { from { opacity: 0; transform: translateY(16px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes globe-card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
-@keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes ring-out { 0% { transform: scale(0.26); opacity: 0; } 14% { opacity: 0.95; } 100% { transform: scale(1.22); opacity: 0; } }
 @keyframes eq { 0%, 100% { transform: scaleY(0.22); } 50% { transform: scaleY(1); } }
 @keyframes live-ping { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 55%, transparent); } 80%, 100% { box-shadow: 0 0 0 7px transparent; } }
@@ -45,13 +45,13 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes wipe { from { clip-path: circle(0% at var(--wx, 50%) var(--wy, 50%)); } to { clip-path: circle(150% at var(--wx, 50%) var(--wy, 50%)); } }
-@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes flash-row { 0%, 100% { background: transparent; } 20%, 70% { background: color-mix(in oklab, var(--tint) 45%, transparent); } }
 .flash { animation: flash-row 1.8s ease; }
-@keyframes bounce-in { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes bounce-in { 0% { transform: scale(0.85); } 60% { transform: scale(1.06); } 100% { transform: scale(1); } }
 
 @keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
-@keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(14px) scale(0.97); } }
+@keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(10px) scale(0.97); } }
 
 /* Фирменный моушн удаления карточек («отключение радиоволны + CRT-схлопывание») */
 @keyframes del-tile-out {
@@ -146,11 +146,11 @@
   }
 }
 .modal-panel {
-  animation: modal-in 0.26s var(--ease) both;
+  animation: modal-in 0.22s var(--ease-out) both;
   border-color: var(--air-card-border) !important;
   box-shadow: var(--air-spec), 0 30px 80px -22px rgb(0 0 0 / 0.42);
 }
-.modal-panel[data-closing="true"] { animation: modal-out 0.18s ease both; }
+.modal-panel[data-closing="true"] { animation: modal-out 0.16s var(--ease-out) both; }
 /* Модальные панели под живым фоном — единое матовое стекло Minimal Air с управляемой размытостью (--bg-blur) */
 :root[data-dynbg="on"] .modal-panel {
   background: color-mix(in oklab, var(--surface) 78%, transparent);
@@ -168,16 +168,16 @@
   outline: none;
 }
 @media (max-width: 767px) {
-  .modal-panel { animation: sheet-in 0.3s var(--ease) both; }
-  .modal-panel[data-closing="true"] { animation: sheet-out 0.2s cubic-bezier(0.5, 0, 0.9, 0.4) both; }
+  .modal-panel { animation: sheet-in 0.26s var(--ease-drawer) both; }
+  .modal-panel[data-closing="true"] { animation: sheet-out 0.18s var(--ease-drawer) both; }
 }
 
-.rise { animation: rise 0.24s var(--ease) both; animation-delay: calc(min(var(--i, 0), 6) * 18ms); }
+.rise { animation: rise 0.2s var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 5) * 16ms); }
 /* строки, доехавшие скроллом (виртуальное окно): появляются сразу, без задержки партии */
-.rise-soft { animation-duration: 0.2s; animation-delay: 0ms; }
-.page-enter { animation: page-in 0.2s var(--ease) both; }
-.pop-in { animation: pop-in 0.2s var(--spring) both; }
-.fade-in { animation: fade-in 0.2s ease both; }
+.rise-soft { animation-duration: 0.16s; animation-delay: 0ms; }
+.page-enter { animation: page-in 0.18s var(--ease-out) both; }
+.pop-in { animation: pop-in 0.18s var(--ease-out) both; }
+.fade-in { animation: fade-in 0.16s var(--ease-out) both; }
 .cv-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .cv-tile { content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .cv-compact { content-visibility: auto; contain-intrinsic-size: auto 155px; }
@@ -207,9 +207,9 @@
     height: 2.75rem; padding: 0 1.15rem; border-radius: var(--r-ctl);
     font-weight: 600; font-size: 0.9rem; line-height: 1; white-space: nowrap; user-select: none;
     border: 1px solid transparent;
-    transition: transform 0.2s var(--spring), background-color 0.45s ease, color 0.35s ease, border-color 0.35s ease, filter 0.2s, opacity 0.2s;
+    transition: transform 0.15s var(--ease-out), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, filter 0.15s ease, opacity 0.15s ease;
   }
-  .btn:active:not(:disabled) { transform: scale(0.95); }
+  .btn:active:not(:disabled) { transform: scale(0.96); }
   .btn:disabled { opacity: 0.42; cursor: not-allowed; }
   /* аудит №130: .btn-ink удалён — дубль .btn-tint */
   .btn-tint { background: var(--tint); color: var(--tint-ink); }
@@ -263,10 +263,10 @@
     display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap;
     height: 2.2rem; padding: 0 0.95rem; border-radius: 999px; font-size: 0.84rem; font-weight: 550;
     background: var(--surface); color: var(--ink); border: 1px solid var(--line);
-    transition: transform 0.2s var(--spring), background-color 0.2s, color 0.2s, border-color 0.2s;
+    transition: transform 0.15s var(--ease-out), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
   }
   .chip:hover { background: var(--surface-2); }
-  .chip:active { transform: scale(0.94); }
+  .chip:active { transform: scale(0.96); }
   .chip.is-on, .chip[aria-pressed="true"] { background: var(--tint); color: var(--tint-ink); border-color: transparent; }
   .chip-tint.is-on { background: var(--tint); color: var(--tint-ink); border-color: transparent; }
   .tag {
@@ -280,16 +280,16 @@
   /* ----------------------------- переключатель ----------------------------- */
   .switch {
     position: relative; flex-shrink: 0; width: 3rem; height: 1.75rem; border-radius: 999px;
-    background: var(--surface-2); border: 1px solid var(--line); transition: background-color 0.3s, border-color 0.3s;
+    background: var(--surface-2); border: 1px solid var(--line); transition: background-color 0.2s ease, border-color 0.2s ease;
   }
   .switch-knob {
     position: absolute; left: 3px; top: 2px; width: 1.3rem; height: 1.3rem; border-radius: 999px; background: var(--muted);
-    transition: transform 0.4s var(--spring), width 0.2s, background-color 0.3s;
+    transition: transform 0.22s var(--ease-out), background-color 0.2s ease;
   }
   .switch[aria-checked="true"] { background: var(--tint); border-color: transparent; }
   .switch[aria-checked="true"] .switch-knob { transform: translateX(1.18rem); background: var(--tint-ink); }
-  .switch:active .switch-knob { width: 1.75rem; }
-  .switch[aria-checked="true"]:active .switch-knob { transform: translateX(0.75rem); }
+  .switch:active .switch-knob { transform: scale(0.92); }
+  .switch[aria-checked="true"]:active .switch-knob { transform: translateX(1.18rem) scale(0.92); }
 
   /* -------------------- сегментный переключатель -------------------- */
   .seg {
@@ -301,12 +301,12 @@
     position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 2));
     border-radius: calc(var(--r-ctl) - 2px); background: var(--surface);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px color-mix(in oklab, var(--ink) 8%, var(--line));
-    transform: translateX(calc(var(--i, 0) * 100%)); transition: transform 0.45s var(--spring);
+    transform: translateX(calc(var(--i, 0) * 100%)); transition: transform 0.24s var(--ease-out);
   }
   .seg-btn {
     position: relative; z-index: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
     height: 2.15rem; padding: 0 0.55rem; border-radius: calc(var(--r-ctl) - 2px); font-size: 0.81rem; font-weight: 600; color: var(--muted);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.25s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.18s ease;
   }
   @media (min-width: 640px) {
     .seg-btn { padding: 0 0.9rem; font-size: 0.85rem; gap: 0.4rem; }
@@ -321,7 +321,7 @@
     background: var(--air-card);
     border: 1px solid var(--air-card-border);
     border-radius: var(--r-card);
-    transition: background-color 0.35s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    transition: background-color 0.22s ease, border-color 0.2s ease, box-shadow 0.22s ease;
   }
   /* В режиме динамического фона НЕ вешаем backdrop-filter на каждую из десятков карточек:
      размывать уже плавный шейдер 30 раз за кадр бьёт по композитору GPU без визуальной пользы.
@@ -344,13 +344,9 @@
     border-radius: calc(20px * var(--rs));
     background: var(--air-card);
     border: 1px solid var(--air-card-border);
-    transition: background-color 0.28s ease, border-color 0.25s ease, transform 0.35s var(--spring), box-shadow 0.28s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s var(--ease-out), box-shadow 0.2s ease;
   }
-  .tile-air:hover {
-    background: var(--air-card-hover);
-    border-color: var(--air-card-border-hover);
-    transform: translateY(-2px);
-  }
+  .tile-air:active { transform: scale(0.985); }
   :root[data-dynbg="on"] .tile-air {
     box-shadow: var(--air-spec);
   }
@@ -374,8 +370,20 @@
   :root.dark[data-dynbg="on"] .art:not([data-has-full]):not(.art-glass) {
     background: oklch(0.42 0.09 var(--h) / 0.5);
   }
-  .card-hover { transition: transform 0.35s var(--spring), border-color 0.2s, background-color 0.2s; }
-  .card-hover:hover { transform: translateY(-2px); background: var(--air-card-hover); border-color: var(--air-card-border-hover); }
+  .card-hover { transition: transform 0.2s var(--ease-out), border-color 0.18s ease, background-color 0.18s ease; }
+  .card-hover:active { transform: scale(0.985); }
+  @media (hover: hover) and (pointer: fine) {
+    .tile-air:hover {
+      background: var(--air-card-hover);
+      border-color: var(--air-card-border-hover);
+      transform: translateY(-2px);
+    }
+    .card-hover:hover {
+      transform: translateY(-2px);
+      background: var(--air-card-hover);
+      border-color: var(--air-card-border-hover);
+    }
+  }
   .eyebrow { font-size: 0.75rem; letter-spacing: 0.12em; /* 12px — аудит №86 */ text-transform: uppercase; font-weight: 700; color: var(--muted); }
   .kbd { display: inline-flex; min-width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface-2); font-size: 0.75rem; font-weight: 700; }
   .skip-link {
@@ -603,23 +611,23 @@
     background: var(--island-bg);
     color: var(--island-fg);
     border-radius: calc(26px * var(--rs));
-    backdrop-filter: blur(16px) saturate(1.3);
-    -webkit-backdrop-filter: blur(16px) saturate(1.3);
-    box-shadow: var(--island-shadow), 0 0 0 1px var(--island-border) inset;
-    transition: background-color 0.55s ease, color 0.45s ease, box-shadow 0.45s ease;
+    backdrop-filter: blur(18px) saturate(1.32);
+    -webkit-backdrop-filter: blur(18px) saturate(1.32);
+    box-shadow: var(--air-spec), var(--island-shadow), 0 0 0 1px var(--island-border) inset;
+    transition: background-color 0.35s ease, color 0.25s ease, box-shadow 0.3s ease;
   }
   .island-btn {
     display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;
     color: color-mix(in oklab, var(--island-fg) 84%, transparent);
-    transition: background-color 0.2s, transform 0.25s var(--spring), color 0.2s;
+    transition: background-color 0.16s ease, transform 0.15s var(--ease-out), color 0.16s ease;
   }
   .island-btn:hover { background: color-mix(in oklab, var(--island-fg) 14%, transparent); color: var(--island-fg); }
-  .island-btn:active { transform: scale(0.88); }
+  .island-btn:active { transform: scale(0.92); }
   .stage {
     --st-bg: oklch(0.9 0.11 var(--tint-h));
     --st-fg: oklch(0.2 0.045 var(--tint-h));
     background: var(--st-bg); color: var(--st-fg);
-    transition: background-color 0.55s ease, color 0.45s ease;
+    transition: background-color 0.45s ease, color 0.35s ease;
   }
   :root.dark .stage { --st-bg: oklch(0.25 0.075 var(--tint-h)); --st-fg: oklch(0.97 0.02 var(--tint-h)); }
   .stage[data-dynbg="on"] {
@@ -632,14 +640,16 @@
     --st-bg: #eef2f9;
     --st-fg: #121624;
   }
-  .stage-btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 0.2s, transform 0.25s var(--spring); }
+  .stage-btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 0.16s ease, transform 0.15s var(--ease-out); }
   .stage-btn:hover { background: color-mix(in oklab, currentColor 12%, transparent); }
-  .stage-btn:active { transform: scale(0.88); }
+  .stage-btn:active { transform: scale(0.92); }
   .stage-btn.is-on { background: var(--st-fg); color: var(--st-bg); }
-  .stage-play { display: grid; place-items: center; border-radius: 999px; background: var(--st-fg); color: var(--st-bg); transition: transform 0.3s var(--spring); }
-  .stage-play:hover { transform: scale(1.05); }
-  .stage-play:active { transform: scale(0.92); }
-  .stage-in > * { animation: rise 0.7s var(--ease) both; animation-delay: calc(0.18s + var(--i, 0) * 60ms); }
+  .stage-play { display: grid; place-items: center; border-radius: 999px; background: var(--st-fg); color: var(--st-bg); transition: transform 0.18s var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) {
+    .stage-play:hover { transform: scale(1.04); }
+  }
+  .stage-play:active { transform: scale(0.94); }
+  .stage-in > * { animation: rise 0.24s var(--ease-out) both; animation-delay: calc(0.03s + min(var(--i, 0), 4) * 24ms); }
   .stage-glow { background: radial-gradient(60vmax 50vmax at 85% -10%, oklch(0.98 0.1 var(--tint-h) / 0.85), transparent 70%), radial-gradient(50vmax 40vmax at -10% 110%, oklch(0.8 0.15 calc(var(--tint-h) + 30) / 0.35), transparent 70%); }
   :root.dark .stage-glow { background: radial-gradient(60vmax 50vmax at 85% -10%, oklch(0.42 0.14 var(--tint-h) / 0.55), transparent 70%), radial-gradient(50vmax 40vmax at -10% 110%, oklch(0.4 0.12 calc(var(--tint-h) + 30) / 0.35), transparent 70%); }
   .stage .seg { background: color-mix(in oklab, currentColor 10%, transparent); }
@@ -651,19 +661,19 @@
 
   /* иконка play ⇄ pause: две иконки с перекрёстным морфингом */
   .swap { position: relative; display: grid; place-items: center; }
-  .swap > * { grid-area: 1 / 1; transition: transform 0.4s var(--spring), opacity 0.2s; }
-  .swap > .off { opacity: 0; transform: scale(0.4) rotate(-50deg); }
+  .swap > * { grid-area: 1 / 1; transition: transform 0.2s var(--ease-out), opacity 0.16s ease; }
+  .swap > .off { opacity: 0; transform: scale(0.72) rotate(-24deg); }
 
   /* ---------------------------- навигация ---------------------------- */
-  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: color-mix(in oklab, var(--tint) 18%, transparent); border: 1px solid color-mix(in oklab, var(--tint) 32%, transparent); box-shadow: inset 3px 0 0 var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.3s var(--spring), background-color 0.3s ease, border-color 0.3s ease; }
-  .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.3s; }
+  .nav-ind { position: absolute; left: 0; right: 0; top: 0; height: 2.75rem; border-radius: calc(14px * var(--rs)); background: color-mix(in oklab, var(--tint) 18%, transparent); border: 1px solid color-mix(in oklab, var(--tint) 32%, transparent); box-shadow: inset 3px 0 0 var(--tint); transform: translateY(calc(var(--i) * 3.1rem)); transition: transform 0.22s var(--ease-out), background-color 0.22s ease, border-color 0.22s ease; }
+  .nav-item { position: relative; z-index: 1; display: flex; align-items: center; gap: 0.75rem; width: 100%; height: 2.75rem; padding: 0 0.9rem; border-radius: calc(14px * var(--rs)); font-size: 0.92rem; font-weight: 600; color: var(--muted); transition: color 0.18s ease; }
   .nav-item:hover { color: var(--ink); }
   .nav-item[aria-current="page"] { color: var(--ink); }
   .bn-item:focus-visible { outline-offset: -3px; }
   .bn-item {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 4px; flex: 1; padding: 7px 0 6px; font-size: 0.75rem; /* 12px — аудит №86 */ line-height: 1.15; font-weight: 650;
-    color: var(--muted); transition: color 0.25s;
+    color: var(--muted); transition: color 0.18s ease;
   }
   .bn-item .bn-ico {
     position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
@@ -685,10 +695,10 @@
   }
   .bn-pill {
     position: absolute; inset: 0; border-radius: 999px; background: var(--tint);
-    transform: scaleX(0.38) scaleY(0.78); opacity: 0;
-    transition: transform 0.45s var(--spring), opacity 0.22s, background-color 0.5s ease;
+    transform: scaleX(0.65) scaleY(0.86); opacity: 0;
+    transition: transform 0.22s var(--ease-out), opacity 0.16s ease, background-color 0.3s ease;
   }
-  .bn-item svg { position: relative; z-index: 1; display: block; transition: transform 0.35s var(--spring), color 0.2s; }
+  .bn-item svg { position: relative; z-index: 1; display: block; transition: transform 0.2s var(--ease-out), color 0.16s ease; }
   .bn-item[aria-current="page"] { color: var(--ink); }
   .bn-item[aria-current="page"] .bn-pill { transform: scale(1); opacity: 1; }
   .bn-item[aria-current="page"] svg { color: var(--tint-ink); transform: scale(1.04); }

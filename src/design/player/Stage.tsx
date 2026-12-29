@@ -494,7 +494,7 @@ export function Stage(props: StageProps) {
                 <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
                 <div
                   className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
-                  style={{ animation: "pop-in .35s var(--spring) both", transformOrigin: "top right" }}
+                  style={{ animation: "pop-in .18s var(--ease-out) both", transformOrigin: "top right" }}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -647,7 +647,7 @@ export function Stage(props: StageProps) {
             <div
               data-dynbg-ui="true"
               className="mx-auto flex w-full max-w-xl items-center gap-3 rounded-[26px] border border-current/15 bg-current/[0.08] p-3 pl-3.5 backdrop-blur-md"
-              style={{ animation: "rise .45s var(--ease) both" }}
+              style={{ animation: "rise .22s var(--ease-out) both" }}
             >
               <Cover s={s} size={48} radius={24} playing={playing} />
               <div className="min-w-0 flex-1">

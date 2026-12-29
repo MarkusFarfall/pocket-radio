@@ -258,7 +258,7 @@ export function AppShell(p: ShellProps) {
             className="group/edge absolute inset-y-20 left-0 z-30 hidden w-3 items-center justify-start focus:outline-none lg:flex"
           >
             <span
-              className="h-16 w-1 rounded-r-full bg-tint/75 opacity-0 shadow-[0_0_16px_var(--tint)] transition-all duration-300 group-hover/edge:h-24 group-hover/edge:w-1.5 group-hover/edge:opacity-100"
+              className="h-20 w-1 rounded-r-full bg-tint/75 opacity-0 shadow-[0_0_16px_var(--tint)] transition-[opacity,transform] duration-200 group-hover/edge:scale-y-125 group-hover/edge:opacity-100"
               style={{ transitionTimingFunction: "var(--spring)" }}
             />
           </button>
@@ -366,7 +366,7 @@ export function AppShell(p: ShellProps) {
           <main id="main-content" tabIndex={-1} ref={p.mainRef} data-tab-panel={p.tab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth focus:outline-none">
             <div
               className={cn(
-                "mx-auto w-full px-4 pt-4 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:px-10 lg:pt-3",
+                "mx-auto w-full px-4 pt-4 transition-[max-width] duration-200 ease-[var(--ease-out)] lg:px-10 lg:pt-3",
                 sidebarCollapsed ? "max-w-[1320px]" : "max-w-[1180px]",
                 pad,
                 p.hasPlayer

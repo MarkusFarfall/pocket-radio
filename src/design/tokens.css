@@ -40,20 +40,23 @@
   --island-border: rgb(15 20 35 / 0.1);
   --island-shadow: 0 20px 48px -16px rgb(15 20 35 / 0.2), 0 4px 12px -3px rgb(15 20 35 / 0.06);
 
-  /* геометрия */
+  /* геометрия и единая система анимаций (emil-design-eng) */
   --rs: 1; /* множитель скруглений: 0.5 острые · 1 мягкие · 1.5 круглые */
   --r-card: calc(22px * var(--rs));
   --r-ctl: calc(14px * var(--rs));
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --spring: cubic-bezier(0.34, 1.45, 0.5, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease: var(--ease-out);
+  --spring: cubic-bezier(0.34, 1.32, 0.54, 1);
 
   /* Obsidian Glass: чистые слоистые поверхности с деликатным бликом */
-  --air-card: color-mix(in oklab, var(--surface) 88%, transparent);
-  --air-card-hover: color-mix(in oklab, var(--surface) 98%, transparent);
-  --air-card-border: rgb(15 20 35 / 0.08);
+  --air-card: color-mix(in oklab, var(--surface) 90%, transparent);
+  --air-card-hover: color-mix(in oklab, var(--surface) 99%, transparent);
+  --air-card-border: rgb(15 20 35 / 0.085);
   --air-card-border-hover: color-mix(in oklab, var(--tint-strong) 44%, rgb(15 20 35 / 0.14));
   --air-spec: 0 1px 0 0 rgb(255 255 255 / 0.92) inset;
-  --air-sidebar: color-mix(in oklab, var(--surface) 78%, var(--bg));
+  --air-sidebar: color-mix(in oklab, var(--surface) 80%, var(--bg));
 
   color-scheme: light;
 }
