@@ -37,6 +37,16 @@ export function withoutSyncSignal<T>(fn: () => T): T {
   }
 }
 
+/** Асинхронная версия withoutSyncSignal — подавляет сигналы синка на всё время применения облачных документов. */
+export async function withoutSyncSignalAsync<T>(fn: () => Promise<T>): Promise<T> {
+  suppressDepth++;
+  try {
+    return await fn();
+  } finally {
+    suppressDepth--;
+  }
+}
+
 export function markSyncKey(key: string) {
   if (suppressDepth > 0) return;
   pending.add(key);

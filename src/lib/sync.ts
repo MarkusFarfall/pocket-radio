@@ -48,9 +48,14 @@ const CURSOR_KEY = "pr.sync.cursor";
 const AT_KEY = "pr.sync.at";
 const LEGACY_KEY = "pr.sync.legacy";
 const PAGE = 500;
-const PUSH_BYTES = 320_000;
+const PUSH_BYTES = 480_000;
+const PUSH_CONCURRENCY = 3;
 /** Как часто фоновая сверка тянет изменения, пока окно открыто (мс). */
-const PULL_EVERY_MS = 10_000;
+const PULL_EVERY_MS = 4_000;
+/** Минимальная пауза перед сверкой при возврате фокуса окна (мс). */
+const FOCUS_PULL_MS = 1_500;
+/** Короткий дебаунс локальных правок перед отправкой в облако (мс). */
+const SIGNAL_DEBOUNCE_MS = 450;
 
 interface PullCursor {
   stamp: string;
@@ -244,19 +249,17 @@ export function startSync(userId: string, force = false): () => void {
     if (document.visibilityState !== "visible") return;
     const now = Date.now();
     if (engine.pending.size && prefOn(AUTO_KEY)) void queueCycle("pending");
-    // Окно на переднем плане сверяется чаще (было 25 c): правка с другого устройства
-    // должна доезжать за считанные секунды, а не «когда-нибудь».
     else if (now - engine.lastPullCheck > PULL_EVERY_MS && prefOn(AUTO_KEY)) void queueCycle("timer");
-  }, 5000);
+  }, 3000);
   created.timers.push(timer);
 
   const onVisible = () => {
     if (document.visibilityState === "visible") void queueCycle("timer");
   };
-  // Возврат к окну без смены вкладки (два окна рядом) — тоже повод свериться сразу.
+  // Возврат к окну без смены вкладки (два окна рядом) — сразу сверяемся.
   const onFocus = () => {
     if (!engine || engine.stopped) return;
-    if (Date.now() - engine.lastPullCheck > PULL_EVERY_MS) void queueCycle("timer");
+    if (Date.now() - engine.lastPullCheck > FOCUS_PULL_MS) void queueCycle("timer");
   };
   const onOnline = () => void queueCycle("manual");
   document.addEventListener("visibilitychange", onVisible);
@@ -291,13 +294,12 @@ export function stopSync() {
 function queueCycle(reason: CycleReason): Promise<void> {
   if (!engine || engine.stopped) return Promise.resolve();
   if (cycleQueued && reason !== "manual") return chain;
-  // Воспроизведение пишет сессию каждые несколько секунд. Не превращаем это в поток
-  // запросов: автоматические циклы идут не чаще раза в 2 секунды.
-  if (reason !== "manual" && deferredTimer === null && Date.now() - lastCycleAt < 2000) {
+  const minGap = reason === "signal" ? SIGNAL_DEBOUNCE_MS : 1000;
+  if (reason !== "manual" && reason !== "start" && deferredTimer === null && Date.now() - lastCycleAt < minGap) {
     deferredTimer = window.setTimeout(() => {
       deferredTimer = null;
       void queueCycle(reason);
-    }, 2000);
+    }, minGap);
     return chain;
   }
   if (deferredTimer !== null) {
@@ -311,6 +313,13 @@ function queueCycle(reason: CycleReason): Promise<void> {
     .catch(() => undefined)
     .finally(() => {
       cycleQueued = false;
+      // Если во время цикла пришли новые локальные правки — сразу планируем короткий пуш.
+      if (engine && !engine.stopped && engine.pending.size && prefOn(AUTO_KEY) && deferredTimer === null) {
+        deferredTimer = window.setTimeout(() => {
+          deferredTimer = null;
+          void queueCycle("pending");
+        }, SIGNAL_DEBOUNCE_MS);
+      }
     });
   return chain;
 }
@@ -329,20 +338,32 @@ async function runCycle(reason: CycleReason) {
     stopSync();
     return;
   }
-  const manual = reason === "manual" || reason === "start";
+  const manual = reason === "manual";
+  const isStart = reason === "start";
   const auto = prefOn(AUTO_KEY);
-  if (!auto && !manual) return;
+  if (!auto && !manual && !isStart) return;
+  if (state.readiness?.docs === false && !manual) return;
 
   if (reason !== "timer") emit({ phase: "syncing", error: null });
   try {
-    const ready = await ensureReady(current);
-    if (!ready) return;
-    if (!current.stopped) await migrateLegacy(current);
-    // На каждое локальное изменение не нужно тянуть весь список: пуш идёт сразу,
-    // а встречная проверка — не чаще раза в 15 секунд.
-    const pullDue = manual || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS;
-    const pulled = pullDue ? await pullDocs(current, manual) : 0;
-    const fullScan = manual || Date.now() - current.lastFull > 10 * 60_000;
+    const pullDue = manual || isStart || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS;
+    const hadCursorBefore = !!current.cursor;
+    const pulled = pullDue ? await pullDocs(current, manual || isStart) : 0;
+    if (pullDue && !state.readiness?.docs) emit({ readiness: { docs: true } });
+
+    // Однократный перенос из user_data делаем только если sync_docs реально пуст.
+    if (!current.stopped && !legacyDone(current.userId)) {
+      if (hadCursorBefore || current.cursor) markLegacyDone(current.userId);
+      else await migrateLegacy(current);
+    }
+
+    // При повторном открытии вкладки (cursor уже есть) не гоняем тяжёлый fullScan:
+    // хватает инкрементального pull + пуша только по pending.
+    const fullScan =
+      manual ||
+      !hadCursorBefore ||
+      current.pending.has("*") ||
+      (current.lastFull > 0 && Date.now() - current.lastFull > 10 * 60_000);
     if (!current.stopped && (fullScan || current.pending.size)) {
       await pushDocs(current, fullScan);
       if (fullScan) current.lastFull = Date.now();
@@ -354,6 +375,18 @@ async function runCycle(reason: CycleReason) {
     }
   } catch (error) {
     if (current.stopped) return;
+    if (error instanceof CloudError && error.code === "table") {
+      emit({
+        phase: "setup",
+        readiness: { docs: false },
+        error: "В проекте Supabase ещё нет таблицы sync_docs. Один раз выполните supabase/schema.sql в SQL Editor.",
+      });
+      return;
+    }
+    if (error instanceof CloudError && error.code === "network") {
+      emit({ phase: "idle", error: error.message });
+      return;
+    }
     const message = error instanceof Error ? error.message : "Синхронизация не удалась";
     if (error instanceof CloudError && error.code === "auth") {
       emit({ phase: "error", error: message });
@@ -364,36 +397,10 @@ async function runCycle(reason: CycleReason) {
   }
 }
 
-async function ensureReady(_current: Engine): Promise<boolean> {
-  try {
-    if (state.readiness?.docs) return true;
-    // Один раз за сеанс отрицательный ответ кешируем: иначе каждая правка упирается в сеть.
-
-    const docs = await probeDocs();
-    emit({ readiness: { docs } });
-    if (!docs) {
-      emit({ phase: "setup", error: "В проекте Supabase ещё нет таблицы sync_docs. Один раз выполните supabase/schema.sql в SQL Editor." });
-      return false;
-    }
-    return true;
-  } catch (error) {
-    if (error instanceof CloudError && error.code === "network") {
-      emit({ phase: "idle", error: error.message });
-      return false;
-    }
-    throw error;
-  }
-}
-
 /** Однократный перенос старого облачного снимка из user_data. */
 async function migrateLegacy(current: Engine) {
   if (legacyDone(current.userId)) return;
   try {
-    const first = await restJson<Array<{ key?: string }>>("/sync_docs?select=key&limit=1");
-    if (Array.isArray(first) && first.length) {
-      markLegacyDone(current.userId);
-      return;
-    }
     const rows = await restJson<Array<{ data?: unknown }>>("/user_data?select=data&limit=1");
     const data = rows?.[0]?.data;
     if (data && typeof data === "object") {
@@ -493,9 +500,27 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKey
   const docs: SyncDoc[] = [];
   const skipped: SyncDoc[] = [];
   let local: Map<string, LocalSnapshotEntry> | null = null;
+  const singleLocal = new Map<string, LocalSnapshotEntry | null>();
+  const useSingleLookup = rows.length <= 15;
   let at = 0;
 
-  const ensureLocal = async () => {
+  const getLocalEntry = async (key: string): Promise<LocalSnapshotEntry | undefined> => {
+    if (useSingleLookup) {
+      if (!singleLocal.has(key)) {
+        const item = await buildDoc(key);
+        singleLocal.set(
+          key,
+          item
+            ? {
+                hash: item.deleted ? "" : hashDoc(item.data),
+                deleted: !!item.deleted,
+                updatedAt: recordUpdatedAt(item.data),
+              }
+            : null
+        );
+      }
+      return singleLocal.get(key) ?? undefined;
+    }
     if (!local) {
       const all = await buildAllDocs();
       local = new Map(
@@ -509,7 +534,7 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKey
         ])
       );
     }
-    return local;
+    return local.get(key);
   };
 
   for (let index = 0; index < rows.length; index++) {
@@ -522,17 +547,17 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKey
     if (Number.isFinite(stamp)) at = Math.max(at, stamp);
 
     if (meta && meta.hash === remoteHash && (meta.deleted === 1) === !!row.deleted) {
-      skipped.push(row);
+      // Уже совпадает с журналом — ничего не пишем повторно.
       continue;
     }
     // Явное неотправленное локальное изменение этого ключа важнее входящей копии.
+    // НЕ кладём в skipped (rememberRemote), чтобы не затирать syncMeta облачным хэшем!
     if (dirtyKeys.has(row.key)) {
-      skipped.push(row);
       continue;
     }
     if (row.deleted && !meta && !initialPull) {
       // Надгробие для незнакомого ключа: проверим, есть ли что удалять локально.
-      const existing = await buildDoc(row.key);
+      const existing = await getLocalEntry(row.key);
       if (!existing) {
         skipped.push(row);
         continue;
@@ -540,14 +565,11 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKey
     }
     if (meta && meta.deleted === 1) {
       // Если запись была удалена ранее, но уже пересоздана локально — не стираем её старым облаком.
-      const map = await ensureLocal();
-      const current = map.get(row.key);
+      const current = await getLocalEntry(row.key);
       if (current && !current.deleted) {
-        skipped.push(row);
         continue;
       }
       if (row.deleted) {
-        skipped.push(row);
         continue;
       }
       docs.push(row);
@@ -557,28 +579,24 @@ async function selectDocsToApply(rows: SyncDoc[], initialPull: boolean, dirtyKey
       // Первое подключение устройства: облако применяется как есть, но не удаляет
       // несуществующие записи и не затирает более свежие локальные станции/плейлисты.
       if (row.deleted) {
-        const existing = await buildDoc(row.key);
+        const existing = await getLocalEntry(row.key);
         if (!existing) {
           skipped.push(row);
           continue;
         }
       } else if (kind === "station" || kind === "playlist") {
-        const map = await ensureLocal();
-        const current = map.get(row.key);
+        const current = await getLocalEntry(row.key);
         const remoteUpdatedAt = recordUpdatedAt(row.data);
         if (current && !current.deleted && current.updatedAt > 0 && remoteUpdatedAt > 0 && current.updatedAt > remoteUpdatedAt) {
-          skipped.push(row);
           continue;
         }
       }
       docs.push(row);
       continue;
     }
-    const map = await ensureLocal();
-    const current = map.get(row.key);
+    const current = await getLocalEntry(row.key);
     if ((!current && !row.deleted) || (current && current.hash !== meta.hash)) {
       // Есть неотправленное локальное удаление или изменение — оно важнее облачной копии.
-      skipped.push(row);
       continue;
     }
     docs.push(row);
@@ -613,30 +631,42 @@ async function pushDocs(current: Engine, full: boolean): Promise<void> {
   try {
     const needFull = full || pending.includes("*") || pending.length === 0;
     let local: Map<string, { data: unknown | null; deleted?: boolean }> | null = null;
-
-    if (needFull) {
-      local = new Map([...(await buildAllDocs()).values()].map((doc) => [doc.key, { data: doc.data, deleted: doc.deleted }]));
-    }
+    const metaMap = new Map<string, SyncMeta>();
 
     const docs: SyncDoc[] = [];
     const keysToCheck = new Set<string>(pending.filter((key) => key !== "*"));
+
     if (needFull) {
-      const all = local!;
-      const metas = await db.syncMeta.toArray();
-      for (const key of all.keys()) keysToCheck.add(key);
-      for (const meta of metas) {
-        if (!all.has(meta.key) && meta.deleted !== 1) keysToCheck.add(meta.key);
+      const [allDocs, allMetas] = await Promise.all([buildAllDocs(), db.syncMeta.toArray()]);
+      local = new Map([...allDocs.values()].map((doc) => [doc.key, { data: doc.data, deleted: doc.deleted }]));
+      for (const meta of allMetas) {
+        metaMap.set(meta.key, meta);
+        if (!local.has(meta.key) && meta.deleted !== 1) keysToCheck.add(meta.key);
+      }
+      for (const key of local.keys()) keysToCheck.add(key);
+    } else if (keysToCheck.size) {
+      const keyArr = [...keysToCheck];
+      const fetched = await db.syncMeta.bulkGet(keyArr);
+      for (let i = 0; i < keyArr.length; i++) {
+        const m = fetched[i];
+        if (m) metaMap.set(m.key, m);
       }
     }
 
     for (const key of keysToCheck) {
-      const built = needFull && local!.has(key) ? { key, ...local!.get(key)! } : await buildDoc(key);
+      const built = needFull
+        ? local!.has(key)
+          ? { key, ...local!.get(key)! }
+          : null
+        : await buildDoc(key);
       if (!built) {
-        // Запись исчезла — это удаление.
+        // Запись исчезла — это удаление (если уже помечена удалённой в meta, пропускаем).
+        const existingMeta = metaMap.get(key);
+        if (existingMeta?.deleted === 1) continue;
         docs.push({ key, data: null, deleted: true });
         continue;
       }
-      const meta = await db.syncMeta.get(built.key);
+      const meta = metaMap.get(built.key) ?? (built.key !== key ? await db.syncMeta.get(built.key) : undefined);
       const hash = built.data === null && built.deleted ? "" : hashDoc(built.data);
       if (meta && meta.hash === hash && (meta.deleted === 1) === !!built.deleted) continue;
       docs.push({ key: built.key, data: built.data, deleted: built.deleted });
@@ -668,9 +698,9 @@ async function pushChunks(current: Engine, docs: SyncDoc[]) {
   }
   if (bucket.length) chunks.push(bucket);
 
-  for (const chunk of chunks) {
+  for (let i = 0; i < chunks.length; i += PUSH_CONCURRENCY) {
     if (current.stopped) return;
-    await pushChunk(current, chunk);
+    await Promise.all(chunks.slice(i, i + PUSH_CONCURRENCY).map((chunk) => pushChunk(current, chunk)));
   }
 }
 

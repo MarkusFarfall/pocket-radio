@@ -1,5 +1,6 @@
-import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, setSetting, type Setting, type SyncMeta } from "./db";
+import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, type Setting, type SyncMeta } from "./db";
 import { importJSON } from "./backup";
+import { withoutSyncSignalAsync } from "./syncBus";
 import { applyPrefDoc, buildPrefDoc, buildPrefDocs } from "./syncPrefs";
 import {
   docKeyValue,
@@ -92,13 +93,14 @@ export async function buildAllDocs(): Promise<Map<string, BuiltDoc>> {
   const docs = new Map<string, BuiltDoc>();
   const put = (key: string, data: unknown) => docs.set(key, { key, data });
 
+  const stationsToPatch: Station[] = [];
   for (const station of stations) {
     let syncId = station.syncId;
     if (!syncId) {
       syncId = station.id;
-      await db.stations.update(station.id, { syncId });
+      stationsToPatch.push({ ...station, syncId });
     }
-    put(stationDocKey(syncId), stationDoc(station));
+    put(stationDocKey(syncId), stationDoc(syncId === station.syncId ? station : { ...station, syncId }));
   }
 
   for (const row of settings) {
@@ -109,13 +111,21 @@ export async function buildAllDocs(): Promise<Map<string, BuiltDoc>> {
 
   for (const track of tracks) put(trackDocKey(track.title, track.artist), trackDoc(track));
 
+  const sessionsToPatch: Session[] = [];
   for (const session of sessions) {
     let syncId = session.syncId;
     if (!syncId) {
       syncId = legacySessionId(session);
-      if (session.id !== undefined) await db.sessions.update(session.id, { syncId });
+      if (session.id !== undefined) sessionsToPatch.push({ ...session, syncId });
     }
-    put(sessionDocKey(syncId), sessionDoc(session));
+    put(sessionDocKey(syncId), sessionDoc(syncId === session.syncId ? session : { ...session, syncId }));
+  }
+
+  if (stationsToPatch.length || sessionsToPatch.length) {
+    await Promise.all([
+      stationsToPatch.length ? db.stations.bulkPut(stationsToPatch) : Promise.resolve(),
+      sessionsToPatch.length ? db.sessions.bulkPut(sessionsToPatch) : Promise.resolve(),
+    ]);
   }
 
   for (const event of events) put(eventDocKey(eventFingerprint(event)), eventDoc(event));
@@ -195,93 +205,133 @@ function validateEvent(value: unknown): value is Record<string, unknown> {
  * объединять сессии и не терять записи удалённых станций).
  */
 export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
-  const keys: string[] = [];
-  const prefs: string[] = [];
-  const tombstones: SyncDoc[] = [];
-  const stations: unknown[] = [];
-  const playlists: unknown[] = [];
-  const sessions: unknown[] = [];
-  const events: unknown[] = [];
-  const tracks: unknown[] = [];
-  const progresses: SyncDoc[] = [];
+  return withoutSyncSignalAsync(async () => {
+    const keys: string[] = [];
+    const prefs: string[] = [];
+    const tombstones: SyncDoc[] = [];
+    const stations: unknown[] = [];
+    const playlists: unknown[] = [];
+    const sessions: unknown[] = [];
+    const events: unknown[] = [];
+    const tracks: unknown[] = [];
+    const progresses: SyncDoc[] = [];
 
-  // Оформление применяем в предсказуемом порядке: выбранный интерфейс задаёт шаблон,
-  // затем его уточняют тема, стиль и плеер.
-  const prefOrder = ["appearance", "app", "resilience", "equalizer"];
-  docs = [...docs].sort((a, b) => {
-    const ai = a.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(a.key)) : -1;
-    const bi = b.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(b.key)) : -1;
-    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
-  });
+    // Оформление применяем в предсказуемом порядке: выбранный интерфейс задаёт шаблон,
+    // затем его уточняют тема, стиль и плеер.
+    const prefOrder = ["appearance", "app", "resilience", "equalizer"];
+    const orderedDocs = [...docs].sort((a, b) => {
+      const ai = a.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(a.key)) : -1;
+      const bi = b.key.startsWith("pref:") ? prefOrder.indexOf(docKeyValue(b.key)) : -1;
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
 
-  for (const doc of docs) {
-    const kind = docKind(doc.key);
-    if (!kind) continue;
-    if (doc.deleted) {
-      tombstones.push(doc);
-      continue;
+    for (const doc of orderedDocs) {
+      const kind = docKind(doc.key);
+      if (!kind) continue;
+      if (doc.deleted) {
+        tombstones.push(doc);
+        continue;
+      }
+      if (kind === "station" && isRecord(doc.data) && typeof doc.data.url === "string") stations.push(doc.data);
+      else if (kind === "playlist" && isRecord(doc.data)) playlists.push(doc.data);
+      else if (kind === "session" && validateSession(doc.data)) sessions.push(doc.data);
+      else if (kind === "event" && validateEvent(doc.data)) events.push(doc.data);
+      else if (kind === "track" && isRecord(doc.data) && typeof doc.data.title === "string") tracks.push(doc.data);
+      else if (kind === "progress" && doc.data !== null) progresses.push(doc);
+      else if (kind === "pref") {
+        // Неизвестный формат (другая версия приложения) не считаем применённым.
+        if (applyPrefDoc(docKeyValue(doc.key), doc.data)) {
+          prefs.push(doc.key);
+          keys.push(doc.key);
+        }
+        continue;
+      } else if (kind === "folders") {
+        await applyStationFoldersDoc(doc.data);
+        keys.push(doc.key);
+        continue;
+      }
+      keys.push(doc.key);
     }
-    if (kind === "station" && isRecord(doc.data) && typeof doc.data.url === "string") stations.push(doc.data);
-    else if (kind === "playlist" && isRecord(doc.data)) playlists.push(doc.data);
-    else if (kind === "session" && validateSession(doc.data)) sessions.push(doc.data);
-    else if (kind === "event" && validateEvent(doc.data)) events.push(doc.data);
-    else if (kind === "track" && isRecord(doc.data) && typeof doc.data.title === "string") tracks.push(doc.data);
-    else if (kind === "progress" && doc.data !== null) progresses.push(doc);
-    else if (kind === "pref") {
-      // Неизвестный формат (другая версия приложения) не считаем применённым.
-      if (applyPrefDoc(docKeyValue(doc.key), doc.data)) {
-        prefs.push(doc.key);
+
+    if (stations.length || playlists.length || sessions.length || events.length || tracks.length) {
+      await importJSON(JSON.stringify({ stations, playlists, sessions, events, tracks }), { updateExisting: true, replacePlaylists: true });
+    }
+
+    if (progresses.length) {
+      const progressKeys = progresses.map((doc) => docKeyValue(doc.key));
+      const existing = await db.settings.bulkGet(progressKeys);
+      const toWrite: Setting[] = [];
+      for (let i = 0; i < progresses.length; i++) {
+        const doc = progresses[i];
+        const incoming = doc.data as { position?: unknown; updatedAt?: unknown } | number;
+        const at = isRecord(incoming) && typeof incoming.updatedAt === "number" ? incoming.updatedAt : 0;
+        const current = existing[i];
+        const currentAt =
+          isRecord(current?.value) && typeof (current!.value as { updatedAt?: unknown }).updatedAt === "number"
+            ? (current!.value as { updatedAt: number }).updatedAt
+            : 0;
+        if (!current || at >= currentAt) toWrite.push({ key: progressKeys[i], value: incoming });
+      }
+      if (toWrite.length) await db.settings.bulkPut(toWrite);
+    }
+
+    if (tombstones.length) {
+      const stationIdsToDelete: string[] = [];
+      const settingKeysToDelete: string[] = [];
+      const trackIdsToDelete: number[] = [];
+      const eventIdsToDelete: number[] = [];
+      let trackMap: Map<string, number> | null = null;
+      let eventMap: Map<string, number> | null = null;
+
+      for (const doc of tombstones) {
+        const kind = docKind(doc.key);
+        const value = docKeyValue(doc.key);
+        if (kind === "station") {
+          const station = (await db.stations.where("syncId").equals(value).first()) ?? (await db.stations.get(value));
+          if (station) stationIdsToDelete.push(station.id);
+        } else if (kind === "playlist") {
+          settingKeysToDelete.push(`pl:${value}`);
+        } else if (kind === "progress") {
+          settingKeysToDelete.push(value);
+        } else if (kind === "track") {
+          if (!trackMap) {
+            trackMap = new Map();
+            for (const item of await db.tracks.toArray()) {
+              if (item.id !== undefined) trackMap.set(trackDocKey(item.title, item.artist), item.id);
+            }
+          }
+          const id = trackMap.get(doc.key);
+          if (id !== undefined) trackIdsToDelete.push(id);
+        } else if (kind === "session") {
+          await db.sessions.where("syncId").equals(value).delete();
+        } else if (kind === "event") {
+          if (!eventMap) {
+            eventMap = new Map();
+            for (const item of await db.events.toArray()) {
+              if (item.id !== undefined) eventMap.set(eventDocKey(eventFingerprint(item)), item.id);
+            }
+          }
+          const id = eventMap.get(doc.key);
+          if (id !== undefined) eventIdsToDelete.push(id);
+        } else if (kind === "folders") {
+          // Надгробие реестра = папок больше нет (станции остаются в каталоге).
+          // Используем серверный updated_at, чтобы старое удаление не перетёрло более свежие локальные папки.
+          const parsed = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
+          await applyStationFoldersDoc({ folders: [], updatedAt: Number.isFinite(parsed) ? parsed : 0 });
+        }
         keys.push(doc.key);
       }
-      continue;
-    } else if (kind === "folders") {
-      await applyStationFoldersDoc(doc.data);
-      keys.push(doc.key);
-      continue;
+
+      await Promise.all([
+        stationIdsToDelete.length ? deleteStations(stationIdsToDelete) : Promise.resolve(),
+        settingKeysToDelete.length ? db.settings.bulkDelete(settingKeysToDelete) : Promise.resolve(),
+        trackIdsToDelete.length ? db.tracks.bulkDelete(trackIdsToDelete) : Promise.resolve(),
+        eventIdsToDelete.length ? db.events.bulkDelete(eventIdsToDelete) : Promise.resolve(),
+      ]);
     }
-    keys.push(doc.key);
-  }
 
-  if (stations.length || playlists.length || sessions.length || events.length || tracks.length) {
-    await importJSON(JSON.stringify({ stations, playlists, sessions, events, tracks }), { updateExisting: true, replacePlaylists: true });
-  }
-
-  for (const doc of progresses) {
-    const incoming = doc.data as { position?: unknown; updatedAt?: unknown } | number;
-    const at = isRecord(incoming) && typeof incoming.updatedAt === "number" ? incoming.updatedAt : 0;
-    const current = await db.settings.get(docKeyValue(doc.key));
-    const currentAt = isRecord(current?.value) && typeof (current!.value as { updatedAt?: unknown }).updatedAt === "number" ? (current!.value as { updatedAt: number }).updatedAt : 0;
-    if (!current || at >= currentAt) await setSetting(docKeyValue(doc.key), incoming);
-  }
-
-  for (const doc of tombstones) {
-    const kind = docKind(doc.key);
-    const value = docKeyValue(doc.key);
-    if (kind === "station") {
-      const station = (await db.stations.where("syncId").equals(value).first()) ?? (await db.stations.get(value));
-      if (station) await deleteStations([station.id]);
-    } else if (kind === "playlist") {
-      await db.settings.delete(`pl:${value}`);
-    } else if (kind === "progress") {
-      await db.settings.delete(value);
-    } else if (kind === "track") {
-      const track = (await db.tracks.toArray()).find((item) => trackDocKey(item.title, item.artist) === doc.key);
-      if (track?.id !== undefined) await db.tracks.delete(track.id);
-    } else if (kind === "session") {
-      await db.sessions.where("syncId").equals(value).delete();
-    } else if (kind === "event") {
-      const event = (await db.events.toArray()).find((item) => eventDocKey(eventFingerprint(item)) === doc.key);
-      if (event?.id !== undefined) await db.events.delete(event.id);
-    } else if (kind === "folders") {
-      // Надгробие реестра = папок больше нет (станции остаются в каталоге).
-      // Используем серверный updated_at, чтобы старое удаление не перетёрло более свежие локальные папки.
-      const parsed = doc.updated_at ? Date.parse(doc.updated_at) : NaN;
-      await applyStationFoldersDoc({ folders: [], updatedAt: Number.isFinite(parsed) ? parsed : 0 });
-    }
-    keys.push(doc.key);
-  }
-
-  return { keys, prefs };
+    return { keys, prefs };
+  });
 }
 
 export const metaForDoc = (doc: SyncDoc, at: number): SyncMeta => ({
