@@ -1579,6 +1579,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
           onEdit={openEdit}
           onQr={setQrStation}
           onAddToPlaylist={(s) => openPicker({ items: [stationToItem(s)] })}
+          onQueue={p.station ? (s, next) => {
+            if (player.enqueue(s, next)) toast(next ? `«${s.name}» играет следующей` : `«${s.name}» в конце очереди`, "ok");
+          } : undefined}
           onAddToCatalog={(s) => {
             void saveToLibrary(s).then(() => toast(`«${s.name}» добавлена в каталог`, "ok"));
           }}

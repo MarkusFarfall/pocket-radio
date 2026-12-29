@@ -1169,6 +1169,23 @@ class Engine {
     this.scheduleLastQueueSave(nextQueue);
   }
 
+  /** Добавляет станцию в очередь: следующей после текущей или в конец. */
+  enqueue(s: Station, next: boolean) {
+    const curId = this.state.station?.id;
+    if (!curId || s.id === curId) return false;
+    this.queueStore.register(s);
+    const without = this.state.queue.filter((qid) => qid !== s.id);
+    const curIdx = without.indexOf(curId);
+    const nextQueue = next
+      ? curIdx >= 0
+        ? [...without.slice(0, curIdx + 1), s.id, ...without.slice(curIdx + 1)]
+        : [curId, s.id, ...without]
+      : [...(curIdx >= 0 ? without : [curId, ...without]), s.id];
+    this.set({ queue: nextQueue });
+    this.scheduleLastQueueSave(nextQueue);
+    return true;
+  }
+
   /** Перемешивает оставшиеся элементы очереди, оставляя текущий трек на месте. */
   shuffleRemainingQueue() {
     const curId = this.state.station?.id;

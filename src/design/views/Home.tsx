@@ -225,7 +225,7 @@ function SavedTrackRow({
         </div>
       </div>
       <a
-        className="hidden h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:grid"
+        className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
         href={`https://www.youtube.com/results?search_query=${encodeURIComponent(label)}`}
         target="_blank"
         rel="noreferrer"

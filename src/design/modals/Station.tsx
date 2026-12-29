@@ -336,7 +336,7 @@ export function StationForm({
 
 /* ------------------------------- Меню станции ------------------------------- */
 export function StationMenu({
-  station, inCatalog = true, onClose, onPlay, onEdit, onQr, onAddToPlaylist, onAddToCatalog, onStop, onDelete, onFav,
+  station, inCatalog = true, onClose, onPlay, onEdit, onQr, onAddToPlaylist, onQueue, onAddToCatalog, onStop, onDelete, onFav,
 }: {
   station: Station | null;
   inCatalog?: boolean;
@@ -345,6 +345,7 @@ export function StationMenu({
   onEdit: (s: Station) => void;
   onQr: (s: Station) => void;
   onAddToPlaylist: (s: Station) => void;
+  onQueue?: (s: Station, next: boolean) => void;
   onAddToCatalog?: (s: Station) => void;
   onStop?: () => void;
   onDelete: (s: Station) => void;
@@ -445,6 +446,12 @@ export function StationMenu({
           ) : (
             <>
               <Row icon={Play} label="Слушать" onClick={run(() => onPlay(s))} />
+              {onQueue && (
+                <>
+                  <Row icon={ListPlus} label="Включить следующим" onClick={run(() => onQueue(s, true))} />
+                  <Row icon={ListPlus} label="В конец очереди" onClick={run(() => onQueue(s, false))} />
+                </>
+              )}
               <Row icon={Heart} label={s.favorite ? "Убрать из избранного" : "В избранное"} onClick={run(() => onFav(s))} />
               {inCatalog ? (
                 <Row icon={Pencil} label="Редактировать" onClick={run(() => onEdit(s))} />

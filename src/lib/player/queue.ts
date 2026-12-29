@@ -34,6 +34,11 @@ export class PlayerQueue {
     return this.catalog.get(id) ?? this.pinned.get(id) ?? this.ephemeral.get(id);
   }
 
+  /** Регистрирует станцию, чтобы её можно было поставить в очередь без каталога. */
+  register(s: Station) {
+    if (!this.lookup(s.id)) this.ephemeral.set(s.id, s);
+  }
+
   pin(list: Station[]) {
     this.pinned = new Map(list.map((s) => [s.id, s]));
   }

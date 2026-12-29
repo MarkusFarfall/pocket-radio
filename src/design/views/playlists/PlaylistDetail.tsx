@@ -118,6 +118,12 @@ export function PlaylistDetail({
   /** Защита от случайного удаления: перед «убрать трек» спрашиваем подтверждение */
   const [confirmRemove, setConfirmRemove] = useState<{ itemId: string; title: string } | null>(null);
   const [reorder, setReorder] = useState(false);
+  const startReorder = () => {
+    setQ("");
+    setItemFilter("all");
+    setItemSort("manual");
+    setReorder(true);
+  };
   const [refreshing, setRefreshing] = useState(false);
   const [relinking, setRelinking] = useState(false);
   const localRef = useRef<HTMLInputElement>(null);
@@ -537,6 +543,11 @@ export function PlaylistDetail({
                   { id: "compact", label: "", icon: List, title: "Компактный список" },
                 ]}
               />
+              {!reorder && pl.items.length > 1 && (
+                <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={startReorder} title="Изменить порядок треков">
+                  <ArrowDown size={15} /> Порядок
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -737,9 +748,12 @@ export function PlaylistDetail({
             </SortableContainer>
           )}
           {reorder && (
-            <button className="btn btn-tint btn-sm" onClick={() => setReorder(false)}>
-              <Check size={16} /> Закончить менять порядок
-            </button>
+            <div className="island sticky bottom-[var(--dock)] z-20 flex items-center justify-between gap-3 p-2 pl-4">
+              <span className="text-sm text-muted">Перетаскивайте или двигайте стрелками</span>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setReorder(false)}>
+                <Check size={16} /> Готово
+              </button>
+            </div>
           )}
         </>
       )}
@@ -768,7 +782,8 @@ export function PlaylistDetail({
                 ArrowDown,
                 reorder ? "Закончить менять порядок" : "Изменить порядок треков",
                 () => {
-                  setReorder(!reorder);
+                  if (reorder) setReorder(false);
+                  else startReorder();
                   setActions(false);
                 },
               ],
