@@ -1424,6 +1424,14 @@ class Engine {
     this.updateEqualizer(deleteEqualizerPreset(this.state.equalizer, id));
   }
 
+  restoreEqualizerPreset(preset: EqualizerSettings["savedPresets"][number]) {
+    if (this.state.equalizer.savedPresets.some((p) => p.id === preset.id)) return;
+    this.updateEqualizer({
+      ...this.state.equalizer,
+      savedPresets: [...this.state.equalizer.savedPresets, preset],
+    });
+  }
+
   setEqualizerBypass(bypass: boolean) {
     const ambientActive = this.state.fallback?.kind === "ambient";
     if (!this.state.equalizer.enabled || (ambientActive ? ambient.equalizerAvailability !== "available" : (!this.output.isEqActive || this.state.equalizerAvailability !== "available"))) return;

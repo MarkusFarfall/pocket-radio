@@ -159,8 +159,12 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
                   title="Удалить профиль"
                   className="before:absolute before:inset-0 before:-m-2.5 before:content-[&quot;&quot;] absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-bad text-white"
                   onClick={() => {
+                    const snap = pr;
                     player.deleteEqualizerPreset(pr.id);
-                    toast(`Профиль «${pr.name}» удалён`, "info");
+                    toast(`Профиль «${pr.name}» удалён`, "info", {
+                      label: "Вернуть",
+                      run: () => player.restoreEqualizerPreset(snap),
+                    });
                   }}
                 >
                   <Trash2 size={11} />

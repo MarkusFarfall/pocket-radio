@@ -22,7 +22,7 @@ import { parseAppRoute, playlistToPath, tabToPath } from "./lib/appRoutes";
 import { getAppPrefs } from "./lib/appPrefs";
 import { useAuth } from "./lib/auth/AuthContext";
 import {
-  addMany, setFavoriteMany, db, deleteStation, deleteStations, deleteStationsReturn, draftToStation, removeTrack, restoreStation, restoreStations, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
+  addMany, setFavoriteMany, db, deleteStation, deleteStationsReturn, draftToStation, removeTrack, restoreStation, restoreStations, saveStation, saveToLibrary, saveTrack, toggleFavoriteAny,
 } from "./lib/db";
 import {
   animateDelete,
@@ -1172,7 +1172,19 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const handleClearStations = useCallback(() => {
     player.stop();
     const ids = stations.map((s) => s.id);
-    void animateDelete(ids.map(stationDeleteKey), () => deleteStations(ids), { staggerMs: 28 });
+    if (!ids.length) return;
+    void animateDelete(
+      ids.map(stationDeleteKey),
+      async () => {
+        const removed = await deleteStationsReturn(ids);
+        if (!removed.length) return;
+        toast(`Каталог очищен (${removed.length})`, "info", {
+          label: "Вернуть",
+          run: () => void restoreStations(removed),
+        });
+      },
+      { staggerMs: 28 }
+    );
   }, [stations]);
 
   const handleFavMany = useCallback(async (ids: string[], fav: boolean) => {

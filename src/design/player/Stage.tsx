@@ -958,7 +958,7 @@ function readStagePanelTab(): StagePanelTab {
   return "queue";
 }
 
-function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist, onGoSource }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
+function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayStation, onSaveTrack, onEdit, onQr, onAddToCatalog, onAddToPlaylist, onGoSource, onSearchArtist }: StageProps & { s: Station; playing: boolean; canEdit: boolean; isAmbient: boolean; dynBg?: boolean }) {
   const [tab, setTabState] = useState<StagePanelTab>(readStagePanelTab);
   const [queueLimit, setQueueLimit] = useState(QUEUE_PAGE_SIZE);
   const [queueQ, setQueueQ] = useState("");
@@ -1188,7 +1188,21 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
             {s.note && <div className="py-2.5 text-sm leading-relaxed opacity-80">{s.note}</div>}
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
-            {s.tags.map((t) => <span key={t} className="rounded-full bg-current/10 px-2.5 py-1 text-xs font-semibold">#{t}</span>)}
+            {s.tags.map((t) =>
+              onSearchArtist ? (
+                <button
+                  type="button"
+                  key={t}
+                  onClick={() => onSearchArtist(t)}
+                  className="rounded-full bg-current/10 px-2.5 py-1 text-xs font-semibold transition hover:bg-current/18 active:scale-95"
+                  title={`Искать «${t}»`}
+                >
+                  #{t}
+                </button>
+              ) : (
+                <span key={t} className="rounded-full bg-current/10 px-2.5 py-1 text-xs font-semibold">#{t}</span>
+              )
+            )}
           </div>
           {!isAmbient && (
             <div className="mt-4 flex gap-2">
@@ -1208,11 +1222,14 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
         <ul key="h" className="page-enter divide-y divide-current/10">
           {p.history.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">Здесь появятся треки, которые вы услышали в эфире.</li>}
           {visibleHistory.map((h, i) => (
-            <li key={`${h.ts}-${i}`} className="flex items-center gap-3 py-2.5">
+            <li key={`${h.ts}-${i}`} className="flex items-center gap-2 py-2.5">
               <span className="w-10 shrink-0 text-xs font-bold opacity-50 tnum">{new Date(h.ts).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}</span>
               <div className="min-w-0 flex-1"><div className="truncate text-[0.9rem] font-semibold">{h.title}</div>{h.artist && <div className="truncate text-xs opacity-65">{h.artist}</div>}</div>
-              <button type="button" className="stage-btn !h-9 !w-9" aria-label="Сохранить трек" onClick={() => onSaveTrack({ title: h.title, artist: h.artist })}><BookmarkPlus size={17} /></button>
-              <button type="button" className="stage-btn !h-9 !w-9" aria-label="Копировать" onClick={() => copyToClipboard(h.artist ? `${h.artist} — ${h.title}` : h.title, "Скопировано")}><Copy size={16} /></button>
+              {onSearchArtist && (
+                <button type="button" className="stage-btn !h-9 !w-9" aria-label="Найти в ленте" title="Найти в ленте" onClick={() => onSearchArtist(h.artist || h.title)}><Search size={15} /></button>
+              )}
+              <button type="button" className="stage-btn !h-9 !w-9" aria-label="Сохранить трек" title="Сохранить трек" onClick={() => onSaveTrack({ title: h.title, artist: h.artist })}><BookmarkPlus size={17} /></button>
+              <button type="button" className="stage-btn !h-9 !w-9" aria-label="Копировать" title="Копировать" onClick={() => copyToClipboard(h.artist ? `${h.artist} — ${h.title}` : h.title, "Скопировано")}><Copy size={16} /></button>
             </li>
           ))}
           <li className="pt-3 text-center text-xs opacity-55"><Check size={12} className="mr-1 inline" /> Только текущая сессия</li>
