@@ -339,17 +339,19 @@ export function AppShell(p: ShellProps) {
 
             <div className="hidden flex-1 lg:block" />
             <OnlinePill online={p.online} onClick={p.onOnlineClick} />
-            <button className="btn btn-ghost btn-icon btn-sm hidden sm:inline-flex" aria-label="Сканировать QR" title="Сканировать QR" onClick={p.onScan}>
-              <QrCode size={17} />
+            <div className="hidden items-center gap-0.5 rounded-full border border-[var(--air-card-border)] bg-[var(--air-card)] p-0.5 shadow-[var(--air-spec)] sm:inline-flex">
+              <button className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95" aria-label="Сканировать QR" title="Сканировать QR" onClick={p.onScan}>
+                <QrCode size={16} />
+              </button>
+              <button className="hidden h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95 lg:grid" aria-label="Горячие клавиши" title="Горячие клавиши (?)" onClick={p.onHelp}>
+                <Keyboard size={16} />
+              </button>
+              <ThemeButton className="!h-8 !w-8 !rounded-full !border-0 !bg-transparent hover:!bg-surface-2" />
+            </div>
+            <button className="btn btn-tint btn-sm btn-pill hidden sm:inline-flex" onClick={p.onAdd}>
+              <Plus size={16} strokeWidth={2.5} /> Станция
             </button>
-            <button className="btn btn-ghost btn-icon btn-sm hidden lg:inline-flex" aria-label="Горячие клавиши" title="Горячие клавиши (?)" onClick={p.onHelp}>
-              <Keyboard size={17} />
-            </button>
-            <ThemeButton className="hidden sm:inline-flex" />
-            <button className="btn btn-tint btn-sm hidden sm:inline-flex" onClick={p.onAdd}>
-              <Plus size={17} strokeWidth={2.4} /> Станция
-            </button>
-            <button className="btn btn-tint btn-icon btn-sm sm:hidden" aria-label="Добавить станцию" onClick={p.onAdd}>
+            <button className="btn btn-tint btn-icon btn-sm btn-pill sm:hidden" aria-label="Добавить станцию" onClick={p.onAdd}>
               <Plus size={18} strokeWidth={2.4} />
             </button>
             <button

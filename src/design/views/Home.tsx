@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
-import { BookmarkCheck, Check, Copy, Ellipsis, Flame, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Heart, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
@@ -42,6 +42,7 @@ function Stat({
   value,
   unit,
   i,
+  icon: Icon,
   onClick,
 }: {
   label: string;
@@ -49,26 +50,34 @@ function Stat({
   value: number;
   unit?: string;
   i: number;
+  icon?: typeof Clock;
   onClick?: () => void;
 }) {
   const v = useCountUp(value);
   const content = (
-    <>
-      <div className="eyebrow truncate !text-[0.6rem] !tracking-[0.06em] sm:!text-[0.68rem] sm:!tracking-[0.12em]">
-        {shortLabel ? (
-          <>
-            <span className="sm:hidden">{shortLabel}</span>
-            <span className="hidden sm:inline">{label}</span>
-          </>
-        ) : (
-          label
-        )}
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="eyebrow truncate !text-[0.6rem] !tracking-[0.06em] sm:!text-[0.68rem] sm:!tracking-[0.12em]">
+          {shortLabel ? (
+            <>
+              <span className="sm:hidden">{shortLabel}</span>
+              <span className="hidden sm:inline">{label}</span>
+            </>
+          ) : (
+            label
+          )}
+        </div>
+        <div className="mt-1.5 flex items-baseline gap-1 truncate font-display text-[1.25rem] font-bold leading-none tracking-tight tnum sm:mt-2 sm:text-[1.75rem]">
+          <span className="truncate">{Math.round(v)}</span>
+          {unit && <span className="shrink-0 font-sans text-[0.72rem] font-semibold text-muted sm:text-sm">{unit}</span>}
+        </div>
       </div>
-      <div className="mt-1.5 flex items-baseline gap-1 truncate font-display text-[1.2rem] font-bold leading-none tracking-tight tnum sm:mt-2 sm:text-[1.7rem]">
-        <span className="truncate">{Math.round(v)}</span>
-        {unit && <span className="shrink-0 font-sans text-[0.72rem] font-semibold text-muted sm:text-sm">{unit}</span>}
-      </div>
-    </>
+      {Icon && (
+        <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-2xl bg-tint-soft text-accent sm:grid">
+          <Icon size={17} />
+        </span>
+      )}
+    </div>
   );
   if (onClick) {
     return (
@@ -364,6 +373,16 @@ export const Home = memo(function Home(props: HomeProps) {
       {/* ---------- «Продолжить» ---------- */}
       <section data-home-hero className="hero rise relative overflow-hidden rounded-[32px] p-5 transition-colors duration-700 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
         <div className="rings-bg pointer-events-none absolute inset-0" />
+        {hero.logo && /^(https?:|data:|blob:|\/)/.test(hero.logo) && (
+          <img
+            src={hero.logo}
+            alt=""
+            aria-hidden
+            loading="lazy"
+            decoding="async"
+            className="pointer-events-none absolute -right-12 -top-12 h-72 w-72 rounded-full object-cover opacity-[0.18] blur-3xl saturate-150 transition-opacity duration-700 md:h-96 md:w-96"
+          />
+        )}
         <span className="pointer-events-none absolute -bottom-8 right-2 select-none font-display text-[10rem] font-extrabold uppercase leading-none tracking-tighter opacity-[0.05] md:hidden" aria-hidden>
           {initials(hero.name)}
         </span>
@@ -381,14 +400,14 @@ export const Home = memo(function Home(props: HomeProps) {
             <div className="flex items-center gap-4 md:contents">
               <Cover s={hero} size={124} radius={26} playing={heroNow} className="!size-[5.5rem] shrink-0 shadow-[0_24px_44px_-18px_rgb(0_0_0/0.45)] sm:!size-[6.5rem] md:!size-[9.5rem]" />
               <div className="min-w-0 flex-1 pr-9 md:pr-0">
-                <div className="eyebrow !text-current mb-1.5 flex items-center gap-2 opacity-70 md:mb-2">
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-current/[0.11] px-2.5 py-1 text-[0.68rem] font-extrabold uppercase tracking-[0.14em] md:mb-2.5">
                   {heroLoading ? (
                     <>
-                      <Loader2 size={13} className="animate-spin" /> Подключаемся…
+                      <Loader2 size={12} className="animate-spin" /> Подключаемся…
                     </>
                   ) : heroNow ? (
                     <>
-                      <Eq active className="!h-3" /> Играет сейчас
+                      <Eq active className="!h-2.5" /> В эфире сейчас
                     </>
                   ) : hasPlayedBefore ? (
                     "Продолжить"
@@ -405,7 +424,7 @@ export const Home = memo(function Home(props: HomeProps) {
                   <button
                     type="button"
                     onClick={() => onPlay(hero, heroQueue)}
-                    className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+                    className="btn btn-lg btn-pill bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] shadow-[0_10px_24px_-10px_rgb(0_0_0/0.45)] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
                   >
                     {heroLoading ? (
                       <Loader2 size={18} className="animate-spin" />
@@ -452,7 +471,7 @@ export const Home = memo(function Home(props: HomeProps) {
               <button
                 type="button"
                 onClick={() => onPlay(hero, heroQueue)}
-                className="btn btn-pill flex-1 bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
+                className="btn btn-pill flex-1 bg-[oklch(0.2_0.05_var(--h))] text-[oklch(0.96_0.04_var(--h))] shadow-[0_10px_24px_-10px_rgb(0_0_0/0.45)] dark:bg-[oklch(0.96_0.04_var(--h))] dark:text-[oklch(0.22_0.05_var(--h))]"
               >
                 {heroLoading ? (
                   <Loader2 size={17} className="animate-spin" />
@@ -491,14 +510,17 @@ export const Home = memo(function Home(props: HomeProps) {
             </div>
           </div>
           {otherRecent.length > 0 && (
-            <div className="relative hidden w-[17rem] shrink-0 rounded-3xl bg-current/[0.08] p-2 md:block">
+            <div className="relative hidden w-[17.5rem] shrink-0 rounded-3xl border border-current/10 bg-current/[0.08] p-2 md:block">
               <div className="eyebrow !text-current px-2.5 pb-1 pt-2 opacity-60">Недавно</div>
               {otherRecent.map((s) => (
-                <button key={s.id} type="button" onClick={() => onPlay(s, defaultQueue.length ? defaultQueue : [s.id])} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-current/10">
+                <button key={s.id} type="button" onClick={() => onPlay(s, defaultQueue.length ? defaultQueue : [s.id])} className="group flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-current/12">
                   <Cover s={s} size={40} radius={26} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{s.name}</span>
                     <span className="block truncate text-xs opacity-65">{s.genre}</span>
+                  </span>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-current/12 opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden>
+                    <Play size={12} fill="currentColor" strokeWidth={0} className="translate-x-[0.5px]" />
                   </span>
                 </button>
               ))}
@@ -530,11 +552,12 @@ export const Home = memo(function Home(props: HomeProps) {
           label="Сегодня"
           value={today >= 7200 ? Math.round((today / 3600) * 10) / 10 : Math.round(today / 60)}
           unit={today >= 7200 ? "ч" : "мин"}
+          icon={Clock}
           i={2}
           onClick={() => go("stats")}
         />
-        <Stat label="Серия" value={streak} unit="дн." i={3} onClick={() => go("stats")} />
-        <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." i={4} onClick={() => go("catalog")} />
+        <Stat label="Серия" value={streak} unit="дн." icon={Flame} i={3} onClick={() => go("stats")} />
+        <Stat label="В избранном" shortLabel="Избранное" value={favs.length} unit="ст." icon={Heart} i={4} onClick={() => go("catalog")} />
       </section>
 
       {/* ---------- радио планета (мини-витрина глобуса) ---------- */}

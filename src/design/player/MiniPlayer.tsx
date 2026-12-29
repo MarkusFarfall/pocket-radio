@@ -311,7 +311,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
           type="button"
           onClick={error ? a.retry : a.toggle}
           aria-label={playing ? "Пауза" : "Играть"}
-          className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform duration-300 hover:scale-105 active:scale-90"
+          className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tint text-tint-ink shadow-[0_4px_16px_-3px_color-mix(in_oklab,var(--tint-strong)_75%,transparent)] ring-1 ring-white/20 transition-transform duration-300 hover:scale-105 active:scale-90"
           style={{ transitionTimingFunction: "var(--spring)" }}
         >
           {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-tint" />}
@@ -359,7 +359,15 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      <button type="button" onPointerEnter={onPrefetchOpen} onFocus={onPrefetchOpen} onClick={open} aria-label="Открыть плеер" className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute -left-8 -top-10 h-32 w-48 rounded-full blur-2xl transition-opacity duration-500",
+          playing ? "opacity-35" : "opacity-20"
+        )}
+        style={{ background: "radial-gradient(circle, var(--tint) 0%, transparent 72%)" }}
+      />
+      <button type="button" onPointerEnter={onPrefetchOpen} onFocus={onPrefetchOpen} onClick={open} aria-label="Открыть плеер" className="group relative flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left">
         <div className="relative">
           <Cover s={s} size={46} radius={26} playing={playing} className="transition-transform duration-200 group-hover:scale-105" />
           {playing && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-tint text-tint-ink ring-2 ring-[var(--island-bg)]"><i className="live-dot !h-1.5 !w-1.5" /></span>}
@@ -384,7 +392,18 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       )}
       <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
       {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
-      <button type="button" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition-transform duration-300 hover:scale-105 active:scale-90 lg:h-12 lg:w-12" style={{ transitionTimingFunction: "var(--spring)" }}>
+      <button
+        type="button"
+        onClick={error ? a.retry : a.toggle}
+        aria-label={playing ? "Пауза" : "Играть"}
+        className={cn(
+          "relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink ring-1 ring-white/20 transition-transform duration-300 hover:scale-105 active:scale-90 lg:h-12 lg:w-12",
+          playing
+            ? "shadow-[0_6px_24px_-3px_color-mix(in_oklab,var(--tint-strong)_85%,transparent)]"
+            : "shadow-[0_6px_18px_-4px_color-mix(in_oklab,var(--tint-strong)_65%,transparent)]"
+        )}
+        style={{ transitionTimingFunction: "var(--spring)" }}
+      >
         {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-accent" />}
         <PlayPause playing={playing || loading} size={20} />
       </button>
