@@ -9,7 +9,7 @@ export const TABS: [Sub, string, string, typeof Package][] = [
   ["packs", "Паки", "Готовые подборки", Package],
   ["search", "Поиск станций", "Мировой каталог", Globe2],
   ["podcasts", "Подкасты", "Шоу и выпуски", Mic2],
-  ["collections", "Музыка офлайн", "Скачать в плеер", Disc3],
+  ["collections", "Каталог музыки", "Скачать в плеер", Disc3],
   ["playlists", "Каталоги M3U", "Списки потоков со всего мира", FileText],
 ];
 

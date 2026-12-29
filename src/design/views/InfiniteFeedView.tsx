@@ -1808,7 +1808,7 @@ function FeedListRow({
 
       <button
         type="button"
-        className="btn btn-ghost btn-icon btn-sm hidden sm:inline-flex"
+        className="btn btn-ghost btn-icon btn-sm"
         title="В плейлист"
         aria-label={`В плейлист ${entry.title}`}
         onClick={() =>
