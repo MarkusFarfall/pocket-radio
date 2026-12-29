@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Check, CircleAlert, Copy, Disc3, Download, ExternalLink, Link2, ListPlus, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2, X } from "lucide-react";
+import { AudioLines, Check, CircleAlert, Copy, Disc3, Download, Ellipsis, ExternalLink, Link2, ListPlus, ListStart, Loader2, Pause, Play, Plus, Search, Shuffle, SkipBack, SkipForward, Trash2, X } from "lucide-react";
 import { saveTrack, trackLabel, updateSavedTrack } from "../../lib/db";
 import { player, shallowEqual, usePlayerSelector, usePlayerTime, type PlayerState } from "../../lib/player";
 import { artistOfMeta } from "../../lib/text";
@@ -66,7 +66,7 @@ function AlbumCover({ album, size = 52 }: { album: Album; size?: number }) {
 const selectTracksPlayer = (s: PlayerState) => ({ status: s.status, meta: s.meta });
 const selectReleaseModalPlayer = (s: PlayerState) => ({ station: s.station, status: s.status, isLive: s.isLive });
 
-type TrackFilter = "all" | "playable" | "radio" | "archive";
+type TrackFilter = "all" | "playable" | "no_audio" | "radio" | "archive";
 type TrackSort = "recent" | "title" | "artist";
 type TrackView = "list" | "artists";
 
@@ -99,6 +99,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [linkingTrack, setLinkingTrack] = useState<SavedTrack | null>(null);
+  const [menuTrack, setMenuTrack] = useState<SavedTrack | null>(null);
 
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -121,6 +122,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
   }, [tracks]);
 
   const savedPlayableCount = useMemo(() => tracks.filter((t) => !!t.url).length, [tracks]);
+  const savedNoAudioCount = useMemo(() => tracks.length - savedPlayableCount, [tracks.length, savedPlayableCount]);
   const savedRadioCount = useMemo(() => tracks.filter((t) => t.station !== "Archive.org").length, [tracks]);
   const savedArchiveCount = useMemo(() => tracks.filter((t) => t.station === "Archive.org" || t.source === "archive").length, [tracks]);
 
@@ -128,6 +130,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     const q = deferredLocalQuery.trim().toLowerCase();
     const list = tracks.filter((t) => {
       if (filter === "playable" && !t.url) return false;
+      if (filter === "no_audio" && !!t.url) return false;
       if (filter === "radio" && t.station === "Archive.org") return false;
       if (filter === "archive" && t.station !== "Archive.org" && t.source !== "archive") return false;
       if (!q) return true;
@@ -524,6 +527,11 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
               <Chip active={filter === "playable"} onClick={() => setFilter("playable")}>
                 С аудио <span className="opacity-60">{savedPlayableCount}</span>
               </Chip>
+              {savedNoAudioCount > 0 && (
+                <Chip active={filter === "no_audio"} onClick={() => setFilter("no_audio")}>
+                  Без аудио <span className="opacity-60">{savedNoAudioCount}</span>
+                </Chip>
+              )}
               {savedRadioCount > 0 && (
                 <Chip active={filter === "radio"} onClick={() => setFilter("radio")}>
                   С эфира <span className="opacity-60">{savedRadioCount}</span>
@@ -650,6 +658,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                           openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo, downloadAfterAdd: true })
                         }
                         onCopy={() => copyText(trackLabel(t), "Скопировано")}
+                        onMore={() => setMenuTrack(t)}
                         onRemove={() => t.id !== undefined && onRemoveTrack(t.id)}
                       />
                     </li>
@@ -807,6 +816,88 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
           setSelecting(false);
         }}
       />
+
+      <Modal open={!!menuTrack} onClose={() => setMenuTrack(null)} size="sm" title={menuTrack ? trackLabel(menuTrack) : "Действия с треком"}>
+        {menuTrack && (() => {
+          const t = menuTrack;
+          const label = trackLabel(t);
+          const extQ = encodeURIComponent(label);
+          const canQueue = !!t.url && !!player.getState().station;
+          const st = t.url ? itemToStation(savedToItem(t)) : null;
+          const close = () => setMenuTrack(null);
+          return (
+            <div className="space-y-1 p-3 pb-6">
+              {canQueue && st && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      if (player.enqueue(st, true)) toast(`«${t.title}» играет следующим`, "ok");
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <ListStart size={18} className="text-muted" />
+                    <span>Включить следующим</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      if (player.enqueue(st, false)) toast(`«${t.title}» в конце очереди`, "ok");
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <ListPlus size={18} className="text-muted" />
+                    <span>В конец очереди</span>
+                  </button>
+                </>
+              )}
+              <a
+                href={`https://www.youtube.com/results?search_query=${extQ}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={close}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+              >
+                <ExternalLink size={18} className="text-muted" />
+                <span>Найти на YouTube</span>
+              </a>
+              <a
+                href={`https://open.spotify.com/search/${extQ}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={close}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+              >
+                <ExternalLink size={18} className="text-muted" />
+                <span>Найти в Spotify</span>
+              </a>
+              <a
+                href={`https://music.yandex.ru/search?text=${extQ}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={close}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+              >
+                <ExternalLink size={18} className="text-muted" />
+                <span>Найти в Яндекс Музыке</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  copyText(label, "Скопировано");
+                }}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+              >
+                <Copy size={18} className="text-muted" />
+                <span>Копировать название</span>
+              </button>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 });
@@ -1170,6 +1261,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
   onAddToPlaylist,
   onDownloadOffline,
   onCopy,
+  onMore,
   onRemove,
 }: {
   t: SavedTrack;
@@ -1184,6 +1276,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
   onAddToPlaylist(): void;
   onDownloadOffline(): void;
   onCopy(): void;
+  onMore(): void;
   onRemove(): void;
 }) {
   const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
@@ -1319,6 +1412,15 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
             title="Копировать название"
           >
             <Copy size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onMore}
+            className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+            aria-label={`Действия с «${t.title}»`}
+            title="Ещё"
+          >
+            <Ellipsis size={15} />
           </button>
           <button
             type="button"

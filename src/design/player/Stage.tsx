@@ -1014,11 +1014,22 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
         <ul className="space-y-1 page-enter" key="sim">
           {similarList.length === 0 && <li className="px-3 py-6 text-center text-sm opacity-65">Похожих станций в каталоге пока нет. Добавьте станции с тем же жанром или из того же города.</li>}
           {similarList.map((q) => (
-            <li key={q.id}>
-              <button type="button" onClick={() => onPlayStation(q)} className="group flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-current/[0.07]">
+            <li key={q.id} className="group flex items-center gap-1 rounded-2xl transition hover:bg-current/[0.07]">
+              <button type="button" onClick={() => onPlayStation(q)} className="flex min-w-0 flex-1 items-center gap-3 p-2.5 text-left">
                 <Cover s={q} size={44} radius={26} />
                 <div className="min-w-0 flex-1"><div className="truncate text-[0.92rem] font-semibold">{q.name}</div><div className="truncate text-xs opacity-65">{[q.genre, q.city].filter(Boolean).join(" · ") || "—"}</div></div>
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-current/0 opacity-0 transition group-hover:bg-current/10 group-hover:opacity-100"><PlayPause playing={false} size={14} /></span>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-current/0 opacity-0 transition group-hover:bg-current/10 group-hover:opacity-100"><PlayPause playing={false} size={14} /></span>
+              </button>
+              <button
+                type="button"
+                aria-label={`Включить следующей: ${q.name}`}
+                title="Включить следующей"
+                onClick={() => {
+                  if (player.enqueue(q, true)) toast(`«${q.name}» играет следующей`, "ok");
+                }}
+                className="mr-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-current/70 transition hover:bg-current/12 hover:text-current active:scale-95"
+              >
+                <ListStart size={15} />
               </button>
             </li>
           ))}

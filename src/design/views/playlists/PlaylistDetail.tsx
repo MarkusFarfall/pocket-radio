@@ -1,9 +1,11 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListX, Loader2, LocateFixed, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, Ellipsis, HardDrive, Headphones, Link2, List, ListPlus, ListStart, ListX, Loader2, LocateFixed, ExternalLink, Music2, Pause, Pencil, Play, QrCode, RefreshCw, Rows3, SearchX, Shuffle, Smartphone, Trash2, Upload, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Playlist, PlaylistItem } from "../../types";
 import { playlistItemDeleteKey, useDeleteMotion } from "../../../lib/deleteMotion";
-import { cancelDownloads, downloadable, downloadItems, exportPlaylistM3U, isLocalItem, isMissingLocalItem, itemStationId, playableOffline, refreshFollow, removeOffline, useDownloads } from "../../../lib/playlists";
+import { openPicker } from "../../../lib/picker";
+import { player } from "../../../lib/player";
+import { cancelDownloads, downloadable, downloadItems, exportPlaylistM3U, isLocalItem, isMissingLocalItem, itemStationId, itemToStation, playableOffline, refreshFollow, removeOffline, reorderItem, useDownloads } from "../../../lib/playlists";
 import { Cover } from "../../ui/Cover";
 import { ConfirmDialog, Modal, toast } from "../../ui/Modal";
 import { PlCover, isPodcast, offlineCount } from "../../ui/Playlist";
@@ -117,6 +119,7 @@ export function PlaylistDetail({
   const [confirm, setConfirm] = useState(false);
   /** Защита от случайного удаления: перед «убрать трек» спрашиваем подтверждение */
   const [confirmRemove, setConfirmRemove] = useState<{ itemId: string; title: string } | null>(null);
+  const [menuItem, setMenuItem] = useState<PlaylistItem | null>(null);
   const [reorder, setReorder] = useState(false);
   const startReorder = () => {
     setQ("");
@@ -589,10 +592,11 @@ export function PlaylistDetail({
               disabled={!reorder}
               onReorder={(fromIdx, toIdx) => {
                 const moved = visibleItems[fromIdx];
-                if (!moved) return;
-                const step = toIdx > fromIdx ? 1 : -1;
-                const count = Math.abs(toIdx - fromIdx);
-                for (let k = 0; k < count; k++) onMoveItem(pl.id, moved.id, step);
+                const target = visibleItems[toIdx];
+                if (!moved || !target || moved.id === target.id) return;
+                const realFrom = pl.items.findIndex((x) => x.id === moved.id);
+                const realTo = pl.items.findIndex((x) => x.id === target.id);
+                if (realFrom >= 0 && realTo >= 0) void reorderItem(pl.id, realFrom, realTo);
               }}
             >
             <ul ref={listRef} className="card divide-y divide-line/60 p-1.5">
@@ -728,7 +732,17 @@ export function PlaylistDetail({
                             </button>
                           )}
                           <button
-                            className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:h-9 sm:w-9"
+                            type="button"
+                            className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink sm:h-9 sm:w-9"
+                            aria-label={`Действия с «${it.title}»`}
+                            title="Действия"
+                            onClick={() => setMenuItem(it)}
+                          >
+                            <Ellipsis size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="hidden h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad sm:grid"
                             aria-label={`Убрать «${it.title}»`}
                             onClick={() => setConfirmRemove({ itemId: it.id, title: it.title })}
                           >
@@ -835,6 +849,82 @@ export function PlaylistDetail({
           onDelete(pl.id);
         }}
       />
+
+      <Modal open={!!menuItem} onClose={() => setMenuItem(null)} size="sm" title={menuItem?.title ?? "Действия с треком"}>
+        {menuItem && (() => {
+          const it = menuItem;
+          const st = itemToStation({ ...it, logo: it.logo || pl.cover || pl.follow?.art });
+          const isCached = playableOffline(it, cachedIds) && !isLocalItem(it);
+          const canQueue = !!player.getState().station && !isMissingLocalItem(it, cachedIds);
+          const close = () => setMenuItem(null);
+          return (
+            <div className="space-y-1 p-3 pb-6">
+              {canQueue && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      if (player.enqueue(st, true)) toast(`«${it.title}» играет следующим`, "ok");
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <ListStart size={18} className="text-muted" />
+                    <span>Включить следующим</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      if (player.enqueue(st, false)) toast(`«${it.title}» в конце очереди`, "ok");
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <ListPlus size={18} className="text-muted" />
+                    <span>В конец очереди</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  openPicker({ items: [it], suggest: pl.name, cover: it.logo || pl.cover });
+                }}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+              >
+                <ListPlus size={18} className="text-muted" />
+                <span>Добавить в другой плейлист</span>
+              </button>
+              {isCached && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    close();
+                    const n = await removeOffline([it], pl.id);
+                    toast(n > 0 ? "Удалено из кэша устройства" : "Файл используется в другом плейлисте", "info");
+                  }}
+                  className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                >
+                  <Headphones size={18} className="text-muted" />
+                  <span>Удалить из кэша</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  setConfirmRemove({ itemId: it.id, title: it.title });
+                }}
+                className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium text-bad transition hover:bg-bad/10"
+              >
+                <Trash2 size={18} />
+                <span>Убрать из плейлиста</span>
+              </button>
+            </div>
+          );
+        })()}
+      </Modal>
 
       <ConfirmDialog
         open={!!confirmRemove}

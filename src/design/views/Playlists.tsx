@@ -516,6 +516,7 @@ export const Playlists = memo(function Playlists(p: PlaylistsProps) {
             </div>
           )}
 
+          {playlists.length === 0 && (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <button
               type="button"
@@ -577,6 +578,7 @@ export const Playlists = memo(function Playlists(p: PlaylistsProps) {
               </span>
             </button>
           </div>
+          )}
 
           {playlists.length > 0 && (
             <div className="sticky-bar space-y-2.5">

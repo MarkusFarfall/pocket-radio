@@ -1,14 +1,15 @@
 import { memo, useCallback, useMemo, useState } from "react";
-import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Heart, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { BookmarkCheck, Check, Clock, Copy, Ellipsis, Flame, Headphones, Heart, Loader2, Pause, Play, Plus, QrCode, Search, Shuffle, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { PlayStatus, Playlist, SavedTrack, Session, Station } from "../types";
 import { trackLabel } from "../../lib/db";
+import { itemToStation } from "../../lib/playlistModel";
 import { savedTrackDeleteKey, stationDeleteKey, useDeleteMotion } from "../../lib/deleteMotion";
 import { addCalendarDays, dayStart, secondsByLocalDay, streakDays, todaySeconds } from "../../lib/stats";
 import { Cover } from "../ui/Cover";
 import { toast } from "../ui/Modal";
-import { PlaylistCard } from "../ui/Playlist";
+import { PlaylistCard, offlineCount } from "../ui/Playlist";
 import { Chip, Eq, PageHeader, SectionTitle, useCountUp } from "../ui/primitives";
 import { StationTile } from "../ui/Station";
 import { fmtDuration, greeting, hueOf, initials } from "../util";
@@ -203,9 +204,13 @@ function HomePickRow({
 
 function SavedTrackRow({
   t,
+  playing,
+  onPlay,
   onRemove,
 }: {
   t: SavedTrack;
+  playing?: boolean;
+  onPlay?: () => void;
   onRemove: (id: number) => void;
 }) {
   const del = useDeleteMotion(savedTrackDeleteKey(t.id ?? t.title));
@@ -216,7 +221,7 @@ function SavedTrackRow({
       style={del.deleting ? { ["--del-delay" as string]: `${del.delayMs}ms` } : undefined}
       className="del-row row-hover flex items-center gap-3 px-3.5 py-2.5"
     >
-      <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} />
+      <Cover s={{ name: t.title, logo: t.logo, url: t.url }} size={46} radius={24} playing={playing} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.95rem] font-semibold">{t.title}</div>
         <div className="truncate text-xs text-muted">
@@ -224,6 +229,17 @@ function SavedTrackRow({
           {t.station}
         </div>
       </div>
+      {t.url && onPlay && (
+        <button
+          type="button"
+          className="grid h-9 w-9 place-items-center rounded-full bg-tint-soft text-tint transition hover:bg-tint hover:text-tint-ink active:scale-95"
+          aria-label={playing ? `Пауза: ${t.title}` : `Слушать: ${t.title}`}
+          title="Слушать"
+          onClick={onPlay}
+        >
+          {playing ? <Pause size={15} fill="currentColor" strokeWidth={0} /> : <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+        </button>
+      )}
       <a
         className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
         href={`https://www.youtube.com/results?search_query=${encodeURIComponent(label)}`}
@@ -269,6 +285,10 @@ export const Home = memo(function Home(props: HomeProps) {
   const pickIds = useMemo(() => picks.map((x) => x.id), [picks]);
   const episodeIds = useMemo(() => episodes.map((x) => x.id), [episodes]);
   const nonEmptyPlaylists = useMemo(() => playlists.filter((p) => p.items.length > 0), [playlists]);
+  const offlinePlaylists = useMemo(
+    () => nonEmptyPlaylists.filter((p) => offlineCount(p, cachedIds) > 0),
+    [nonEmptyPlaylists, cachedIds]
+  );
   const { stationById, stationByUrl } = useMemo(() => {
     const byId = new Map<string, Station>();
     const byUrl = new Map<string, Station>();
@@ -369,6 +389,36 @@ export const Home = memo(function Home(props: HomeProps) {
           </button>
         }
       />
+
+      {!online && offlinePlaylists.length > 0 && (
+        <section className="rise" style={{ ["--i" as string]: 0 }}>
+          <SectionTitle
+            eyebrow="Скачано на устройство"
+            action={
+              <button type="button" className="pill-link" onClick={() => go("playlists")}>
+                Музыка офлайн →
+              </button>
+            }
+          >
+            <span className="inline-flex items-center gap-2">
+              <Headphones size={20} className="text-ok" /> Готово без интернета
+            </span>
+          </SectionTitle>
+          <Rail>
+            {offlinePlaylists.map((pl, i) => (
+              <div key={pl.id} className="w-[9.4rem] shrink-0 md:w-[11rem]">
+                <PlaylistCard
+                  pl={pl}
+                  i={i}
+                  cachedIds={props.cachedIds}
+                  onOpen={() => props.onOpenPlaylist(pl.id)}
+                  onPlay={props.onPlayPlaylist ? () => props.onPlayPlaylist!(pl) : undefined}
+                />
+              </div>
+            ))}
+          </Rail>
+        </section>
+      )}
 
       {/* ---------- «Продолжить» ---------- */}
       <section data-home-hero className="hero rise relative overflow-hidden rounded-[32px] p-5 transition-colors duration-700 md:p-8" style={{ ["--h" as string]: hueOf(hero.name), ["--i" as string]: 1 }}>
@@ -624,17 +674,14 @@ export const Home = memo(function Home(props: HomeProps) {
           <SectionTitle eyebrow="С места, где остановились">Подкасты и выпуски</SectionTitle>
           <div className="grid gap-3 md:grid-cols-2">
             {episodes.map((s) => {
-              const pct = Math.min(100, ((s.resumePos ?? 0) / 5400) * 100);
+              const pos = s.resumePos ?? 0;
               return (
-                <button key={s.id} onClick={() => onPlay(s, episodeIds)} className="card card-hover flex items-center gap-4 p-3 text-left">
+                <button type="button" key={s.id} onClick={() => onPlay(s, episodeIds)} className="card card-hover flex items-center gap-4 p-3 text-left">
                   <Cover s={s} size={64} radius={22} playing={nowId === s.id && nowPlaying} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{s.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted">
-                      {(s.resumePos ?? 0) > 0 ? `С позиции ${fmtDuration(s.resumePos ?? 0, true)}` : s.city || "Выпуск"}
-                    </span>
-                    <span className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <i className="block h-full origin-left rounded-full bg-tint-strong" style={{ width: `${pct}%`, animation: "grow-x 1s var(--ease) both" }} />
+                    <span className="mt-1 block text-xs text-muted">
+                      {pos > 0 ? `Продолжить с ${fmtDuration(pos, true)}` : s.city || "Выпуск"}
                     </span>
                   </span>
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink">
@@ -671,9 +718,28 @@ export const Home = memo(function Home(props: HomeProps) {
             </span>
           </SectionTitle>
           <div className="card divide-y divide-line overflow-hidden">
-            {tracks.map((t) => (
-              <SavedTrackRow key={t.id ?? t.title} t={t} onRemove={props.onRemoveTrack} />
-            ))}
+            {tracks.map((t) => {
+              const st = t.url
+                ? itemToStation({
+                    id: `trk:${t.id ?? t.title}`,
+                    title: t.title,
+                    subtitle: t.artist,
+                    url: t.url,
+                    kind: "vod",
+                    logo: t.logo,
+                    addedAt: t.ts,
+                  })
+                : null;
+              return (
+                <SavedTrackRow
+                  key={t.id ?? t.title}
+                  t={t}
+                  playing={!!st && nowId === st.id && nowPlaying}
+                  onPlay={st ? () => onPlay(st, [st.id]) : undefined}
+                  onRemove={props.onRemoveTrack}
+                />
+              );
+            })}
           </div>
           {savedTracks.length > 4 && (
             <button type="button" className="pill-link mt-3" onClick={() => setAllTracks(!allTracks)}>

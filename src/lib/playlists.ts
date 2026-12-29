@@ -339,6 +339,17 @@ export async function moveItem(id: string, itemId: string, dir: -1 | 1): Promise
   });
 }
 
+/** Атомарно переставляет трек на новую позицию за одну запись в хранилище. */
+export async function reorderItem(id: string, fromIndex: number, toIndex: number): Promise<void> {
+  await mutate(id, (p) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= p.items.length || toIndex >= p.items.length) return;
+    const next = [...p.items];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    p.items = next;
+  });
+}
+
 /** Удаляет плейлист и возвращает его, чтобы можно было отменить; неиспользуемые загрузки очищаются позже. */
 export async function deletePlaylist(id: string): Promise<Playlist | undefined> {
   const p = await getPlaylist(id);
