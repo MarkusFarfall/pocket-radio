@@ -517,6 +517,8 @@ async function run(
       else doAppend();
     });
 
+  let consecutiveAppendErrors = 0;
+
   const append = async (data: Uint8Array) => {
     if (stopped || !sb) return;
     // Во время короткой паузы fetch продолжает накапливать данные в потоке.
@@ -541,6 +543,7 @@ async function run(
       try {
         await appendRaw(data);
         pushRawChunk(data);
+        consecutiveAppendErrors = 0;
       } catch (e) {
         if ((e as DOMException | undefined)?.name === "QuotaExceededError") {
           // Экстренная расчистка старого хвоста при нехватке квоты браузера
@@ -570,6 +573,20 @@ async function run(
           }
           await appendRaw(data);
           pushRawChunk(data);
+          consecutiveAppendErrors = 0;
+          return;
+        }
+        // На стыке pre-roll рекламы и основного эфира (или при битом фрейме Icecast)
+        // MediaSource может бросить разовую ошибку декодера. Сбрасываем парсер через sb.abort()
+        // и продолжаем принимать поток без разрыва соединения (до 2 ошибок подряд).
+        consecutiveAppendErrors++;
+        if (!stopped && sb && consecutiveAppendErrors < 3) {
+          try {
+            if (sb.updating) await waitUpdateEnd(sb);
+            sb.abort();
+          } catch {
+            /* ignore */
+          }
           return;
         }
         throw e;
@@ -589,7 +606,8 @@ async function run(
       activeFetchAbort = probeAbort;
       const onMainAbort = () => probeAbort.abort();
       ctl.signal.addEventListener("abort", onMainAbort, { once: true });
-      const probeTimer = window.setTimeout(() => probeAbort.abort(), 4500);
+      const probeTimeoutMs = attempt === urls.length - 1 ? 7000 : 4500;
+      const probeTimer = window.setTimeout(() => probeAbort.abort(), probeTimeoutMs);
       try {
         const res = await fetch(urls[attempt], { cache: "no-store", credentials: "omit", signal: probeAbort.signal });
         if (!res.ok || !res.body) throw new TypeError(String(res.status));
@@ -685,23 +703,45 @@ async function run(
       const request = new AbortController();
       reconnecting = request;
       preReconnectEnd = getBounds().end;
+      // Пробуем текущий URL, а при сбое — альтернативный (прямой ↔ /api/stream), с таймаутом на зависший сокет.
+      const order = urls.length > 1 ? [urlIndex, ...urls.map((_, i) => i).filter((i) => i !== urlIndex)] : [urlIndex];
+      let lastErr: unknown = new Error("Не удалось переподключиться");
       try {
-        const res = await fetch(urls[urlIndex], { cache: "no-store", credentials: "omit", signal: request.signal });
-        if (!res.ok || !res.body) throw new Error(String(res.status));
-        const input = res.body.getReader();
-        const { done, value } = await input.read();
-        if (done || !value?.length || stopped) throw new Error("Поток завершён");
-        await append(value);
-        if (stopped || request.signal.aborted) return;
-        reader = input;
-        lastDataAt = performance.now();
-        reconnectedAt = lastDataAt;
-        disconnected = false;
-        void pump(input);
-      } catch (error) {
-        if (request.signal.aborted) return;
-        request.abort();
-        throw error;
+        for (const candidateIdx of order) {
+          if (stopped || request.signal.aborted) return;
+          const attemptCtl = new AbortController();
+          const onOuterAbort = () => attemptCtl.abort();
+          request.signal.addEventListener("abort", onOuterAbort, { once: true });
+          const attemptTimer = window.setTimeout(() => attemptCtl.abort(), 6500);
+          try {
+            const res = await fetch(urls[candidateIdx], { cache: "no-store", credentials: "omit", signal: attemptCtl.signal });
+            if (!res.ok || !res.body) throw new Error(String(res.status));
+            const input = res.body.getReader();
+            const { done, value } = await input.read();
+            if (done || !value?.length || stopped) throw new Error("Поток завершён");
+            clearTimeout(attemptTimer);
+            request.signal.removeEventListener("abort", onOuterAbort);
+            await append(value);
+            if (stopped || request.signal.aborted) {
+              void input.cancel().catch(() => undefined);
+              return;
+            }
+            urlIndex = candidateIdx;
+            reader = input;
+            lastDataAt = performance.now();
+            reconnectedAt = lastDataAt;
+            disconnected = false;
+            void pump(input);
+            return;
+          } catch (error) {
+            clearTimeout(attemptTimer);
+            request.signal.removeEventListener("abort", onOuterAbort);
+            if (request.signal.aborted) return;
+            attemptCtl.abort();
+            lastErr = error;
+          }
+        }
+        throw lastErr;
       } finally {
         reconnecting = null;
       }
@@ -709,7 +749,11 @@ async function run(
     await append(pending);
     pending = null;
     if (stopped || !reader) return { ok: false, reason: "unsupported" };
-    lastDataAt = performance.now();
+    const streamStartedAt = performance.now();
+    lastDataAt = streamStartedAt;
+    let initialBurstSkipped = false;
+    let lastBurstEnd = 0;
+    let lastBurstGrowthAt = 0;
     void pump(reader);
 
     // --- Фаза 3: слежение за окном «Машины времени» ---
@@ -739,12 +783,38 @@ async function run(
 
       if (!userDetachedFromLive) {
         const reserve = protection.reserve(now);
-        // После реконнекта Icecast/Shoutcast часто шлёт burst-on-connect (5 сек уже проигранного эфира).
-        // Проскакиваем дубль сразу, чтобы не было «отката на 5 сек и прыжка обратно».
+
+        // Защита от стартового burst-on-connect / pre-roll рекламы (DFM Дискотека 90-х, hostingradio.ru и др.):
+        // эти серверы за 1–3 секунды вливают в буфер 12–30 секунд рекламного ролика быстрее реального времени,
+        // а затем переходят на живой эфир 1x. Как только стартовый burst выровнялся — сразу прыгаем к живому краю.
+        if (!initialBurstSkipped) {
+          const sinceStart = now - streamStartedAt;
+          if (sinceStart > 7500) {
+            initialBurstSkipped = true;
+          } else if (ahead >= 9 && el.currentTime < 7) {
+            if (end - lastBurstEnd > 1.2) {
+              lastBurstEnd = end;
+              lastBurstGrowthAt = now;
+            } else if ((lastBurstGrowthAt > 0 && now - lastBurstGrowthAt >= 650) || sinceStart >= 4500) {
+              initialBurstSkipped = true;
+              const liveTarget = Math.max(start + 0.12, end - Math.max(2.0, reserve));
+              if (liveTarget > el.currentTime + 2) {
+                try {
+                  el.currentTime = liveTarget;
+                } catch {
+                  /* ignore */
+                }
+              }
+            }
+          }
+        }
+
+        // После реконнекта Icecast/Shoutcast/hostingradio может снова прислать burst-on-connect или pre-roll.
+        // Проскакиваем дубль/рекламу сразу, если в буфер влилось существенно больше обычного запаса.
         if (reconnectedAt > 0) {
-          if (now - reconnectedAt > 2500) {
+          if (now - reconnectedAt > 6000) {
             reconnectedAt = 0;
-          } else if (end - preReconnectEnd > 2.5 && ahead > Math.max(naturalLag, reserve) + 1.5 && end - reserve > start) {
+          } else if (end - preReconnectEnd >= 9 && ahead > Math.max(naturalLag, reserve) + 4 && end - reserve > start) {
             reconnectedAt = 0;
             try {
               el.currentTime = end - Math.max(naturalLag, reserve);

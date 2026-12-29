@@ -270,6 +270,13 @@ export class StreamSourceController {
           maxBufferLength: ds ? 12 : 30,
           backBufferLength: ds ? 15 : 90,
           liveBackBufferLength: ds ? 15 : 90,
+          liveSyncDurationCount: 3,
+          liveMaxLatencyDurationCount: 8,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 700,
+          manifestLoadingMaxRetry: 4,
+          levelLoadingMaxRetry: 4,
+          nudgeMaxRetry: 8,
           enableWorker: true,
         });
         if (ds) hls.autoLevelCapping = 0;
