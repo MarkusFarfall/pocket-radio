@@ -198,7 +198,7 @@ export function Toasts() {
       visibleToasts={3}
       closeButton
       offset="6.5rem"
-      mobileOffset="calc(9.25rem + env(safe-area-inset-bottom))"
+      mobileOffset={{ bottom: "calc(9.25rem + env(safe-area-inset-bottom))", left: "0.75rem", right: "0.75rem" }}
       toastOptions={{
         classNames: {
           toast:
