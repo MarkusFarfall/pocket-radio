@@ -224,6 +224,39 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     };
     const range = req.headers.range;
     if (range) headers.Range = range;
+
+    // Серверный прогрев pre-roll (DFM / hostingradio.ru / radiodigital и др.) с того же самого IP:
+    // читаем первые ~20 КБ (или до 1.1 с) первого GET, закрываем сокет и открываем чистый эфир.
+    const wantSkipAd = req.method === "GET" && !range && url.searchParams.get("skipAd") === "1";
+    let warmed = false;
+    if (wantSkipAd) {
+      try {
+        const warmRes = await guardedFetch(target, { headers, headerTimeoutMs: 4_000, idleTimeoutMs: 4_000 });
+        if (warmRes.body) {
+          const reader = warmRes.body.getReader();
+          const deadline = Date.now() + 1_100;
+          let got = 0;
+          try {
+            while (got < 20_480 && Date.now() < deadline) {
+              const remain = Math.max(50, deadline - Date.now());
+              const chunk = await Promise.race([
+                reader.read(),
+                new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), remain)),
+              ]);
+              if (chunk.done || !chunk.value) break;
+              got += chunk.value.byteLength;
+            }
+          } finally {
+            await reader.cancel().catch(() => undefined);
+          }
+          warmed = got > 0;
+        }
+        if (warmed) await new Promise<void>((r) => setTimeout(r, 120));
+      } catch {
+        /* прогрев не критичен — продолжаем обычное подключение */
+      }
+    }
+
     // SSRF-guard: DNS → проверка всех IP → соединение с проверенным → ручные редиректы (аудит №1/6).
     const upstream = await guardedFetch(target, { headers, headerTimeoutMs: 10_000, idleTimeoutMs: 30_000 });
     const ct = upstream.headers.get("content-type") ?? "";
@@ -237,6 +270,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "X-Accel-Buffering": "no",
+      ...(warmed ? { "X-Preroll-Warmed": "1" } : {}),
     };
     for (const name of PASSTHROUGH_HEADERS) {
       const value = upstream.headers.get(name);

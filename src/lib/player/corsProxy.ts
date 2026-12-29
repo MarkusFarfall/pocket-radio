@@ -74,8 +74,8 @@ export class StreamCorsProbe {
     return this.proxyEndpointOk;
   }
 
-  proxyUrlFor(url: string): string {
-    return `/api/stream?u=${encodeURIComponent(url)}`;
+  proxyUrlFor(url: string, skipAd = false): string {
+    return `/api/stream?u=${encodeURIComponent(url)}${skipAd ? "&skipAd=1" : ""}`;
   }
 
   needsProxy(url: string): boolean {

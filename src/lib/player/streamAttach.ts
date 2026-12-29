@@ -10,7 +10,7 @@ import { connectivity } from "../connectivity";
 import { isLanUrl, mixedContentRisk } from "../templates";
 import { RETRY_BACKOFF_MS } from "../net/backoff";
 import { describeHlsDetails } from "../mediaErrorText";
-import { warmPrerollIfNeeded } from "./prerollGuard";
+import { shouldUseServerSkipAd, warmPrerollIfNeeded } from "./prerollGuard";
 
 export function isHlsStream(st: Station): boolean {
   return st.kind === "hls" || /\.m3u8(\?|$)/i.test(st.url);
@@ -160,7 +160,7 @@ export class StreamSourceController {
       const knownNoCors = env.cors.needsProxy(st.url) || env.cors.isOriginKnownNoCors(origin);
       // startDelayed сам пробует адреса по очереди. Не задерживаем прямой эфир проверкой прокси.
       if (!knownNoCors || env.cors.proxyAvailable === false) candidates.push(url);
-      if (env.cors.proxyAvailable !== false) candidates.push(env.cors.proxyUrlFor(url));
+      if (env.cors.proxyAvailable !== false) candidates.push(env.cors.proxyUrlFor(url, shouldUseServerSkipAd(url)));
     }
 
     const { startDelayed } = await import("../delayBuffer");
@@ -250,7 +250,7 @@ export class StreamSourceController {
             throw new Error("Live-поток без CORS воспроизводится напрямую через нативный элемент");
           }
           if (await env.cors.ensureProxyEndpoint()) {
-            url = env.cors.proxyUrlFor(url);
+            url = env.cors.proxyUrlFor(url, st.kind !== "vod" && shouldUseServerSkipAd(url));
             env.cors.markProxyNeeded(st.url);
           } else {
             if (my !== env.getToken()) return;

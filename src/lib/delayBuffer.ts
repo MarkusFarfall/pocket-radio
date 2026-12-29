@@ -614,6 +614,9 @@ async function run(
         if (stopped || probeAbort.signal.aborted) break;
         const res = await fetch(urls[attempt], { cache: "no-store", credentials: "omit", signal: probeAbort.signal });
         if (!res.ok || !res.body) throw new TypeError(String(res.status));
+        if (res.headers.get("x-preroll-warmed") === "1") {
+          console.info("[preroll] server confirmed skipAd");
+        }
         // Дедлайн охватывает и чтение первых байтов после HTTP-заголовков.
         urlIndex = attempt;
         connected = true;

@@ -165,12 +165,44 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const range = request.headers.get("range");
   if (range) headers.Range = range;
 
+  const wantSkipAd = request.method === "GET" && !range && url.searchParams.get("skipAd") === "1";
+
   try {
+    let warmed = false;
+    if (wantSkipAd) {
+      try {
+        const warmRes = await fetchWithGuardedRedirects(fetch, target, { headers });
+        if (warmRes.body) {
+          const reader = warmRes.body.getReader();
+          const deadline = Date.now() + 1_100;
+          let got = 0;
+          try {
+            while (got < 20_480 && Date.now() < deadline) {
+              const remain = Math.max(50, deadline - Date.now());
+              const chunk = await Promise.race([
+                reader.read(),
+                new Promise<{ done: true; value: undefined }>((r) => setTimeout(() => r({ done: true, value: undefined }), remain)),
+              ]);
+              if (chunk.done || !chunk.value) break;
+              got += chunk.value.byteLength;
+            }
+          } finally {
+            await reader.cancel().catch(() => undefined);
+          }
+          warmed = got > 0;
+        }
+        if (warmed) await new Promise<void>((r) => setTimeout(r, 120));
+      } catch {
+        /* прогрев не критичен — продолжаем обычное подключение */
+      }
+    }
+
     // Редиректы — вручную с перепроверкой каждого хопа общим guard'ом (аудит №6).
     const upstream = await fetchWithGuardedRedirects(fetch, target, { headers });
     const out: Record<string, string> = {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      ...(warmed ? { "X-Preroll-Warmed": "1" } : {}),
     };
     for (const name of PASSTHROUGH_HEADERS) {
       const value = upstream.headers.get(name);
