@@ -1,6 +1,6 @@
 import { applyStationFoldersDoc, db, deleteStations, getStationFoldersValue, type Setting, type SyncMeta } from "./db";
 import { importJSON } from "./backup";
-import { withoutSyncSignalAsync } from "./syncBus";
+import { withoutSyncKeysAsync } from "./syncBus";
 import { applyPrefDoc, buildPrefDoc, buildPrefDocs } from "./syncPrefs";
 import {
   docKeyValue,
@@ -205,7 +205,14 @@ function validateEvent(value: unknown): value is Record<string, unknown> {
  * объединять сессии и не терять записи удалённых станций).
  */
 export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
-  return withoutSyncSignalAsync(async () => {
+  const suppressed = new Set<string>();
+  for (const doc of docs) {
+    suppressed.add(doc.key);
+    if (docKind(doc.key) === "station" && isRecord(doc.data) && typeof doc.data.id === "string") {
+      suppressed.add(stationDocKey(doc.data.id));
+    }
+  }
+  return withoutSyncKeysAsync(suppressed, async () => {
     const keys: string[] = [];
     const prefs: string[] = [];
     const tombstones: SyncDoc[] = [];
@@ -283,12 +290,16 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
       let trackMap: Map<string, number> | null = null;
       let eventMap: Map<string, number> | null = null;
 
+      const tombstoneStationKeys = new Set<string>();
       for (const doc of tombstones) {
         const kind = docKind(doc.key);
         const value = docKeyValue(doc.key);
         if (kind === "station") {
           const station = (await db.stations.where("syncId").equals(value).first()) ?? (await db.stations.get(value));
-          if (station) stationIdsToDelete.push(station.id);
+          if (station) {
+            stationIdsToDelete.push(station.id);
+            tombstoneStationKeys.add(stationDocKey(station.syncId ?? station.id));
+          }
         } else if (kind === "playlist") {
           settingKeysToDelete.push(`pl:${value}`);
         } else if (kind === "progress") {
@@ -323,7 +334,9 @@ export async function applyDocs(docs: SyncDoc[]): Promise<ApplyOutcome> {
       }
 
       await Promise.all([
-        stationIdsToDelete.length ? deleteStations(stationIdsToDelete) : Promise.resolve(),
+        stationIdsToDelete.length
+          ? withoutSyncKeysAsync(tombstoneStationKeys, () => deleteStations(stationIdsToDelete))
+          : Promise.resolve(),
         settingKeysToDelete.length ? db.settings.bulkDelete(settingKeysToDelete) : Promise.resolve(),
         trackIdsToDelete.length ? db.tracks.bulkDelete(trackIdsToDelete) : Promise.resolve(),
         eventIdsToDelete.length ? db.events.bulkDelete(eventIdsToDelete) : Promise.resolve(),

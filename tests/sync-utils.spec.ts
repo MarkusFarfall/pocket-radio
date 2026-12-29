@@ -229,3 +229,49 @@ test("folder creation, deletion and membership changes signal the sync bus", asy
   expect(result.afterDelete).toContain("folders:registry");
   expect(result.afterDelete).toContain(result.stationKey);
 });
+
+test("saving a track during applyDocs still queues the user track while suppressing cloud keys", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db, saveTrack } = await import("/src/lib/db.ts");
+    const { applyDocs } = await import("/src/lib/syncDocs.ts");
+    const { clearPendingSyncKeys, pendingSyncKeys } = await import("/src/lib/syncBus.ts");
+    const { playlistDocKey, trackDocKey } = await import("/src/lib/syncKeys.ts");
+
+    await Promise.all([db.stations.clear(), db.settings.clear(), db.tracks.clear(), db.syncMeta.clear()]);
+    clearPendingSyncKeys();
+
+    const cloudPlaylistKey = playlistDocKey("cloud-pl-concurrent");
+    const applyPromise = applyDocs([
+      {
+        key: cloudPlaylistKey,
+        data: {
+          id: "cloud-pl-concurrent",
+          name: "Из облака",
+          desc: "",
+          items: [{ id: "e1", title: "Облачный трек", url: "https://example.test/cloud.mp3", kind: "vod", addedAt: 10 }],
+          createdAt: 10,
+          updatedAt: 20,
+        },
+      },
+    ]);
+
+    // Параллельно с асинхронным applyDocs пользователь сохраняет свой трек.
+    await saveTrack({
+      title: "Мой трек во время синка",
+      artist: "Тестовый артист",
+      station: "DFM",
+      stationId: "dfm",
+      ts: Date.now(),
+    });
+    await applyPromise;
+
+    return {
+      queued: pendingSyncKeys(),
+      cloudPlaylistKey,
+      userTrackKey: trackDocKey("Мой трек во время синка", "Тестовый артист"),
+    };
+  });
+  expect(result.queued).toContain(result.userTrackKey);
+  expect(result.queued).not.toContain(result.cloudPlaylistKey);
+});

@@ -11,6 +11,7 @@ const listeners = new Set<Listener>();
 const pending = new Set<string>();
 let scheduled = false;
 let suppressDepth = 0;
+const suppressedKeys = new Map<string, number>();
 
 function flush() {
   scheduled = false;
@@ -27,7 +28,7 @@ function schedule() {
   queueMicrotask(flush);
 }
 
-/** Выполняет обновление локального состояния (например, из облака или при смене профиля) без повторной постановки в очередь синка. */
+/** Выполняет синхронное обновление локального состояния без повторной постановки в очередь синка. */
 export function withoutSyncSignal<T>(fn: () => T): T {
   suppressDepth++;
   try {
@@ -37,26 +38,41 @@ export function withoutSyncSignal<T>(fn: () => T): T {
   }
 }
 
-/** Асинхронная версия withoutSyncSignal — подавляет сигналы синка на всё время применения облачных документов. */
-export async function withoutSyncSignalAsync<T>(fn: () => Promise<T>): Promise<T> {
-  suppressDepth++;
+/**
+ * Подавляет сигналы синка только для указанных ключей на время асинхронного применения облачных документов.
+ * Параллельные пользовательские сохранения других сущностей при этом не теряются.
+ */
+export async function withoutSyncKeysAsync<T>(keys: Iterable<string>, fn: () => Promise<T>): Promise<T> {
+  const list = [...new Set(keys)];
+  for (const key of list) {
+    suppressedKeys.set(key, (suppressedKeys.get(key) ?? 0) + 1);
+  }
   try {
     return await fn();
   } finally {
-    suppressDepth--;
+    for (const key of list) {
+      const next = (suppressedKeys.get(key) ?? 1) - 1;
+      if (next <= 0) suppressedKeys.delete(key);
+      else suppressedKeys.set(key, next);
+    }
   }
 }
 
 export function markSyncKey(key: string) {
-  if (suppressDepth > 0) return;
+  if (suppressDepth > 0 || (suppressedKeys.get(key) ?? 0) > 0) return;
   pending.add(key);
   schedule();
 }
 
 export function markSyncKeys(keys: Iterable<string>) {
   if (suppressDepth > 0) return;
-  for (const key of keys) pending.add(key);
-  schedule();
+  let added = false;
+  for (const key of keys) {
+    if ((suppressedKeys.get(key) ?? 0) > 0) continue;
+    pending.add(key);
+    added = true;
+  }
+  if (added) schedule();
 }
 
 /** Полная сверка: нужна после массовых операций и удалений. */
