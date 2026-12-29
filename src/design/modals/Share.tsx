@@ -299,9 +299,9 @@ export function QrScanModal({ open, onClose, onResult }: { open: boolean; onClos
     }
     let stop = false;
     let raf = 0;
-    const det = new Ctor({ formats: ["qr_code"] });
     (async () => {
       try {
+        const det = new Ctor({ formats: ["qr_code"] });
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
         if (stop) {
           stream.getTracks().forEach((t) => t.stop());

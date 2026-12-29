@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    if (import.meta.env.DEV) console.error("ErrorBoundary:", error, info.componentStack);
+    console.error("[ErrorBoundary]", error, info.componentStack);
     // Старая вкладка после деплоя: молча перезагружаемся вместо «Что-то сломалось».
     if (isStaleChunkError(error)) reloadOnceForStaleChunk();
   }
@@ -36,6 +36,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     const { error } = this.state;
     if (!error) return this.props.children;
     const storageBlocked = isStorageBlocked();
+    const detail = `${error.name || "Error"}: ${error.message || "Unknown error"}`;
     return (
       <div style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "1.5rem", background: "var(--bg, #f1efe8)" }}>
         <div style={{ maxWidth: "26rem", width: "100%", background: "var(--surface, #fff)", borderRadius: "1.25rem", padding: "1.75rem", boxShadow: "0 10px 40px rgba(0,0,0,.14)" }}>
@@ -52,6 +53,14 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
               <>Интерфейс упал с непредвиденной ошибкой. Перезагрузка обычно помогает; данные не пострадали.</>
             )}
           </p>
+          {!storageBlocked && (
+            <details style={{ marginTop: ".75rem", fontSize: ".76rem", color: "var(--muted, #6c685c)" }}>
+              <summary style={{ cursor: "pointer", userSelect: "none" }}>Подробности ошибки</summary>
+              <pre style={{ marginTop: ".4rem", padding: ".55rem .65rem", borderRadius: ".6rem", background: "rgba(128,128,128,.12)", overflowX: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "ui-monospace, monospace" }}>
+                {detail}
+              </pre>
+            </details>
+          )}
           <div style={{ display: "flex", gap: ".5rem", marginTop: "1.1rem" }}>
             <button
               type="button"

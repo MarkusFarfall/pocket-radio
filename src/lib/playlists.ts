@@ -110,51 +110,58 @@ function sameRawPlaylist(a: Playlist, b: Playlist): boolean {
 }
 
 async function loadAll(): Promise<Playlist[]> {
-  const scope = activeDbName();
-  if (scope !== prevPlDb) {
-    prevPlDb = scope;
-    prevPlCache = new Map();
-  }
-  const rows = await db.settings.where(":id").startsWith(PL).toArray();
-  const rawByKey = new Map<string, Playlist>();
-  const nextCache = new Map<string, { raw: Playlist; normalized: Playlist }>();
-  const lists = rows
-    .map((r) => {
-      const rawVal = r.value as Playlist;
+  try {
+    const scope = activeDbName();
+    if (scope !== prevPlDb) {
+      prevPlDb = scope;
+      prevPlCache = new Map();
+    }
+    const rows = await db.settings.where(":id").startsWith(PL).toArray();
+    const rawByKey = new Map<string, Playlist>();
+    const nextCache = new Map<string, { raw: Playlist; normalized: Playlist }>();
+    const lists: Playlist[] = [];
+    for (const r of rows) {
+      const rawVal = r?.value as Playlist | null | undefined;
+      if (!rawVal || typeof rawVal !== "object" || typeof rawVal.id !== "string" || !rawVal.id) continue;
       rawByKey.set(r.key, rawVal);
       const hit = prevPlCache.get(rawVal.id);
       if (hit && sameRawPlaylist(hit.raw, rawVal)) {
         nextCache.set(rawVal.id, hit);
-        return hit.normalized;
+        lists.push(hit.normalized);
+        continue;
       }
       const normalized = normalizePlaylist(rawVal);
       nextCache.set(rawVal.id, { raw: rawVal, normalized });
-      return normalized;
-    })
-    .sort((a, b) => b.updatedAt - a.updatedAt);
-  prevPlCache = nextCache;
-  // Старые плейлисты получают одну главную обложку с первого трека и пытаются сохранить её локально.
-  for (const p of lists) {
-    if (!p.cover) scheduleCoverLookup(p);
-    if (!p.cover || coverMigrations.has(p.id)) continue;
-    const raw = rawByKey.get(PL + p.id);
-    if (raw?.cover) continue;
-    coverMigrations.add(p.id);
-    const candidate = p.cover;
-    // loadAll может вызываться внутри Dexie liveQuery; откладываем запись до закрытия read-транзакции.
-    setTimeout(() => {
-      if (scope !== activeDbName()) {
-        coverMigrations.delete(p.id);
-        return;
-      }
-      void mutate(p.id, (current) => {
-        if (!current.cover) current.cover = candidate;
-      })
-        .then(() => snapshotPlaylistCover(p.id, candidate))
-        .catch(() => coverMigrations.delete(p.id));
-    }, 0);
+      lists.push(normalized);
+    }
+    lists.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    prevPlCache = nextCache;
+    // Старые плейлисты получают одну главную обложку с первого трека и пытаются сохранить её локально.
+    for (const p of lists) {
+      if (!p.cover) scheduleCoverLookup(p);
+      if (!p.cover || coverMigrations.has(p.id)) continue;
+      const raw = rawByKey.get(PL + p.id);
+      if (raw?.cover) continue;
+      coverMigrations.add(p.id);
+      const candidate = p.cover;
+      // loadAll может вызываться внутри Dexie liveQuery; откладываем запись до закрытия read-транзакции.
+      setTimeout(() => {
+        if (scope !== activeDbName()) {
+          coverMigrations.delete(p.id);
+          return;
+        }
+        void mutate(p.id, (current) => {
+          if (!current.cover) current.cover = candidate;
+        })
+          .then(() => snapshotPlaylistCover(p.id, candidate))
+          .catch(() => coverMigrations.delete(p.id));
+      }, 0);
+    }
+    return lists;
+  } catch (err) {
+    console.warn("[playlists] loadAll fallback:", err);
+    return Array.from(prevPlCache.values(), (v) => v.normalized);
   }
-  return lists;
 }
 
 export const listPlaylists = loadAll;
@@ -165,7 +172,8 @@ export function usePlaylists(): Playlist[] | undefined {
 
 export async function getPlaylist(id: string): Promise<Playlist | undefined> {
   const r = await db.settings.get(PL + id);
-  return r ? normalizePlaylist(r.value as Playlist) : undefined;
+  const val = r?.value as Playlist | null | undefined;
+  return val && typeof val === "object" && typeof val.id === "string" ? normalizePlaylist(val) : undefined;
 }
 
 const save = (p: Playlist) => setSetting(PL + p.id, p);
@@ -223,9 +231,11 @@ async function mutate(id: string, fn: (p: Playlist) => void): Promise<void> {
   });
 }
 
-function dedupe(items: PlaylistItem[]): PlaylistItem[] {
+function dedupe(items: PlaylistItem[] | undefined | null): PlaylistItem[] {
+  if (!Array.isArray(items)) return [];
   const seen = new Set<string>();
   return items
+    .filter((i): i is PlaylistItem => !!i && typeof i === "object" && typeof i.id === "string" && i.id.length > 0)
     .map((i) => ({
       ...i,
       title: fixText(i.title),

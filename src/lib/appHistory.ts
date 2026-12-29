@@ -69,13 +69,29 @@ export function goForward() {
   if (canGoForward()) history.forward();
 }
 
+function safePushState(data: unknown, url?: string | URL | null) {
+  try {
+    history.pushState(data, "", url);
+  } catch {
+    /* Safari/WebKit 100 pushState/30s SecurityError или opaque origin */
+  }
+}
+
+function safeReplaceState(data: unknown, url?: string | URL | null) {
+  try {
+    history.replaceState(data, "", url);
+  } catch {
+    /* SecurityError / opaque origin */
+  }
+}
+
 export function pushStep(undo: () => void, redo?: () => void, overlay = false, url?: string): NavStep {
   const step: NavStep = { undo, redo: redo ?? (() => undefined), overlay, stale: false };
   stack.length = cursor + 1;
   stack.push(step);
   cursor += 1;
   entry = stateOf(cursor + 1);
-  history.pushState(entry, "", url ?? location.href);
+  safePushState(entry, url ?? location.href);
   notify();
   return step;
 }
@@ -84,7 +100,7 @@ export function pushStep(undo: () => void, redo?: () => void, overlay = false, u
 export function replaceCurrentUrl(url: string) {
   if (typeof window === "undefined") return;
   const target = url.startsWith("/") || /^https?:\/\//i.test(url) ? url : `/${url}`;
-  history.replaceState(history.state ?? stateOf(cursor + 1), "", target);
+  safeReplaceState(history.state ?? stateOf(cursor + 1), target);
 }
 
 /** Программное закрытие слоя: снимать запись истории не нужно, шаг отметится при обходе. */
@@ -105,10 +121,10 @@ export function initBackNav(onRootBack?: () => void) {
   if (inited || typeof window === "undefined") return;
   inited = true;
   rootHint = onRootBack ?? null;
-  history.replaceState(stateOf(0), "", location.href);
+  safeReplaceState(stateOf(0), location.href);
   // Ловушка: первая «назад» на корневом экране остаётся внутри приложения.
-  history.pushState(stateOf(0), "", location.href);
-  entry = history.state as EntryState;
+  safePushState(stateOf(0), location.href);
+  entry = (history.state as EntryState) ?? stateOf(0);
   window.addEventListener("popstate", onPopState);
 }
 
@@ -142,7 +158,7 @@ function onPopState(event: PopStateEvent) {
   }
   if (cursor + 1 !== arrived) {
     entry = stateOf(cursor + 1);
-    history.replaceState(entry, "", location.href);
+    safeReplaceState(entry, location.href);
   }
   notify();
   if (applied > 0) return;

@@ -15,11 +15,16 @@ export const btnGhost = "btn btn-ghost";
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (f) => {
-      const m = matchMedia(query);
-      m.addEventListener("change", f);
-      return () => m.removeEventListener("change", f);
+      if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => undefined;
+      const m = window.matchMedia(query);
+      if (typeof m.addEventListener === "function") {
+        m.addEventListener("change", f);
+        return () => m.removeEventListener("change", f);
+      }
+      m.addListener?.(f);
+      return () => m.removeListener?.(f);
     },
-    () => matchMedia(query).matches,
+    () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query).matches : false),
     () => false
   );
 }

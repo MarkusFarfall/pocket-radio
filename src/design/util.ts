@@ -1,9 +1,10 @@
 import type { StreamKind } from "./types";
 
 /** Тот же алгоритм, что в старом проекте (`lib/templates.ts → hueOf`): оттенок станции из её названия. */
-export function hueOf(s: string): number {
+export function hueOf(s: string | undefined | null): number {
+  const str = typeof s === "string" ? s : "";
   let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360;
   return h;
 }
 
@@ -92,7 +93,8 @@ export const KIND_INFO: { id: StreamKind; label: string; desc: string }[] = [
 ];
 
 /** Первые буквы названия — запасной вариант обложки, когда нет ни логотипа, ни значка. */
-export function initials(name: string): string {
+export function initials(name: string | undefined | null): string {
+  if (typeof name !== "string" || !name) return "•";
   const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
   if (!words.length) return "•";
   if (words.length === 1) return words[0].slice(0, 2);

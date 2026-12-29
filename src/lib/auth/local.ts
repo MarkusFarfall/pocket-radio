@@ -53,10 +53,10 @@ interface Session {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function readSession(): Session | null {
-  for (const store of [localStorage, sessionStorage]) {
+  for (const raw of [safeStorage.getItem(SESSION_KEY), safeStorage.getSession(SESSION_KEY)]) {
+    if (!raw) continue;
     try {
-      const raw = store.getItem(SESSION_KEY);
-      if (raw) return JSON.parse(raw) as Session;
+      return JSON.parse(raw) as Session;
     } catch {
       /* повреждённая запись */
     }
@@ -70,7 +70,8 @@ function clearSession() {
 function persistSession(row: UserRow, remember: boolean) {
   clearSession();
   const s: Session = { uid: row.id, v: row.sessionVersion, exp: Date.now() + (remember ? REMEMBER_MS : TAB_MS) };
-  (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(s));
+  if (remember) safeStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else safeStorage.setSession(SESSION_KEY, JSON.stringify(s));
 }
 
 const toUser = (r: UserRow): AuthUser => ({

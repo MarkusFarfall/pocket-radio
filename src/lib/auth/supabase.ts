@@ -104,7 +104,9 @@ function load(): SbSession | null {
 function save(s: SbSession | null, remember = true) {
   safeStorage.removeItem(SKEY);
   safeStorage.removeSession(SKEY);
-  if (s) (remember ? localStorage : sessionStorage).setItem(SKEY, JSON.stringify(s));
+  if (!s) return;
+  if (remember) safeStorage.setItem(SKEY, JSON.stringify(s));
+  else safeStorage.setSession(SKEY, JSON.stringify(s));
 }
 
 function mapError(status: number, data: unknown): AuthError {

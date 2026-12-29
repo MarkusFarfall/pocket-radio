@@ -1208,7 +1208,7 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
             {s.note && <div className="py-2.5 text-sm leading-relaxed opacity-80">{s.note}</div>}
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
-            {s.tags.map((t) =>
+            {(Array.isArray(s.tags) ? s.tags : []).map((t) =>
               onSearchArtist ? (
                 <button
                   type="button"

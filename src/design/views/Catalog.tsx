@@ -46,7 +46,7 @@ const FACETS: { id: Facet; label: string }[] = [
 ];
 /** Группа-папка = плейлист; фасет появляется, только когда плейлисты есть. */
 const valuesOf = (s: Station, f: Facet): string[] =>
-  (f === "genre" ? [s.genre] : f === "mood" ? [s.mood] : f === "kind" ? [KIND_LABEL[s.kind]] : f === "city" ? [s.city] : s.tags).filter(Boolean);
+  (f === "genre" ? [s.genre] : f === "mood" ? [s.mood] : f === "kind" ? [KIND_LABEL[s.kind]] : f === "city" ? [s.city] : Array.isArray(s.tags) ? s.tags : []).filter(Boolean);
 
 export interface CatalogProps extends ViewProps {
   onDelete: (ids: string[]) => void;
@@ -116,7 +116,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
       if (s.favorite) fav++;
       if (s.health && !s.health.ok) dead++;
       byId.set(s.id, s);
-      idx.set(s.id, `${s.name} ${s.genre} ${s.city} ${s.mood} ${s.tags.join(" ")}`.toLowerCase());
+      idx.set(s.id, `${s.name ?? ""} ${s.genre ?? ""} ${s.city ?? ""} ${s.mood ?? ""} ${(Array.isArray(s.tags) ? s.tags : []).join(" ")}`.toLowerCase());
     }
     return { favCount: fav, deadCount: dead, stationById: byId, searchIndex: idx };
   }, [stations]);

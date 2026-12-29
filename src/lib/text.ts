@@ -99,7 +99,7 @@ function badness(s: string): number {
 }
 
 export function fixText(raw: string | undefined | null): string {
-  if (!raw) return "";
+  if (typeof raw !== "string" || !raw) return "";
   let value = raw.replace(/\0/g, "").trim();
   if (!value) return "";
   if (PURE_ASCII_RE.test(value)) return value.replace(MULTI_SPACE_RE, " ");
