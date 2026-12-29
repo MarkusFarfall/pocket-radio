@@ -1052,8 +1052,12 @@ function StagePanel({ s, p, playing, canEdit, isAmbient, dynBg, similar, onPlayS
                     aria-label="Очистить очередь"
                     title="Очистить очередь"
                     onClick={() => {
+                      const prevQueue = p.queue.map((x) => x.id);
                       player.clearQueue();
-                      toast("Очередь очищена", "info");
+                      toast("Очередь очищена", "info", {
+                        label: "Вернуть",
+                        run: () => player.restoreQueue(prevQueue),
+                      });
                     }}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-current/10 transition hover:bg-bad/20 hover:text-bad active:scale-95"
                   >

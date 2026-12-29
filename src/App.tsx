@@ -355,6 +355,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [feedSearch, setFeedSearch] = useState<{ q: string; nonce: number } | null>(null);
   /** Поиск исполнителя играющего/сохранённого трека в ленте: открывает «Найти» с запросом. */
   const openFeedSearch = useCallback((q: string) => {
+    setStageOpen(false);
     setFeedSearch({ q, nonce: Date.now() });
     setTab("discover");
   }, [setTab]);
@@ -1268,8 +1269,24 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     setTab("playlists");
   }, [setTab]);
   const handlePlayPlaylistFromHome = useCallback((pl: Playlist) => handlePlayPlaylistItem(pl), [handlePlayPlaylistItem]);
+  const savedTracksRef = useRef(savedTracks);
+  savedTracksRef.current = savedTracks;
+  const playlistsRef = useRef(playlists);
+  playlistsRef.current = playlists;
   const handleRemoveTrackById = useCallback((id: number) => {
-    void animateDelete(savedTrackDeleteKey(id), () => removeTrack(id));
+    const snap = savedTracksRef.current.find((t) => t.id === id);
+    void animateDelete(savedTrackDeleteKey(id), async () => {
+      await removeTrack(id);
+      if (snap) {
+        const { id: _id, ts: _ts, ...rest } = snap;
+        void _id;
+        void _ts;
+        toast(`«${snap.title}» удалён из треков`, "info", {
+          label: "Вернуть",
+          run: () => void saveTrack(rest),
+        });
+      }
+    });
   }, []);
   const handleOpenGlobeDefault = useCallback(() => openGlobe(), [openGlobe]);
   const handleSearchGlobe = useCallback((query: string) => openGlobe(query), [openGlobe]);
@@ -1299,7 +1316,17 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     void handleDeletePlaylist(id);
   }, [handleDeletePlaylist]);
   const handleRemovePlaylistItem = useCallback((plId: string, itemId: string) => {
-    void animateDelete(playlistItemDeleteKey(plId, itemId), () => removeItem(plId, itemId));
+    const pl = playlistsRef.current.find((x) => x.id === plId);
+    const snap = pl?.items.find((x) => x.id === itemId);
+    void animateDelete(playlistItemDeleteKey(plId, itemId), async () => {
+      await removeItem(plId, itemId);
+      if (snap) {
+        toast(`«${snap.title}» убран из плейлиста`, "info", {
+          label: "Вернуть",
+          run: () => void addItems(plId, [snap]),
+        });
+      }
+    });
   }, []);
   const handleMovePlaylistItem = useCallback((plId: string, itemId: string, dir: -1 | 1) => {
     void moveItem(plId, itemId, dir);
@@ -1354,6 +1381,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onAdd={openAdd}
         onScan={handleOpenScan}
         onHelp={handleOpenHelp}
+        onSearch={() => setCmdOpen(true)}
         onMore={handleOpenMore}
         mainRef={mainRef}
         hasPlayer={!!activeStation}
@@ -1646,6 +1674,14 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
             onOpenEq={() => setEqOpen(true)}
             onOpenStage={() => setStageOpen(true)}
             hasPlayer={Boolean(p.station)}
+            isPlaying={p.status === "playing"}
+            onTogglePlay={actions.toggle}
+            onNext={actions.next}
+            onPrev={actions.prev}
+            onSurprise={onSurprise}
+            onOpenGlobe={handleOpenGlobeDefault}
+            onScan={handleOpenScan}
+            onSearchGlobal={openFeedSearch}
           />
         </Suspense>
       )}
@@ -1659,6 +1695,9 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
         onAccount={openAccountOrAuth}
         canInstall={inst.canInstall && !inst.installed}
         onInstall={handleInstall}
+        onSearch={() => setCmdOpen(true)}
+        onEqualizer={handleOpenEqualizer}
+        onScan={handleOpenScan}
       />
 
       {accountEverOpen && (

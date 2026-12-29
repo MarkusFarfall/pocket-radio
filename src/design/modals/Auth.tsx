@@ -213,19 +213,39 @@ export function AuthModal({ open, onClose, onDone }: { open: boolean; onClose: (
 
             {err && <div className="rounded-2xl bg-bad/12 px-4 py-3 text-sm font-medium text-bad">{err}</div>}
 
-            {/* Аудит H-2: путь новичка — главная кнопка, форма входа — вторичная.
-                Первый экран не должен выглядеть стеной логина. */}
-            <button type="button" className="btn btn-tint btn-lg w-full" onClick={closeAsGuest}>
-              Продолжить без аккаунта
-            </button>
-            <button
-              type="submit"
-              className="btn btn-ghost btn-lg w-full"
-              disabled={busy || !login.trim() || (mode === "in" ? !pw : pw.length < 8)}
-            >
-              {busy && <Loader2 size={17} className="animate-spin" />}
-              {mode === "in" ? "Войти" : mode === "up" ? "Создать профиль" : "Сменить пароль и войти"}
-            </button>
+            {(() => {
+              const guestPrimary = auth.phase === "auth" && !login.trim() && !pw;
+              const submitBtn = (
+                <button
+                  type="submit"
+                  className={cn("btn btn-lg w-full", guestPrimary ? "btn-ghost" : "btn-tint")}
+                  disabled={busy || !login.trim() || (mode === "in" ? !pw : pw.length < 8)}
+                >
+                  {busy && <Loader2 size={17} className="animate-spin" />}
+                  {mode === "in" ? "Войти" : mode === "up" ? "Создать профиль" : "Сменить пароль и войти"}
+                </button>
+              );
+              const guestBtn = (
+                <button
+                  type="button"
+                  className={cn("btn btn-lg w-full", guestPrimary ? "btn-tint" : "btn-ghost")}
+                  onClick={closeAsGuest}
+                >
+                  {auth.phase === "auth" ? "Продолжить без аккаунта" : "Остаться гостем"}
+                </button>
+              );
+              return guestPrimary ? (
+                <>
+                  {guestBtn}
+                  {submitBtn}
+                </>
+              ) : (
+                <>
+                  {submitBtn}
+                  {guestBtn}
+                </>
+              );
+            })()}
           </>
         )}
         {step === "key" && (

@@ -1192,6 +1192,14 @@ class Engine {
     this.scheduleLastQueueSave(nextQueue);
   }
 
+  /** Восстанавливает ранее очищенную очередь (для Undo-тоста). */
+  restoreQueue(queue: string[]) {
+    if (!queue.length) return;
+    const nextQueue = Array.from(new Set(queue));
+    this.set({ queue: nextQueue });
+    this.scheduleLastQueueSave(nextQueue);
+  }
+
   /* ------------------------------ настройки и перемотка ------------------------------ */
 
   toggleMute() {

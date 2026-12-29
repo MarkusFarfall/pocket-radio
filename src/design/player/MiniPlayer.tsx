@@ -8,6 +8,8 @@ import { Cover } from "../ui/Cover";
 import { Eq, Marquee, Slider } from "../ui/primitives";
 import { describeMediaError } from "../../lib/mediaErrorText";
 import { PlayPause, Ribbon, useNow } from "./bits";
+import { toast } from "../ui/Modal";
+import { player } from "../../lib/player";
 import { fmtClock } from "../util";
 import { safeStorage } from "../../lib/safeStorage";
 
@@ -215,10 +217,19 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
     setSwipeDrag(false);
     if (st && Math.abs(dx) >= 72 && Date.now() - st.t < 900) {
       // дожимаем жест: остров улетает из-под пальца в ту же сторону и только потом закрывается
+      const closedStation = s;
+      const closedQueue = p.queue.map((x) => x.id);
       setSwipeFly(dx > 0 ? "right" : "left");
       window.setTimeout(() => {
-        if (dx > 0) a.close();
-        else setCompactPlayer(true);
+        if (dx > 0) {
+          a.close();
+          toast(`«${closedStation.name}» остановлена`, "info", {
+            label: "Вернуть",
+            run: () => void player.play(closedStation, closedQueue),
+          });
+        } else {
+          setCompactPlayer(true);
+        }
         setSwipeFly(null);
         setSwipeDx(0);
       }, 250);
@@ -390,8 +401,8 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
           <RotateCcw size={17} />
         </button>
       )}
-      <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
-      {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
+      <button type="button" className={cn("island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10", !p.isLive && "hidden sm:grid")} aria-label="Предыдущая" title="Предыдущая" onClick={a.prev}><SkipBack size={18} fill="currentColor" strokeWidth={2.2} /></button>
+      {!p.isLive && <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Назад на 15 секунд" title="Назад на 15 секунд" onClick={() => a.seekBy(-15)}><span className="text-[0.7rem] font-extrabold">−15</span></button>}
       <button
         type="button"
         onClick={error ? a.retry : a.toggle}
@@ -407,7 +418,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         {loading && <span className="absolute -inset-[3px] animate-spin rounded-full border-2 border-transparent border-t-accent" />}
         <PlayPause playing={playing || loading} size={20} />
       </button>
-      {!p.isLive && <button type="button" className="island-btn hidden shrink-0 sm:grid" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
+      {!p.isLive && <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Вперёд на 30 секунд" title="Вперёд на 30 секунд" onClick={() => a.seekBy(30)}><span className="text-[0.7rem] font-extrabold">+30</span></button>}
       {!p.isLive && (
         <button
           type="button"
@@ -434,7 +445,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
           <span className="hidden sm:inline">● В эфир</span>
         </button>
       )}
-      <button type="button" className="island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10" aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>
+      <button type="button" className={cn("island-btn !h-9 !w-9 shrink-0 sm:!h-10 sm:!w-10", !p.isLive && "hidden sm:grid")} aria-label="Следующая" title="Следующая" onClick={a.next}><SkipForward size={18} fill="currentColor" strokeWidth={2.2} /></button>
 
       {!hardwareVolumeOnly && (
         <>

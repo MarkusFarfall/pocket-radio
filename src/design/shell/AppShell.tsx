@@ -10,6 +10,8 @@ import {
   PanelLeftOpen,
   Plus,
   QrCode,
+  Search,
+  SlidersHorizontal,
   Sun,
   Wifi,
   WifiOff,
@@ -83,6 +85,7 @@ export interface ShellProps {
   onAdd: () => void;
   onScan: () => void;
   onHelp: () => void;
+  onSearch?: () => void;
   onMore: () => void;
   /** слот плеера (MiniPlayer) — парит над контентом */
   player?: ReactNode;
@@ -339,19 +342,42 @@ export function AppShell(p: ShellProps) {
 
             <div className="hidden flex-1 lg:block" />
             <OnlinePill online={p.online} onClick={p.onOnlineClick} />
+            {p.onSearch && (
+              <>
+                <button
+                  type="button"
+                  onClick={p.onSearch}
+                  aria-label="Быстрый поиск и команды"
+                  title="Быстрый поиск (Ctrl+K)"
+                  className="hidden h-9 items-center gap-2 rounded-full border border-[var(--air-card-border)] bg-[var(--air-card)] px-3 text-xs font-semibold text-muted shadow-[var(--air-spec)] transition hover:bg-surface-2 hover:text-ink active:scale-95 sm:inline-flex"
+                >
+                  <Search size={14} />
+                  <span>Поиск</span>
+                  <kbd className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted">⌘K</kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={p.onSearch}
+                  aria-label="Быстрый поиск"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--air-card-border)] bg-[var(--air-card)] text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95 sm:hidden"
+                >
+                  <Search size={16} />
+                </button>
+              </>
+            )}
             <div className="hidden items-center gap-0.5 rounded-full border border-[var(--air-card-border)] bg-[var(--air-card)] p-0.5 shadow-[var(--air-spec)] sm:inline-flex">
-              <button className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95" aria-label="Сканировать QR" title="Сканировать QR" onClick={p.onScan}>
+              <button type="button" className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95" aria-label="Сканировать QR" title="Сканировать QR" onClick={p.onScan}>
                 <QrCode size={16} />
               </button>
-              <button className="hidden h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95 lg:grid" aria-label="Горячие клавиши" title="Горячие клавиши (?)" onClick={p.onHelp}>
+              <button type="button" className="hidden h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95 lg:grid" aria-label="Горячие клавиши" title="Горячие клавиши (?)" onClick={p.onHelp}>
                 <Keyboard size={16} />
               </button>
               <ThemeButton className="!h-8 !w-8 !rounded-full !border-0 !bg-transparent hover:!bg-surface-2" />
             </div>
-            <button className="btn btn-tint btn-sm btn-pill hidden sm:inline-flex" onClick={p.onAdd}>
+            <button type="button" className="btn btn-tint btn-sm btn-pill hidden sm:inline-flex" onClick={p.onAdd}>
               <Plus size={16} strokeWidth={2.5} /> Станция
             </button>
-            <button className="btn btn-tint btn-icon btn-sm btn-pill sm:hidden" aria-label="Добавить станцию" onClick={p.onAdd}>
+            <button type="button" className="btn btn-tint btn-icon btn-sm btn-pill sm:hidden" aria-label="Добавить станцию" onClick={p.onAdd}>
               <Plus size={18} strokeWidth={2.4} />
             </button>
             <button
@@ -443,6 +469,9 @@ export function MoreSheet({
   onAccount,
   canInstall,
   onInstall,
+  onSearch,
+  onEqualizer,
+  onScan,
 }: {
   open: boolean;
   onClose: () => void;
@@ -452,14 +481,79 @@ export function MoreSheet({
   onAccount: () => void;
   canInstall: boolean;
   onInstall: () => void;
+  onSearch?: () => void;
+  onEqualizer?: () => void;
+  onScan?: () => void;
 }) {
+  const dark = useResolvedTheme() === "dark";
   const items = useMemo(() => NAV.filter((n) => n.id === "stats" || n.id === "settings"), []);
   const row = "flex w-full items-center gap-3.5 rounded-2xl px-3 py-3 text-left transition active:scale-[0.98] hover:bg-surface-2";
+  const tile = "flex items-center gap-2.5 rounded-2xl border border-[var(--air-card-border)] bg-surface-2/65 px-3.5 py-3 text-left text-xs font-bold transition hover:bg-surface-2 active:scale-[0.97]";
   return (
     <Modal open={open} onClose={onClose} size="sm" title="Ещё">
-      <div className="space-y-1 p-3 pb-6">
+      <div className="space-y-2 p-3 pb-6">
+        <div className="grid grid-cols-2 gap-2 px-1 pb-1">
+          <button
+            type="button"
+            className={tile}
+            onClick={() => setAppearance({ mode: dark ? "light" : "dark" })}
+          >
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-tint-soft text-accent">
+              {dark ? <Sun size={16} /> : <Moon size={16} />}
+            </span>
+            <span className="min-w-0 truncate">{dark ? "Светлая тема" : "Тёмная тема"}</span>
+          </button>
+          {onEqualizer && (
+            <button
+              type="button"
+              className={tile}
+              onClick={() => {
+                onClose();
+                onEqualizer();
+              }}
+            >
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-tint-soft text-accent">
+                <SlidersHorizontal size={16} />
+              </span>
+              <span className="min-w-0 truncate">Эквалайзер</span>
+            </button>
+          )}
+          {onScan && (
+            <button
+              type="button"
+              className={tile}
+              onClick={() => {
+                onClose();
+                onScan();
+              }}
+            >
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-tint-soft text-accent">
+                <QrCode size={16} />
+              </span>
+              <span className="min-w-0 truncate">Сканер QR</span>
+            </button>
+          )}
+          {onSearch && (
+            <button
+              type="button"
+              className={tile}
+              onClick={() => {
+                onClose();
+                onSearch();
+              }}
+            >
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-tint-soft text-accent">
+                <Search size={16} />
+              </span>
+              <span className="min-w-0 truncate">Быстрый поиск</span>
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-1">
         {items.map((n, i) => (
           <button
+            type="button"
             key={n.id}
             className={cn(row, tab === n.id && "bg-tint-soft")}
             style={{ animation: `rise .5s var(--ease) ${i * 60}ms both` }}
@@ -482,6 +576,7 @@ export function MoreSheet({
         ))}
         {canInstall && (
           <button
+            type="button"
             className={row}
             style={{ animation: `rise .5s var(--ease) 120ms both` }}
             onClick={() => {
@@ -500,6 +595,7 @@ export function MoreSheet({
           </button>
         )}
         <button
+          type="button"
           className={row}
           style={{ animation: `rise .5s var(--ease) 180ms both` }}
           onClick={() => {
@@ -514,6 +610,7 @@ export function MoreSheet({
           </span>
           <ChevronRight size={18} className="text-muted" />
         </button>
+        </div>
       </div>
     </Modal>
   );

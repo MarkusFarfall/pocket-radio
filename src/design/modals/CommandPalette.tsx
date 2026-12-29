@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Command } from "cmdk";
 import {
+  Globe2,
   ListMusic,
   Moon,
+  Pause,
+  Play,
   Plus,
+  QrCode,
   Radio,
   Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Sliders,
   Sparkles,
   Sun,
@@ -27,6 +34,14 @@ export interface CommandPaletteProps {
   onOpenEq: () => void;
   onOpenStage: () => void;
   hasPlayer: boolean;
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
+  onNext?: () => void;
+  onPrev?: () => void;
+  onSurprise?: () => void;
+  onOpenGlobe?: () => void;
+  onScan?: () => void;
+  onSearchGlobal?: (query: string) => void;
 }
 
 export default function CommandPalette({
@@ -41,6 +56,14 @@ export default function CommandPalette({
   onOpenEq,
   onOpenStage,
   hasPlayer,
+  isPlaying,
+  onTogglePlay,
+  onNext,
+  onPrev,
+  onSurprise,
+  onOpenGlobe,
+  onScan,
+  onSearchGlobal,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const dark = useResolvedTheme() === "dark";
@@ -53,6 +76,31 @@ export default function CommandPalette({
     onClose();
     fn();
   };
+
+  // Фильтруем по полному списку до обрезки, чтобы 61-я станция и 31-й плейлист всегда находились
+  const qLower = query.trim().toLowerCase();
+  const visibleStations = useMemo(() => {
+    if (!qLower) return stations.slice(0, 30);
+    return stations
+      .filter((s) =>
+        `${s.name} ${s.genre ?? ""} ${s.country ?? ""} ${s.city ?? ""} ${s.tags?.join(" ") ?? ""}`
+          .toLowerCase()
+          .includes(qLower)
+      )
+      .slice(0, 40);
+  }, [stations, qLower]);
+
+  const visiblePlaylists = useMemo(() => {
+    if (!qLower) return playlists.slice(0, 20);
+    return playlists
+      .filter((p) => `${p.name} ${p.desc ?? ""}`.toLowerCase().includes(qLower))
+      .slice(0, 30);
+  }, [playlists, qLower]);
+
+  const headingCls =
+    "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted";
+  const itemCls =
+    "flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent";
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -80,43 +128,96 @@ export default function CommandPalette({
           </div>
 
           <Command.List className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-            <Command.Empty className="py-10 text-center text-sm text-muted">
-              Ничего не найдено по запросу «{query}»
+            <Command.Empty className="px-4 py-8 text-center text-sm text-muted">
+              <p>Ничего не найдено в вашей медиатеке по запросу «{query}»</p>
+              {query.trim() && onSearchGlobal && (
+                <button
+                  type="button"
+                  onClick={() => run(() => onSearchGlobal(query.trim()))}
+                  className="btn btn-tint btn-sm btn-pill mt-3"
+                >
+                  <Search size={14} /> Искать «{query.trim()}» в ленте и каталоге
+                </button>
+              )}
             </Command.Empty>
 
-            <Command.Group
-              heading="Разделы"
-              className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
-            >
+            <Command.Group heading="Разделы" className={headingCls}>
               {NAV.map((n) => (
                 <Command.Item
                   key={n.id}
                   value={`раздел ${n.label}`}
                   onSelect={() => run(() => onOpenTab(n.id))}
-                  className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                  className={itemCls}
                 >
                   <n.icon size={16} className="shrink-0 opacity-80" />
                   <span className="flex-1 truncate font-medium">{n.label}</span>
                 </Command.Item>
               ))}
+              {onOpenGlobe && (
+                <Command.Item
+                  value="радио планета глобус карта мира globe"
+                  onSelect={() => run(onOpenGlobe)}
+                  className={itemCls}
+                >
+                  <Globe2 size={16} className="shrink-0 opacity-80" />
+                  <span className="flex-1 truncate font-medium">Радио-планета (Глобус)</span>
+                </Command.Item>
+              )}
             </Command.Group>
 
-            <Command.Group
-              heading="Действия"
-              className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
-            >
+            <Command.Group heading="Действия и плеер" className={`mt-1 ${headingCls}`}>
+              {hasPlayer && onTogglePlay && (
+                <Command.Item
+                  value="играть пауза play pause старт стоп"
+                  onSelect={() => run(onTogglePlay)}
+                  className={itemCls}
+                >
+                  {isPlaying ? <Pause size={16} className="shrink-0 opacity-80" /> : <Play size={16} className="shrink-0 opacity-80" />}
+                  <span className="flex-1 truncate font-medium">{isPlaying ? "Пауза" : "Продолжить воспроизведение"}</span>
+                </Command.Item>
+              )}
+              {hasPlayer && onNext && (
+                <Command.Item
+                  value="следующая станция трек next"
+                  onSelect={() => run(onNext)}
+                  className={itemCls}
+                >
+                  <SkipForward size={16} className="shrink-0 opacity-80" />
+                  <span className="flex-1 truncate font-medium">Следующая станция / трек</span>
+                </Command.Item>
+              )}
+              {hasPlayer && onPrev && (
+                <Command.Item
+                  value="предыдущая станция трек prev"
+                  onSelect={() => run(onPrev)}
+                  className={itemCls}
+                >
+                  <SkipBack size={16} className="shrink-0 opacity-80" />
+                  <span className="flex-1 truncate font-medium">Предыдущая станция / трек</span>
+                </Command.Item>
+              )}
+              {onSurprise && (
+                <Command.Item
+                  value="удиви меня случайная станция shuffle random"
+                  onSelect={() => run(onSurprise)}
+                  className={itemCls}
+                >
+                  <Shuffle size={16} className="shrink-0 opacity-80" />
+                  <span className="flex-1 truncate font-medium">Случайная станция («Удиви меня»)</span>
+                </Command.Item>
+              )}
               <Command.Item
                 value="добавить станцию новый поток"
                 onSelect={() => run(onAddStation)}
-                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                className={itemCls}
               >
                 <Plus size={16} className="shrink-0 opacity-80" />
                 <span className="flex-1 truncate font-medium">Добавить станцию</span>
               </Command.Item>
               <Command.Item
-                value="эквалайзер звук частоты"
+                value="эквалайзер звук частоты eq"
                 onSelect={() => run(onOpenEq)}
-                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                className={itemCls}
               >
                 <Sliders size={16} className="shrink-0 opacity-80" />
                 <span className="flex-1 truncate font-medium">Открыть эквалайзер</span>
@@ -125,16 +226,26 @@ export default function CommandPalette({
                 <Command.Item
                   value="полноэкранный плеер сцена stage"
                   onSelect={() => run(onOpenStage)}
-                  className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                  className={itemCls}
                 >
                   <Sparkles size={16} className="shrink-0 opacity-80" />
-                  <span className="flex-1 truncate font-medium">Открыть плеер</span>
+                  <span className="flex-1 truncate font-medium">Открыть полноэкранный плеер</span>
+                </Command.Item>
+              )}
+              {onScan && (
+                <Command.Item
+                  value="сканировать qr код камера"
+                  onSelect={() => run(onScan)}
+                  className={itemCls}
+                >
+                  <QrCode size={16} className="shrink-0 opacity-80" />
+                  <span className="flex-1 truncate font-medium">Сканировать QR-код</span>
                 </Command.Item>
               )}
               <Command.Item
-                value="сменить тему светлая тёмная"
+                value="сменить тему светлая тёмная theme dark light"
                 onSelect={() => run(() => setAppearance({ mode: dark ? "light" : "dark" }))}
-                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                className={itemCls}
               >
                 {dark ? <Sun size={16} className="shrink-0 opacity-80" /> : <Moon size={16} className="shrink-0 opacity-80" />}
                 <span className="flex-1 truncate font-medium">
@@ -143,17 +254,14 @@ export default function CommandPalette({
               </Command.Item>
             </Command.Group>
 
-            {stations.length > 0 && (
-              <Command.Group
-                heading="Станции"
-                className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
-              >
-                {stations.slice(0, 60).map((s) => (
+            {visibleStations.length > 0 && (
+              <Command.Group heading={`Станции (${stations.length})`} className={`mt-1 ${headingCls}`}>
+                {visibleStations.map((s) => (
                   <Command.Item
                     key={s.id}
-                    value={`${s.name} ${s.genre ?? ""} ${s.country ?? ""}`}
+                    value={`${s.name} ${s.genre ?? ""} ${s.country ?? ""} ${s.city ?? ""}`}
                     onSelect={() => run(() => onPlayStation(s))}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                    className={itemCls}
                   >
                     <Radio size={15} className="shrink-0 opacity-75" />
                     <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
@@ -165,20 +273,18 @@ export default function CommandPalette({
               </Command.Group>
             )}
 
-            {playlists.length > 0 && (
-              <Command.Group
-                heading="Плейлисты"
-                className="mt-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted"
-              >
-                {playlists.slice(0, 30).map((p) => (
+            {visiblePlaylists.length > 0 && (
+              <Command.Group heading={`Плейлисты (${playlists.length})`} className={`mt-1 ${headingCls}`}>
+                {visiblePlaylists.map((p) => (
                   <Command.Item
                     key={p.id}
-                    value={`плейлист ${p.name}`}
+                    value={`плейлист ${p.name} ${p.desc ?? ""}`}
                     onSelect={() => run(() => onOpenPlaylist(p.id))}
-                    className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink transition-colors aria-selected:bg-accent/15 aria-selected:text-accent"
+                    className={itemCls}
                   >
                     <ListMusic size={15} className="shrink-0 opacity-75" />
                     <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                    <span className="shrink-0 text-xs text-muted">{p.items.length}</span>
                   </Command.Item>
                 ))}
               </Command.Group>
