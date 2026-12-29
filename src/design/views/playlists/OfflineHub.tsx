@@ -13,7 +13,7 @@ import { ConfirmDialog, toast } from "../../ui/Modal";
 import { PlCover, isPodcast, offlineCount } from "../../ui/Playlist";
 import { Chip, EmptyState, Eq, SearchInput, Select } from "../../ui/primitives";
 import { useVirtualWindow } from "../../ui/virtualWindow";
-import { fmtBytes, fmtClock, fmtDuration } from "../../util";
+import { fmtBytes, fmtClock, fmtDuration, plural } from "../../util";
 
 /* =========================== ВКЛАДКА «МУЗЫКА ОФЛАЙН» =========================== */
 
@@ -128,6 +128,7 @@ export function OfflineHub({
   const deferredQ = useDeferredValue(q);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmRemoveSelected, setConfirmRemoveSelected] = useState(false);
   const trackListRef = useRef<HTMLUListElement>(null);
 
   const totalBytes = useMemo(() => offlineItems.reduce((a, x) => a + (x.size || 0), 0), [offlineItems]);
@@ -385,7 +386,7 @@ export function OfflineHub({
         )}
 
         {selecting && (
-          <div className="card flex flex-wrap items-center justify-between gap-2 border-accent/35 p-3 text-sm">
+          <div className="island sticky bottom-[var(--dock)] z-20 flex flex-wrap items-center justify-between gap-2 !rounded-2xl p-3 text-sm">
             <span className="font-medium">
               {selectedIds.size > 0
                 ? `Выбрано: ${selectedIds.size} (${fmtBytes(selectedBytes)})`
@@ -393,7 +394,7 @@ export function OfflineHub({
             </span>
             <div className="flex items-center gap-1.5">
               {selectedIds.size > 0 && (
-                <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => void handleRemoveSelected()}>
+                <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => setConfirmRemoveSelected(true)}>
                   <Trash2 size={14} /> Удалить ({selectedIds.size})
                 </button>
               )}
@@ -856,6 +857,14 @@ export function OfflineHub({
         title="Очистить все скачанные файлы?"
         text={`Будет освобождено ${fmtBytes(downloadedBytes)} в кэше браузера. Сами плейлисты и загруженные с устройства файлы останутся на месте.`}
         onConfirm={() => void handleClearAllDownloads()}
+      />
+      <ConfirmDialog
+        open={confirmRemoveSelected}
+        onClose={() => setConfirmRemoveSelected(false)}
+        title={`Удалить ${selectedIds.size} ${plural(selectedIds.size, "файл", "файла", "файлов")} из кэша?`}
+        text={`Будет освобождено ${fmtBytes(selectedBytes)}. Плейлисты и записи треков останутся на месте.`}
+        confirm="Удалить"
+        onConfirm={() => void handleRemoveSelected()}
       />
       {/* Аудит №68: подтверждение удаления сетевых загрузок плейлиста */}
       <ConfirmDialog

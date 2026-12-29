@@ -452,7 +452,7 @@ export const Playlists = memo(function Playlists(p: PlaylistsProps) {
                   {importingLocal ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
                   Свои файлы
                 </button>
-                <button className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
+                <button type="button" className="btn btn-tint btn-sm" onClick={() => setEditor({ name: "", desc: "" })}>
                   <Plus size={17} strokeWidth={2.4} /> Новый
                 </button>
               </>
@@ -462,7 +462,13 @@ export const Playlists = memo(function Playlists(p: PlaylistsProps) {
       />
 
       {section === "offline" ? (
-        <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Загрузка…</div>}>
+        <Suspense
+          fallback={
+            <div className="card flex items-center justify-center gap-2.5 py-14 text-sm text-muted">
+              <Loader2 size={18} className="animate-spin text-accent" /> Загрузка раздела…
+            </div>
+          }
+        >
           <OfflineHub
             playlists={playlists}
             offlineTracks={offlineTracks}
@@ -574,52 +580,54 @@ export const Playlists = memo(function Playlists(p: PlaylistsProps) {
 
           {playlists.length > 0 && (
             <div className="sticky-bar space-y-2.5">
-              {/* Главная строка управления: поиск + фильтры + сортировка + вид (аудит v2 F-07: один ряд) */}
-              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar [&>*]:shrink-0">
+              {/* Главная строка управления: на мобильных поиск сверху, фильтры/сортировка/вид строкой ниже */}
+              <div className="card flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center">
                 <SearchInput
-                  className="min-w-full flex-1 sm:min-w-[14rem]"
+                  className="w-full sm:min-w-[13rem] sm:flex-1"
                   value={q}
                   onChange={setQ}
                   placeholder="Найти плейлист…"
                 />
-                <button
-                  type="button"
-                  className={cn("btn btn-ghost shrink-0 px-3", (filtersOpen || activeFilterCount > 0) && "!border-ink")}
-                  onClick={() => setFiltersOpen(!filtersOpen)}
-                  aria-expanded={filtersOpen}
-                >
-                  <Filter size={16} />
-                  <span>Фильтры</span>
-                  {activeFilterCount > 0 && (
-                    <span className="grid h-5 min-w-5 place-items-center rounded-full bg-tint px-1 text-[0.7rem] font-bold text-tint-ink">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
-                <Select
-                  label="Сортировка плейлистов"
-                  value={sort}
-                  onChange={(v) => setSort(v as PlaylistSort)}
-                  className="min-w-[8.5rem] flex-1 sm:w-[11.5rem] sm:flex-none"
-                >
-                  <option value="updated">Недавние</option>
-                  <option value="name">По названию (А–Я)</option>
-                  <option value="tracks">Больше треков</option>
-                  <option value="duration">По длительности</option>
-                  <option value="offline">Больше офлайн</option>
-                  <option value="created">Сначала новые</option>
-                </Select>
-                <Segmented
-                  value={view}
-                  onChange={setView}
-                  ariaLabel="Вид плейлистов"
-                  className="shrink-0"
-                  options={[
-                    { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
-                    { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
-                    { id: "list", label: "", icon: List, title: "Список" },
-                  ]}
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn("btn btn-ghost shrink-0 px-3", (filtersOpen || activeFilterCount > 0) && "btn-tint")}
+                    onClick={() => setFiltersOpen(!filtersOpen)}
+                    aria-expanded={filtersOpen}
+                  >
+                    <Filter size={16} />
+                    <span>Фильтры</span>
+                    {activeFilterCount > 0 && (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.7rem] font-bold text-white">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </button>
+                  <Select
+                    label="Сортировка плейлистов"
+                    value={sort}
+                    onChange={(v) => setSort(v as PlaylistSort)}
+                    className="min-w-0 flex-1 sm:w-[11.5rem] sm:flex-none"
+                  >
+                    <option value="updated">Недавние</option>
+                    <option value="name">По названию (А–Я)</option>
+                    <option value="tracks">Больше треков</option>
+                    <option value="duration">По длительности</option>
+                    <option value="offline">Больше офлайн</option>
+                    <option value="created">Сначала новые</option>
+                  </Select>
+                  <Segmented
+                    value={view}
+                    onChange={setView}
+                    ariaLabel="Вид плейлистов"
+                    className="shrink-0"
+                    options={[
+                      { id: "grid", label: "", icon: LayoutGrid, title: "Крупная плитка" },
+                      { id: "compact", label: "", icon: Grid3x3, title: "Компактно" },
+                      { id: "list", label: "", icon: List, title: "Список" },
+                    ]}
+                  />
+                </div>
               </div>
 
               {/* Быстрые чипы категорий — аккуратно переносятся, без обрезки */}

@@ -17,7 +17,7 @@ import { cn } from "../../utils/cn";
 import type { PlaylistItem, PlayStatus, SavedTrack, Station } from "../types";
 import { Cover } from "../ui/Cover";
 import { useVirtualWindow } from "../ui/virtualWindow";
-import { Modal, toast } from "../ui/Modal";
+import { ConfirmDialog, Modal, toast } from "../ui/Modal";
 import { openPicker } from "../../lib/picker";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented } from "../ui/primitives";
 import { fmtClock, plural } from "../util";
@@ -413,6 +413,8 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     });
   }, []);
 
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
   const selectedTracks = useMemo(
     () => filteredTracks.filter((t) => t.id !== undefined && selectedIds.has(t.id)),
     [filteredTracks, selectedIds],
@@ -423,7 +425,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
   );
 
   return (
-    <div className="space-y-6 pb-24">
+    <div className="space-y-6">
       <PageHeader
         eyebrow="Услышал — сохранил"
         title="Треки"
@@ -535,7 +537,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
             </div>
 
             {selecting && (
-              <div className="card flex flex-wrap items-center justify-between gap-2 p-2.5">
+              <div className="island sticky bottom-[var(--dock)] z-20 flex flex-wrap items-center justify-between gap-2 !rounded-2xl p-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold">
                   <button
                     type="button"
@@ -570,19 +572,7 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                     <button
                       type="button"
                       className="btn btn-sm btn-pill btn-ghost text-bad hover:bg-bad/10"
-                      onClick={() => {
-                        for (const t of selectedTracks) {
-                          if (t.id !== undefined) onRemoveTrack(t.id);
-                        }
-                        setSelectedIds((prev) => {
-                          const next = new Set(prev);
-                          for (const t of selectedTracks) {
-                            if (t.id !== undefined) next.delete(t.id);
-                          }
-                          return next;
-                        });
-                        setSelecting(false);
-                      }}
+                      onClick={() => setConfirmBulkDelete(true)}
                     >
                       <Trash2 size={14} /> Удалить ({selectedTracks.length})
                     </button>
@@ -795,6 +785,27 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
         onPlayAlbum={(a, tracks, shuffle) => playAlbum(a, tracks, shuffle)}
         onPlayOne={playOne}
         onSave={rememberArchiveTrack}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onClose={() => setConfirmBulkDelete(false)}
+        title={`Удалить ${selectedTracks.length} ${plural(selectedTracks.length, "трек", "трека", "треков")}?`}
+        text="Выбранные треки будут удалены из сохранённых. Отменить массовое удаление нельзя."
+        confirm="Удалить"
+        onConfirm={() => {
+          for (const t of selectedTracks) {
+            if (t.id !== undefined) onRemoveTrack(t.id);
+          }
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            for (const t of selectedTracks) {
+              if (t.id !== undefined) next.delete(t.id);
+            }
+            return next;
+          });
+          setSelecting(false);
+        }}
       />
     </div>
   );
@@ -1191,7 +1202,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
           type="button"
           onClick={onToggleSelect}
           className={cn(
-            "grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition",
+            "grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 transition sm:h-6 sm:w-6",
             selected ? "border-tint bg-tint text-tint-ink" : "border-line text-transparent",
           )}
           aria-label={selected ? `Снять выбор: ${t.title}` : `Выбрать: ${t.title}`}

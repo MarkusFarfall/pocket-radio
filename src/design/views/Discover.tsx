@@ -139,7 +139,14 @@ export const Discover = memo(function Discover(p: DiscoverProps) {
           />
         )}
         {sub !== "feed" && (
-          <Suspense fallback={<div className="py-12 text-center text-sm text-muted">Загрузка…</div>}>
+          <Suspense
+            fallback={
+              <div className="card flex items-center justify-center gap-2.5 py-14 text-sm text-muted">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                Загрузка раздела…
+              </div>
+            }
+          >
             {sub === "packs" && <Packs {...p} />}
             {sub === "search" && <WebSearch {...p} />}
             {sub === "podcasts" && <Podcasts {...p} onOpenFeed={() => jumpToFeed("podcasts")} />}

@@ -493,7 +493,7 @@ export function Stage(props: StageProps) {
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
                 <div
-                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
                   style={{ animation: "pop-in .18s var(--ease-out) both", transformOrigin: "top right" }}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -927,7 +927,7 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-full left-1/2 z-20 mb-2 w-60 -translate-x-1/2 rounded-3xl border border-line bg-surface p-3.5 text-ink shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)]" style={{ animation: "pop-in .4s var(--spring) both", transformOrigin: "bottom center" }}>
+          <div className="absolute bottom-full left-0 z-20 mb-2 w-60 max-w-[calc(100vw-2rem)] rounded-3xl border border-line bg-surface p-3.5 text-ink shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)] sm:left-1/2 sm:-translate-x-1/2" style={{ animation: "pop-in .4s var(--spring) both", transformOrigin: "bottom center" }}>
             <div className="eyebrow mb-2.5 px-1">Таймер сна</div>
             <div className="grid grid-cols-3 gap-1.5">
               {[15, 30, 45, 60, 90, 120].map((m) => (
@@ -1488,7 +1488,7 @@ function TrackRecognizerCard({
           </div>
 
           {lyricsOpen && matched.lyrics && (
-            <pre className="mt-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/20 p-3 font-sans text-xs leading-relaxed opacity-90">
+            <pre className="mt-2.5 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl bg-current/[0.08] p-3 font-sans text-xs leading-relaxed opacity-90">
               {matched.lyrics}
             </pre>
           )}

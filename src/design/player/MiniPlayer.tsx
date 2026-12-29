@@ -348,7 +348,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
       key="full"
       className={cn("island relative flex items-center gap-1.5 overflow-hidden p-2 pb-[0.85rem] lg:gap-2 lg:p-2.5 lg:pb-[1rem]", className)}
       style={{
-        animation: "island-in .34s cubic-bezier(0.22, 1, 0.36, 1) both",
+        animation: swipeDx || swipeFly ? "none" : "island-in .34s cubic-bezier(0.22, 1, 0.36, 1) both",
         transform: swipeFly === "right" ? "translateX(135%)" : swipeFly === "left" ? "translateX(-135%)" : swipeDx ? `translateX(${swipeDx}px)` : undefined,
         opacity: swipeFly ? "0" : swipeDx ? String(1 - Math.min(Math.abs(swipeDx) / 190, 0.55)) : undefined,
         transition: swipeDrag ? undefined : "transform .27s cubic-bezier(0.22, 1, 0.36, 1), opacity .27s cubic-bezier(0.22, 1, 0.36, 1)",
@@ -479,7 +479,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             <Ribbon active={playing} loading={loading} height={10} thin />
           </div>
         ) : p.duration > 0 ? (
-          <div className="relative h-[3px]">
+          <div className="relative h-[3px] rounded-full focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-1">
             <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-current/20">
               <i
                 className="block h-full rounded-full bg-tint-strong dark:bg-tint transition-[width] duration-150"

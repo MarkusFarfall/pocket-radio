@@ -192,7 +192,7 @@ export function SearchInput({ value, onChange, placeholder, className, label, on
       <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
       <input data-search className="input has-icon pr-10" value={value} placeholder={placeholder} aria-label={label ?? placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onEnter?.()} />
       {value && (
-        <button type="button" onClick={() => onChange("")} aria-label="Очистить" className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink" style={{ animation: "pop-in .25s var(--spring) both" }}>
+        <button type="button" onClick={() => onChange("")} aria-label="Очистить" className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink" style={{ animation: "pop-in .25s var(--spring) both" }}>
           <X size={15} />
         </button>
       )}
@@ -351,6 +351,7 @@ export function useCountUp(target: number, ms = 550): number {
     const roundedTarget = Math.round(target);
     if (
       roundedTarget === Math.round(from.current) ||
+      (typeof document !== "undefined" && document.documentElement.dataset.motion === "off") ||
       (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
     ) {
       from.current = target;

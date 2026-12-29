@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { scrollMainToTop } from "../../lib/mainScroll";
+import { PageHeader } from "../ui/primitives";
 import { INDEX, SECTIONS, revealAdvanced, type Section, type SettingsProps } from "./settings/shared";
 import { Profile } from "./settings/ProfileSection";
 import { Appearance } from "./settings/AppearanceSection";
@@ -69,17 +70,14 @@ export const Settings = memo(function Settings(p: SettingsProps) {
 
   return (
     <div className="space-y-5">
-      <header className={cn("rise flex items-end justify-between gap-4", mobileOpen && "max-lg:hidden")}>
-        <div>
-          <div className="eyebrow mb-2">Приложение</div>
-          <h1 className="font-display text-[1.7rem] font-bold leading-[1.05] tracking-[-0.03em] md:text-[2.4rem]">Настройки</h1>
-        </div>
-      </header>
+      <div className={cn(mobileOpen && "max-lg:hidden")}>
+        <PageHeader eyebrow="Приложение" title="Настройки" />
+      </div>
       <div className={cn("relative", mobileOpen && "max-lg:hidden")}>
         <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <input className="input has-icon pr-10" placeholder="Найти настройку…" aria-label="Поиск по настройкам" value={q} onChange={(e) => setQ(e.target.value)} />
         {q && (
-          <button className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-surface-2" aria-label="Очистить поиск" onClick={() => setQ("")}>
+          <button type="button" className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-surface-2" aria-label="Очистить поиск" onClick={() => setQ("")}>
             <X size={15} />
           </button>
         )}
@@ -89,7 +87,7 @@ export const Settings = memo(function Settings(p: SettingsProps) {
               hits.slice(0, 7).map(([s, t]) => {
                 const sec = SECTIONS.find((x) => x.id === s)!;
                 return (
-                  <button key={t} onClick={() => go(s, t)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-surface-2">
+                  <button type="button" key={t} onClick={() => go(s, t)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-surface-2">
                     <sec.icon size={17} className="text-muted" />
                     <span className="flex-1 font-semibold">{t}</span>
                     <span className="text-xs text-muted">{sec.label}</span>
@@ -103,10 +101,11 @@ export const Settings = memo(function Settings(p: SettingsProps) {
         )}
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8 xl:grid-cols-[17rem_minmax(0,48rem)] xl:justify-center">
+      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[17rem_minmax(0,48rem)] xl:justify-center">
         <nav aria-label="Разделы настроек" className={cn("space-y-1.5 lg:sticky lg:top-3 lg:self-start", mobileOpen && "max-lg:hidden")}>
           {SECTIONS.map((s, i) => (
             <button
+              type="button"
               key={s.id}
               onClick={() => {
                 setSection(s.id);

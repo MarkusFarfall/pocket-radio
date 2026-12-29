@@ -5,7 +5,7 @@ import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Playlist, Station } from "../types";
 import { player } from "../../lib/player";
-import { Modal, toast } from "../ui/Modal";
+import { ConfirmDialog, Modal, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
 import { KIND_LABEL, plural } from "../util";
@@ -127,6 +127,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
     setHideDead(false);
   };
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<StationFolder | null>(null);
   // Аудит №16: когда локальный поиск пуст — автоматически ищем в мировом каталоге Radio Browser
   const [web, setWeb] = useState<{ phase: WebPhase; items: Found[]; error?: string }>({ phase: "idle", items: [] });
   const [webAdded, setWebAdded] = useState<Set<string>>(new Set());
@@ -859,10 +860,10 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                   </button>
                   <button
                     type="button"
-                    className="island-btn !h-8 !w-8 shrink-0 !text-bad"
+                    className="island-btn !h-9 !w-9 shrink-0 !text-bad sm:!h-8 sm:!w-8"
                     aria-label={`Удалить папку ${f.name}`}
                     title="Удалить папку (станции останутся в каталоге)"
-                    onClick={() => void removeFolder(f)}
+                    onClick={() => setConfirmDeleteFolder(f)}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -912,6 +913,18 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={!!confirmDeleteFolder}
+        onClose={() => setConfirmDeleteFolder(null)}
+        title="Удалить папку?"
+        text={confirmDeleteFolder ? `Папка «${confirmDeleteFolder.name}» будет удалена. Станции останутся в каталоге.` : ""}
+        confirm="Удалить"
+        onConfirm={() => {
+          if (confirmDeleteFolder) void removeFolder(confirmDeleteFolder);
+          setConfirmDeleteFolder(null);
+        }}
+      />
     </div>
   );
 });

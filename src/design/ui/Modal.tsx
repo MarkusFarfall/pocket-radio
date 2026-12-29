@@ -140,7 +140,7 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         data-closing={closing || !open ? "true" : "false"}
-        style={dy ? { transform: `translateY(${dy}px)`, transition: "none" } : { transition: drag.current?.captured ? "none" : "transform .35s var(--ease)" }}
+        style={dy ? { animation: "none", transform: `translateY(${dy}px)`, transition: "none" } : { transition: drag.current?.captured ? "none" : "transform .35s var(--ease)" }}
         className={cn(
           "modal-panel relative flex w-full flex-col overflow-hidden border border-line bg-surface text-ink shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)]",
           mobile === "page" ? "h-dvh rounded-none md:h-auto md:max-h-[90dvh] md:rounded-[28px]" : "max-h-[92dvh] rounded-t-[28px] md:max-h-[90dvh] md:rounded-[28px]",
@@ -198,7 +198,7 @@ export function Toasts() {
       visibleToasts={3}
       closeButton
       offset="6.5rem"
-      mobileOffset="4.5rem"
+      mobileOffset="calc(9.25rem + env(safe-area-inset-bottom))"
       toastOptions={{
         classNames: {
           toast:

@@ -115,12 +115,12 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           {(current || cached) && (
             <div className="absolute bottom-2 left-2 flex items-center gap-1.5">
               {current && (
-                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-2 text-tint backdrop-blur-md">
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-2 text-tint shadow-sm">
                   <Eq active={!!playing} className="!h-3" />
                 </span>
               )}
               {cached && (
-                <span className="grid h-6 w-6 place-items-center rounded-full border border-white/15 bg-black/65 text-white backdrop-blur-md" title="Доступно офлайн">
+                <span className="grid h-6 w-6 place-items-center rounded-full border border-white/15 bg-black/75 text-white shadow-sm" title="Доступно офлайн">
                   <Download size={12} />
                 </span>
               )}
@@ -164,15 +164,15 @@ export const StationTile = memo(function StationTile({ s, current, playing, cach
           aria-pressed={s.favorite}
           data-long-ignore
           className={cn(
-            "absolute right-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-full border border-white/15 backdrop-blur-md transition-[transform,opacity,background-color,color] duration-200 active:scale-75",
-            s.favorite ? "border-tint/60 bg-tint text-tint-ink opacity-100" : "bg-black/45 text-white opacity-0 hover:bg-black/70 group-hover:opacity-100 max-lg:opacity-100"
+            "absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full border border-white/15 shadow-sm transition-[transform,opacity,background-color,color] duration-200 active:scale-75 sm:right-3.5 sm:top-3.5 sm:h-8 sm:w-8",
+            s.favorite ? "border-tint/60 bg-tint text-tint-ink opacity-100" : "bg-black/62 text-white opacity-0 hover:bg-black/80 group-hover:opacity-100 max-lg:opacity-100"
           )}
         >
           <Heart size={14} fill={s.favorite ? "currentColor" : "none"} />
         </button>
       )}
       {!select?.on && onMore && (
-        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-3.5 top-3.5 grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-black/45 text-white opacity-0 backdrop-blur-md transition-[opacity,background-color] duration-200 hover:bg-black/70 max-lg:opacity-100 group-hover:opacity-100">
+        <button type="button" onClick={onMore} aria-label="Действия" data-long-ignore className="absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full border border-white/15 bg-black/62 text-white opacity-0 shadow-sm transition-[opacity,background-color] duration-200 hover:bg-black/80 max-lg:opacity-100 group-hover:opacity-100 sm:left-3.5 sm:top-3.5 sm:h-8 sm:w-8">
           <Ellipsis size={15} />
         </button>
       )}
@@ -246,9 +246,9 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onFav}
           aria-label="Убрать из избранного"
-          className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-tint text-tint-ink shadow-sm transition active:scale-75"
+          className="absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-full bg-tint text-tint-ink shadow-sm transition active:scale-75"
         >
-          <Heart size={12} fill="currentColor" />
+          <Heart size={13} fill="currentColor" />
         </button>
       )}
       {!select?.on && onMore && (
@@ -256,7 +256,7 @@ export const StationCompactCard = memo(function StationCompactCard({
           type="button"
           onClick={onMore}
           aria-label="Действия"
-          className="absolute right-3 bottom-12 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white opacity-0 transition max-lg:opacity-100 group-hover:opacity-100"
+          className="absolute right-2.5 bottom-12 grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white opacity-0 transition max-lg:opacity-100 group-hover:opacity-100"
         >
           <Ellipsis size={14} />
         </button>

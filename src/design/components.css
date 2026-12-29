@@ -190,9 +190,10 @@
   transition-duration: 0.001ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  /* «auto» = пользователь не выбирал сам: уважаем системную настройку (аудит v2 A11Y-17) */
-  :root[data-motion="auto"] *, :root[data-motion="auto"] *::before, :root[data-motion="auto"] *::after,
-  :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+  /* «auto» или неустановленный data-motion: уважаем системную настройку reduced-motion */
+  :root:not([data-motion="on"]) *,
+  :root:not([data-motion="on"]) *::before,
+  :root:not([data-motion="on"]) *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     animation-delay: 0ms !important;
@@ -644,8 +645,8 @@
     background: var(--island-bg);
     color: var(--island-fg);
     border-radius: calc(26px * var(--rs));
-    backdrop-filter: blur(18px) saturate(1.32);
-    -webkit-backdrop-filter: blur(18px) saturate(1.32);
+    backdrop-filter: blur(var(--island-blur, 18px)) saturate(1.32);
+    -webkit-backdrop-filter: blur(var(--island-blur, 18px)) saturate(1.32);
     box-shadow: var(--air-spec), var(--island-shadow), 0 0 0 1px var(--island-border) inset;
     transition: background-color 0.35s ease, color 0.25s ease, box-shadow 0.3s ease;
   }
@@ -673,7 +674,7 @@
     --st-bg: #eef2f9;
     --st-fg: #121624;
   }
-  .stage-btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 0.16s ease, transform 0.15s var(--ease-out); }
+  .stage-btn { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 0.16s ease, transform 0.15s var(--ease-out); }
   .stage-btn:hover { background: color-mix(in oklab, currentColor 12%, transparent); }
   .stage-btn:active { transform: scale(0.92); }
   .stage-btn.is-on { background: var(--st-fg); color: var(--st-bg); }
@@ -688,8 +689,8 @@
   .stage .seg { background: color-mix(in oklab, currentColor 10%, transparent); }
   .stage .seg-thumb { background: var(--st-fg); box-shadow: none; }
   .stage .seg-btn { color: color-mix(in oklab, currentColor 62%, transparent); }
-  /* аудит v2 M3: --st-bg в светлой теме почти белый на ярком тинте-thumb — тот же tint-ink */
-  .stage .seg-btn[aria-pressed="true"] { color: var(--tint-ink); }
+  /* Активная вкладка лежит на thumb цвета --st-fg, поэтому контрастный текст всегда --st-bg */
+  .stage .seg-btn[aria-pressed="true"] { color: var(--st-bg); }
   :root[data-art="drift"] .art-ring, :root[data-art="still"] .art-ring, :root[data-art="still"] .art-blob, :root[data-art="rings"] .art-blob { display: none; }
 
   /* иконка play ⇄ pause: две иконки с перекрёстным морфингом */
@@ -875,7 +876,7 @@
     pointer-events: none !important;
     transform-origin: 50% 56%;
     will-change: transform, opacity;
-    animation: del-tile-out 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both !important;
+    animation: del-tile-out 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both;
   }
   .del-tile[data-deleting="true"]::before {
     content: "";
@@ -892,7 +893,7 @@
       color-mix(in oklab, var(--tint) 65%, var(--bad)) 54%,
       transparent 82%
     );
-    animation: del-sheen 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both !important;
+    animation: del-sheen 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both;
   }
   .del-tile[data-deleting="true"]::after {
     content: "";
@@ -902,7 +903,7 @@
     border-radius: calc(26% * var(--rs));
     pointer-events: none;
     border: 2px solid color-mix(in oklab, var(--bad) 68%, var(--tint));
-    animation: del-shockwave 0.48s cubic-bezier(0.16, 1, 0.3, 1) var(--del-delay, 0ms) both !important;
+    animation: del-shockwave 0.48s cubic-bezier(0.16, 1, 0.3, 1) var(--del-delay, 0ms) both;
   }
 
   .del-row[data-deleting="true"] {
@@ -911,7 +912,7 @@
     pointer-events: none !important;
     transform-origin: 55% 50%;
     will-change: transform, opacity, max-height, padding;
-    animation: del-row-out 0.48s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both !important;
+    animation: del-row-out 0.48s cubic-bezier(0.22, 1, 0.36, 1) var(--del-delay, 0ms) both;
   }
   .del-row[data-deleting="true"]::after {
     content: "";
@@ -927,7 +928,7 @@
       rgb(255 255 255 / 0.65) 56%,
       transparent 86%
     );
-    animation: del-laser-wipe 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both !important;
+    animation: del-laser-wipe 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) var(--del-delay, 0ms) both;
   }
 }
 
@@ -977,9 +978,11 @@
 
 /* Экономия GPU на мобильных устройствах: снижаем радиус blur поверх WebGL-фона */
 @media (max-width: 767px), (pointer: coarse) {
-  .island,
-  .modal-panel,
-  .card {
-    --tw-backdrop-blur: blur(10px);
+  .island {
+    --island-blur: 10px;
+  }
+  :root[data-dynbg="on"] .modal-panel {
+    backdrop-filter: blur(12px) saturate(1.2);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
   }
 }

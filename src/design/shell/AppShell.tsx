@@ -256,10 +256,10 @@ export function AppShell(p: ShellProps) {
             onClick={toggleDesktopSidebar}
             aria-label="Развернуть боковую панель"
             title="Показать боковую панель ( [ )"
-            className="group/edge absolute inset-y-20 left-0 z-30 hidden w-3 items-center justify-start focus:outline-none lg:flex"
+            className="group/edge absolute inset-y-20 left-0 z-30 hidden w-3 items-center justify-start focus-visible:outline-none lg:flex"
           >
             <span
-              className="h-20 w-1 rounded-r-full bg-tint/75 opacity-0 shadow-[0_0_16px_var(--tint)] transition-[opacity,transform] duration-200 group-hover/edge:scale-y-125 group-hover/edge:opacity-100"
+              className="h-20 w-1 rounded-r-full bg-tint/75 opacity-0 shadow-[0_0_16px_var(--tint)] transition-[opacity,transform] duration-200 group-hover/edge:scale-y-125 group-hover/edge:opacity-100 group-focus-visible/edge:scale-y-125 group-focus-visible/edge:opacity-100 group-focus-visible/edge:ring-2 group-focus-visible/edge:ring-accent"
               style={{ transitionTimingFunction: "var(--spring)" }}
             />
           </button>
@@ -550,7 +550,7 @@ export function OfflineBanner({ scene, onReturn }: { scene: string; onReturn: ()
       <div className="min-w-0 flex-1 text-sm font-semibold">
         <span className="text-ink">Нет интернета.</span> <span className="opacity-90">Играет «{scene}» — вернёмся в эфир, когда связь появится.</span>
       </div>
-      <button className="btn btn-sm shrink-0 bg-warn text-white" onClick={onReturn}>
+      <button type="button" className="btn btn-sm shrink-0 bg-warn text-[#1a1304]" onClick={onReturn}>
         Попробовать эфир
       </button>
     </div>
