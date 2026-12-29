@@ -62,11 +62,18 @@ export function Appearance() {
                 <button
                   type="button"
                   key={sc.id}
-                  onPointerEnter={() => setHoverScene(sc.id)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse") setHoverScene(sc.id);
+                  }}
                   onPointerLeave={() => setHoverScene((cur) => (cur === sc.id ? null : cur))}
-                  onFocus={() => setHoverScene(sc.id)}
+                  onFocus={(e) => {
+                    if (e.currentTarget.matches(":focus-visible")) setHoverScene(sc.id);
+                  }}
                   onBlur={() => setHoverScene((cur) => (cur === sc.id ? null : cur))}
-                  onClick={() => setAppearance({ dynamicBg: true, dynamicBgScene: sc.id })}
+                  onClick={() => {
+                    setHoverScene(null);
+                    setAppearance({ dynamicBg: true, dynamicBgScene: sc.id });
+                  }}
                   aria-pressed={ap.dynamicBg && selected}
                   className={cn(
                     "group relative flex flex-col overflow-hidden rounded-2xl border p-2.5 text-left transition-[transform,border-color,background-color,box-shadow] active:scale-[0.985]",

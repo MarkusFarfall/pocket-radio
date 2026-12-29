@@ -833,15 +833,24 @@ export function createPulsarEngine(
       gl.disableVertexAttribArray(cLoc.aQuad);
     },
     dispose() {
-      releaseAllFbos();
-      gl.deleteBuffer(posBuf);
-      gl.deleteBuffer(startBuf);
-      gl.deleteBuffer(rndBuf);
-      gl.deleteBuffer(quadBuf);
-      gl.deleteProgram(particleProg);
-      gl.deleteProgram(blurProg);
-      gl.deleteProgram(compProg);
-      gl.deleteProgram(directBgProg);
+      try {
+        if (!gl.isContextLost()) {
+          releaseAllFbos();
+          gl.deleteBuffer(posBuf);
+          gl.deleteBuffer(startBuf);
+          gl.deleteBuffer(rndBuf);
+          gl.deleteBuffer(quadBuf);
+          gl.deleteProgram(particleProg);
+          gl.deleteProgram(blurProg);
+          gl.deleteProgram(compProg);
+          gl.deleteProgram(directBgProg);
+        }
+        canvas.width = 1;
+        canvas.height = 1;
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* ignore */
+      }
     },
   };
 }

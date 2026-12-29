@@ -70,7 +70,7 @@ void main() {
   // Медленный дрейфующий источник света.
   vec3 L  = normalize(vec3(0.60 * sin(uPh.x), 0.50 * cos(uPh.y), 0.70));
   vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
-  float nh   = max(dot(n, Hv), 0.0);
+  float nh   = max(dot(n, Hv), 0.0001);
   float spec = pow(nh, 60.0) + 0.10 * pow(nh, 12.0);
   float sh   = (dot(n, L) - L.z) * 1.6;
 
@@ -123,8 +123,8 @@ void main() {
 `;
 
 const TAU = Math.PI * 2;
-/** Потолок пикселей буфера: на 4K-мониторах держим заливку в разумных пределах. */
-const MAX_PIXELS = 2_400_000;
+/** Потолок пикселей буфера: мягкий жидкий градиент отлично выглядит и не перегружает GPU на Retina/4K. */
+const MAX_PIXELS = 1_200_000;
 
 /* Слоты параметров сцены. */
 const WARP = 0;
@@ -161,10 +161,6 @@ const PAL: readonly (readonly number[])[] = [
   /* highlight */ [0.72, 1.0, 0.055, 0.0, 2, 0],
   /* lines     */ [0.68, 0.6, 0.07, 0.05, 0, 1],
 ];
-
-interface ParallelCompileExt {
-  readonly COMPLETION_STATUS_KHR: number;
-}
 
 function ema(dt: number, tau: number): number {
   return dt <= 0 ? 1 : 1 - Math.exp(-dt / tau);
@@ -229,7 +225,6 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private program: WebGLProgram | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private vbo: WebGLBuffer | null = null;
-  private parallel: ParallelCompileExt | null = null;
 
   private linked = false;
   private failed = false;
@@ -270,7 +265,6 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
     this.canvas = canvas;
     this.gl = gl;
-    this.parallel = gl.getExtension("KHR_parallel_shader_compile") as ParallelCompileExt | null;
     canvas.addEventListener("webglcontextlost", this.handleLost, false);
     canvas.addEventListener("webglcontextrestored", this.handleRestored, false);
     if (!this.buildGL(gl)) {
@@ -314,10 +308,14 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     opts: SceneRenderOptions
   ): void {
     const gl = this.gl;
-    if (!gl || this.lost || this.failed || this.bw === 0) return;
-    if (!this.ensureProgram(gl)) return;
-    this.simulate(dtIn, audio, input, palette, opts);
-    this.draw(gl);
+    if (!gl || this.lost || this.failed || this.bw === 0 || gl.isContextLost()) return;
+    try {
+      if (!this.ensureProgram(gl)) return;
+      this.simulate(dtIn, audio, input, palette, opts);
+      this.draw(gl);
+    } catch {
+      this.failed = true;
+    }
   }
 
   dispose(): void {
@@ -328,26 +326,29 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
       canvas.removeEventListener("webglcontextrestored", this.handleRestored, false);
     }
     if (gl) {
-      if (!gl.isContextLost()) {
-        gl.bindVertexArray(null);
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        gl.useProgram(null);
-        if (this.program) gl.deleteProgram(this.program);
-        if (this.vbo) gl.deleteBuffer(this.vbo);
-        if (this.vao) gl.deleteVertexArray(this.vao);
+      try {
+        if (!gl.isContextLost()) {
+          gl.bindVertexArray(null);
+          gl.bindBuffer(gl.ARRAY_BUFFER, null);
+          gl.useProgram(null);
+          if (this.program) gl.deleteProgram(this.program);
+          if (this.vbo) gl.deleteBuffer(this.vbo);
+          if (this.vao) gl.deleteVertexArray(this.vao);
+        }
+        if (canvas) {
+          canvas.width = 1;
+          canvas.height = 1;
+        }
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* ignore */
       }
-      if (canvas) {
-        canvas.width = 1;
-        canvas.height = 1;
-      }
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
     this.program = null;
     this.vbo = null;
     this.vao = null;
     this.gl = null;
     this.canvas = null;
-    this.parallel = null;
     this.linked = false;
   }
 
@@ -371,46 +372,49 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   };
 
   private buildGL(gl: WebGL2RenderingContext): boolean {
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    const prog = gl.createProgram();
-    const vbo = gl.createBuffer();
-    const vao = gl.createVertexArray();
-    if (!vs || !fs || !prog || !vbo || !vao) return false;
+    try {
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      const prog = gl.createProgram();
+      const vbo = gl.createBuffer();
+      const vao = gl.createVertexArray();
+      if (!vs || !fs || !prog || !vbo || !vao) return false;
 
-    gl.shaderSource(vs, VERT);
-    gl.shaderSource(fs, FRAG);
-    gl.compileShader(vs);
-    gl.compileShader(fs);
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
-    gl.linkProgram(prog);
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
+      gl.shaderSource(vs, VERT);
+      gl.shaderSource(fs, FRAG);
+      gl.compileShader(vs);
+      gl.compileShader(fs);
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
 
-    // Один «большой» треугольник вместо квада: нет диагонального шва и лишних вершин.
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      // Один «большой» треугольник вместо квада: нет диагонального шва и лишних вершин.
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-    gl.disable(gl.DITHER);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
+      gl.disable(gl.DITHER);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
 
-    this.program = prog;
-    this.vbo = vbo;
-    this.vao = vao;
-    this.linked = false;
-    return true;
+      this.program = prog;
+      this.vbo = vbo;
+      this.vao = vao;
+      this.linked = false;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private ensureProgram(gl: WebGL2RenderingContext): boolean {
     if (this.linked) return true;
     const prog = this.program;
     if (!prog) return false;
-    if (this.parallel && !gl.getProgramParameter(prog, this.parallel.COMPLETION_STATUS_KHR)) return false;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
       this.failed = true;
       return false;

@@ -373,9 +373,18 @@ export function createVinylEngine(canvas: HTMLCanvasElement): DynamicSceneEngine
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
     dispose() {
-      gl.deleteTexture(specTex);
-      gl.deleteBuffer(quadBuf);
-      gl.deleteProgram(prog);
+      try {
+        if (!gl.isContextLost()) {
+          gl.deleteTexture(specTex);
+          gl.deleteBuffer(quadBuf);
+          gl.deleteProgram(prog);
+        }
+        canvas.width = 1;
+        canvas.height = 1;
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* ignore */
+      }
     },
   };
 }

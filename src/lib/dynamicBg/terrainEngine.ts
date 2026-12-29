@@ -1105,20 +1105,29 @@ export function createTerrainEngine(
       }
     },
     dispose() {
-      releaseAllFbos();
-      gridCache.forEach((g) => {
-        gl.deleteBuffer(g.vbo);
-        gl.deleteBuffer(g.ibo);
-      });
-      gridCache.clear();
-      gl.deleteTexture(specTex);
-      gl.deleteTexture(heightTex);
-      gl.deleteBuffer(quadBuf);
-      gl.deleteProgram(terrainProg);
-      gl.deleteProgram(skyProg);
-      gl.deleteProgram(sunProg);
-      gl.deleteProgram(blurProg);
-      gl.deleteProgram(compProg);
+      try {
+        if (!gl.isContextLost()) {
+          releaseAllFbos();
+          gridCache.forEach((g) => {
+            gl.deleteBuffer(g.vbo);
+            gl.deleteBuffer(g.ibo);
+          });
+          gridCache.clear();
+          gl.deleteTexture(specTex);
+          gl.deleteTexture(heightTex);
+          gl.deleteBuffer(quadBuf);
+          gl.deleteProgram(terrainProg);
+          gl.deleteProgram(skyProg);
+          gl.deleteProgram(sunProg);
+          gl.deleteProgram(blurProg);
+          gl.deleteProgram(compProg);
+        }
+        canvas.width = 1;
+        canvas.height = 1;
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* ignore */
+      }
     },
   };
 }

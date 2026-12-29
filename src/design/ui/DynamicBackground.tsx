@@ -287,6 +287,7 @@ export function DynamicBackground({
   }, [qualityMode, ap.dynamicBgFps, ap.reduceMotion]);
 
   useEffect(() => {
+    if (paused) return;
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
@@ -753,13 +754,19 @@ export function DynamicBackground({
       if (!audio.playing && !demo) idleSettledFrames++;
       else idleSettledFrames = 0;
 
-      engine.render(dt, elapsed, audio, inputFrame, palState, {
-        quality: fineQuality,
-        tier,
-        variant,
-        pulsarShape: pShape,
-        meshPreset: mPreset,
-      });
+      try {
+        engine.render(dt, elapsed, audio, inputFrame, palState, {
+          quality: fineQuality,
+          tier,
+          variant,
+          pulsarShape: pShape,
+          meshPreset: mPreset,
+        });
+      } catch (err) {
+        console.warn("[dynamicBg] render error, stopping loop:", err);
+        stopLoopWithReason("idle-paused");
+        return;
+      }
       staticRendered = true;
 
       // Замер реального FPS и интеллектуальная автооптимизация (работает и в Shell, и в Stage, без качелей туда-сюда!)
@@ -965,22 +972,28 @@ export function DynamicBackground({
 
     let disposed = false;
     let cleanupLoop: (() => void) | null = null;
-    void createSceneEngine(scene, canvas, variant)
-      .then((engine) => {
-        if (disposed) {
-          engine.dispose();
-          return;
-        }
-        cleanupLoop = mountEngine(engine);
-      })
-      .catch(() => undefined);
+    // Даём браузеру 1 кадр на завершение dispose()/loseContext() предыдущего WebGL-холста
+    // перед созданием нового контекста — защищает GPU-процесс от крэша при быстром переключении сцен.
+    const startRaf = requestAnimationFrame(() => {
+      if (disposed) return;
+      void createSceneEngine(scene, canvas, variant)
+        .then((engine) => {
+          if (disposed) {
+            engine.dispose();
+            return;
+          }
+          cleanupLoop = mountEngine(engine);
+        })
+        .catch(() => undefined);
+    });
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(startRaf);
       cleanupLoop?.();
       cleanupLoop = null;
     };
-  }, [scene, variant, interactiveContainerRef]);
+  }, [scene, variant, interactiveContainerRef, paused]);
 
   return (
     <div
@@ -989,7 +1002,7 @@ export function DynamicBackground({
       className={cn("pointer-events-none select-none overflow-hidden", paused && "invisible", className)}
       style={{ contain: "strict", transform: "translateZ(0)" }}
     >
-      <canvas key={scene} ref={canvasRef} className="block h-full w-full" />
+      {!paused && <canvas key={scene} ref={canvasRef} className="block h-full w-full" />}
     </div>
   );
 }

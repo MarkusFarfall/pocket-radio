@@ -405,9 +405,18 @@ export function createAuroraEngine(canvas: HTMLCanvasElement): DynamicSceneEngin
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
     dispose() {
-      gl.deleteTexture(noiseTex);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
+      try {
+        if (!gl.isContextLost()) {
+          gl.deleteTexture(noiseTex);
+          gl.deleteBuffer(buf);
+          gl.deleteProgram(prog);
+        }
+        canvas.width = 1;
+        canvas.height = 1;
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* ignore */
+      }
     },
   };
 }
