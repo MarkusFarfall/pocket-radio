@@ -466,12 +466,12 @@ export function Stage(props: StageProps) {
                 className="mx-auto inline-flex max-w-full flex-col items-center rounded-xl px-3 py-0.5 transition hover:bg-current/10 active:scale-[0.98]"
                 title="Перейти к источнику"
               >
-                <span className="eyebrow !text-current opacity-75">Сейчас играет</span>
+                <span className="eyebrow whitespace-nowrap !text-current opacity-75">Сейчас играет</span>
                 <span className="max-w-full truncate text-[0.85rem] font-semibold">{s.name}</span>
               </button>
             ) : (
               <>
-                <div className="eyebrow !text-current opacity-75">Сейчас играет</div>
+                <div className="eyebrow whitespace-nowrap !text-current opacity-75">Сейчас играет</div>
                 <div className="truncate text-[0.85rem] font-semibold">{s.name}</div>
               </>
             )}
@@ -672,21 +672,40 @@ export function Stage(props: StageProps) {
           </div>
         ) : (
           <>
-            <div className="grid flex-1 gap-4 pb-4 pt-1 sm:gap-5 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pt-0">
-              {/* обложка */}
-              <div className="stage-in flex justify-center lg:justify-end">
-                <div className="w-[min(68vw,30dvh)] sm:w-[min(64vw,32dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
-                  <div className="relative">
-                    <Cover
-                      s={s}
-                      size="fill"
-                      radius={12}
-                      motion
-                      glass
-                      playing={playing}
-                      className="transition-transform duration-700"
+            <div className="flex min-h-[calc(100dvh-5.25rem)] flex-1 flex-col justify-between gap-3 pb-2 pt-0.5 sm:gap-4 lg:grid lg:min-h-0 lg:grid-cols-2 lg:items-center lg:gap-16 lg:pb-4 lg:pt-0">
+              {/* обложка с живой физикой play/pause и мягким свечением */}
+              <div className="stage-in my-auto flex justify-center lg:my-0 lg:justify-end">
+                <div className="w-[min(62vw,25dvh)] sm:w-[min(58vw,29dvh)] lg:w-[min(100%,58dvh)]" style={{ ["--i" as string]: 0 }}>
+                  <div
+                    className={cn(
+                      "relative transition-transform duration-500 motion-reduce:transition-none",
+                      playing ? "scale-100" : "scale-[0.93] opacity-90"
+                    )}
+                    style={{ transitionTimingFunction: "var(--ease-out)" }}
+                  >
+                    <div
+                      aria-hidden
+                      className={cn(
+                        "pointer-events-none absolute -inset-4 -z-10 rounded-[36px] opacity-0 blur-2xl transition-opacity duration-700",
+                        playing && "opacity-45"
+                      )}
+                      style={{
+                        background:
+                          "radial-gradient(circle, oklch(0.68 0.18 var(--tint-h) / 0.65), transparent 72%)",
+                      }}
                     />
-                    {p.fromCache && <span className="absolute left-3 top-3 z-10 rounded-full bg-black/55 px-2.5 py-1 text-[0.65rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
+                    <div className="overflow-hidden rounded-[22px] shadow-[0_24px_56px_-18px_rgba(0,0,0,0.58)] ring-1 ring-current/15 lg:rounded-[28px]">
+                      <Cover
+                        s={s}
+                        size="fill"
+                        radius={0}
+                        motion
+                        glass
+                        playing={playing}
+                        className="transition-transform duration-700"
+                      />
+                    </div>
+                    {p.fromCache && <span className="absolute left-2.5 top-2.5 z-10 rounded-full bg-black/60 px-2.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-wider text-white backdrop-blur">из кэша</span>}
                   </div>
                 </div>
               </div>
@@ -694,8 +713,8 @@ export function Stage(props: StageProps) {
               {/* информация и управление */}
               <div
                 className={cn(
-                  "stage-in flex min-w-0 flex-col gap-3.5 sm:gap-4 lg:gap-6",
-                  stageDynActive && "rounded-[28px] p-3.5 sm:p-5 lg:border lg:border-current/10 lg:bg-current/[0.06]"
+                  "stage-in flex min-w-0 flex-col gap-2.5 sm:gap-3.5 lg:gap-6",
+                  stageDynActive && "rounded-[26px] p-3 sm:p-4 lg:rounded-[28px] lg:border lg:border-current/10 lg:bg-current/[0.06] lg:p-5"
                 )}
                 style={
                   stageDynActive && !dynPalette.isLight
@@ -704,59 +723,59 @@ export function Stage(props: StageProps) {
                 }
               >
                 {p.preview && (
-                  <div className="flex items-center gap-3 rounded-2xl bg-current/[0.08] p-3 pl-4 backdrop-blur-md" style={{ ["--i" as string]: 1 }}>
-                    <div className="min-w-0 flex-1 text-sm"><b className="font-bold">Предпросмотр.</b> <span className="opacity-70">Станции нет в вашем каталоге.</span></div>
+                  <div className="flex items-center gap-3 rounded-2xl bg-current/[0.08] p-2.5 pl-3.5 backdrop-blur-md" style={{ ["--i" as string]: 1 }}>
+                    <div className="min-w-0 flex-1 text-xs sm:text-sm"><b className="font-bold">Предпросмотр.</b> <span className="opacity-70">Станции нет в каталоге.</span></div>
                     <button type="button" className="btn btn-sm shrink-0 bg-[var(--st-fg)] text-[var(--st-bg)]" onClick={() => props.onAddToCatalog(s)}><Plus size={15} /> В каталог</button>
                   </div>
                 )}
 
             <div style={{ ["--i" as string]: 1 }}>
-              <div className="mb-3 flex flex-wrap items-center gap-2 text-[0.72rem] font-semibold opacity-80">
+              <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[0.68rem] font-semibold opacity-80 lg:mb-3 lg:gap-2 lg:text-[0.72rem]">
                 {error ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]"><TriangleAlert size={11} /> Нет соединения</span>
-                ) : p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[2px] text-[0.6rem] font-extrabold uppercase tracking-[0.12em]"><TriangleAlert size={11} /> Нет соединения</span>
+                ) : p.isLive ? <LiveBadge /> : <span className="rounded-full bg-current/10 px-2 py-[2px] text-[0.6rem] font-extrabold uppercase tracking-[0.12em]">Выпуск</span>}
                 {/* «Запись эфира» — только после ручного отмота (аудит №23); у живого края чипа нет */}
                 {p.isLive && p.delay && (p.delay.detached ?? !p.delay.atLiveEdge) && (
                   <span
-                    className="rounded-full bg-current/12 px-2 py-[3px] text-[0.62rem] font-extrabold uppercase tracking-[0.08em] tnum"
+                    className="rounded-full bg-current/12 px-2 py-[2px] text-[0.6rem] font-extrabold uppercase tracking-[0.08em] tnum"
                     title={`Вы слушаете эфир с отставанием −${Math.round(p.delay.behind)} с (буфер «Машины времени»)`}
                   >
                     Запись · −{Math.round(p.delay.behind)} с
                   </span>
                 )}
-                {!error && <span className="rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>}
-                {p.equalizerOn && <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[3px] uppercase tracking-wider"><SlidersHorizontal size={11} /> EQ</span>}
+                {!error && <span className="rounded-full bg-current/10 px-2 py-[2px] uppercase tracking-wider">{kindChipLabel(s)}{kindChipBitrate(s)}</span>}
+                {p.equalizerOn && <span className="inline-flex items-center gap-1 rounded-full bg-current/10 px-2 py-[2px] uppercase tracking-wider"><SlidersHorizontal size={11} /> EQ</span>}
                 {p.meta?.title && (
                   <button
                     type="button"
                     onClick={() => props.onSaveTrack({ title: p.meta!.title!, artist: p.meta!.artist })}
-                    className="inline-flex items-center gap-1 rounded-full bg-current/12 px-2.5 py-[3px] uppercase tracking-wider transition hover:bg-current/20"
+                    className="inline-flex items-center gap-1 rounded-full bg-current/14 px-2.5 py-[2px] uppercase tracking-wider transition hover:bg-current/22"
                     title="Запомнить текущий трек"
                   >
                     <BookmarkPlus size={12} /> В треки
                   </button>
                 )}
               </div>
-              <h1 key={title} className="line-clamp-3 font-display text-[1.65rem] font-bold leading-[1.1] tracking-[-0.035em] lg:text-[2.7rem]" style={{ animation: "rise .5s var(--ease) both" }}>{title}</h1>
+              <h1 key={title} className="line-clamp-2 font-display text-[1.32rem] font-bold leading-[1.14] tracking-[-0.03em] sm:text-[1.55rem] lg:line-clamp-3 lg:text-[2.7rem]" style={{ animation: "rise .5s var(--ease) both" }}>{title}</h1>
               {(error || artist) && (
-                <p className="mt-2 truncate text-[1.05rem] font-medium opacity-75 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
+                <p className="mt-1 truncate text-[0.94rem] font-medium opacity-75 sm:text-base lg:mt-2 lg:text-lg">{error ? <span className="inline-flex items-center gap-1.5"><TriangleAlert size={16} /> Поток не отвечает</span> : artist}</p>
               )}
               {((!error && hasTrack) || (artistQuery && props.onSearchArtist)) && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:mt-3 lg:flex-wrap lg:gap-2">
                   {!error && hasTrack && (
                     props.onGoSource ? (
                       <button
                         type="button"
                         onClick={props.onGoSource}
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-current/[0.08] px-3 py-2 text-[0.82rem] font-semibold opacity-85 transition hover:bg-current/[0.15] hover:opacity-100"
+                        className="inline-flex max-w-[65%] shrink-0 items-center gap-1.5 rounded-full bg-current/[0.08] px-2.5 py-1 text-[0.75rem] font-semibold opacity-85 transition hover:bg-current/[0.15] hover:opacity-100 lg:max-w-full lg:px-3 lg:py-2 lg:text-[0.82rem]"
                         title="Перейти к станции"
                       >
-                        <Radio size={14} className="shrink-0 opacity-85" />
+                        <Radio size={13} className="shrink-0 opacity-85" />
                         <span className="truncate">{stationMeta}</span>
                       </button>
                     ) : (
-                      <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-current/[0.08] px-3 py-2 text-[0.82rem] font-semibold opacity-80">
-                        <Radio size={14} className="shrink-0 opacity-85" />
+                      <div className="inline-flex max-w-[65%] shrink-0 items-center gap-1.5 rounded-full bg-current/[0.08] px-2.5 py-1 text-[0.75rem] font-semibold opacity-80 lg:max-w-full lg:px-3 lg:py-2 lg:text-[0.82rem]">
+                        <Radio size={13} className="shrink-0 opacity-85" />
                         <span className="truncate">{stationMeta}</span>
                       </div>
                     )
@@ -765,37 +784,37 @@ export function Stage(props: StageProps) {
                     <button
                       type="button"
                       onClick={() => props.onSearchArtist?.(artistQuery)}
-                      className="inline-flex items-center gap-2 rounded-full border border-current/25 bg-current/10 px-4 py-2 text-[0.85rem] font-bold opacity-90 transition hover:opacity-100 active:scale-[0.97]"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/20 bg-current/10 px-3 py-1 text-[0.75rem] font-bold opacity-90 transition hover:opacity-100 active:scale-[0.97] lg:px-4 lg:py-2 lg:text-[0.85rem]"
                     >
-                      <Search size={15} /> Найти «{artistQuery}» в ленте
+                      <Search size={13} /> Найти «{artistQuery}»
                     </button>
                   )}
                 </div>
               )}
               {/* Аудит №24: при ошибке — явные действия вместо автоперебора станций */}
               {error && (
-                <div className="mt-3 flex flex-wrap items-start gap-2">
-                  <button type="button" className="stage-btn !h-10 shrink-0 gap-2 rounded-full bg-[var(--st-fg)] px-4 text-sm font-bold text-[var(--st-bg)]" onClick={a.retry}>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[var(--st-fg)] px-4 text-sm font-bold text-[var(--st-bg)] transition active:scale-[0.97]" onClick={a.retry}>
                     <RotateCcw size={15} /> Повторить
                   </button>
-                  <button type="button" className="stage-btn !h-10 shrink-0 gap-2 rounded-full px-4 text-sm font-bold" onClick={() => void resilience.startFailureAmbient(s)}>
+                  <button type="button" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-current/20 bg-current/10 px-4 text-sm font-bold transition hover:bg-current/15 active:scale-[0.97]" onClick={() => void resilience.startFailureAmbient(s)}>
                     <AudioLines size={15} /> Эмбиент
                   </button>
                 </div>
               )}
               {/* аудит №102: показываем конкретную причину сбоя */}
               {error && p.error && (
-                <p className="mt-2 text-xs font-medium opacity-65">
+                <p className="mt-1.5 text-xs font-medium opacity-65">
                   {p.error}
                   <span className="sr-only"> Причина: {p.error}</span>
                 </p>
               )}
             </div>
 
-            <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2.5">
+            <div style={{ ["--i" as string]: 2 }} className="flex flex-col gap-2">
               {p.isLive ? (
                 <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1"><Ribbon active={playing} loading={loading} height={48} /></div>
+                  <div className="min-w-0 flex-1"><Ribbon active={playing} loading={loading} height={42} /></div>
                   {!isAmbient && p.delay && p.delay.windowSec >= 1.5 && (
                     <TimeMachineChip
                       delay={p.delay}
@@ -816,7 +835,8 @@ export function Stage(props: StageProps) {
               )}
             </div>
 
-            {!isAmbient && !error && (
+            {/* Распознавание эфира (Shazam) нужно только на живом радио, а не на треках/выпусках */}
+            {p.isLive && !isAmbient && !error && (
               <div style={{ ["--i" as string]: 2.5 }}>
                 <TrackRecognizerCard
                   stationId={s.id}
@@ -826,48 +846,48 @@ export function Stage(props: StageProps) {
               </div>
             )}
 
-            {/* транспорт */}
-            <div className="flex items-center justify-between gap-1 lg:justify-start lg:gap-3" style={{ ["--i" as string]: 3 }}>
-              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={25} fill="currentColor" strokeWidth={2.2} /></button>
+            {/* транспорт — всегда в пределах первого экрана на телефоне */}
+            <div className="flex items-center justify-around gap-1 py-0.5 lg:justify-start lg:gap-3 lg:py-0" style={{ ["--i" as string]: 3 }}>
+              <button type="button" className="stage-btn !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={23} fill="currentColor" strokeWidth={2.2} /></button>
               {!p.isLive ? (
-                <button type="button" className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={22} /><span className="-mt-[22px] text-[0.55rem]">15</span></button>
+                <button type="button" className="stage-btn !h-12 !w-12 flex-col text-[0.6rem] font-extrabold lg:!h-14 lg:!w-14" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={21} /><span className="-mt-[21px] text-[0.52rem]">15</span></button>
               ) : p.delay && p.delay.windowSec >= 3 ? (
                 <button
                   type="button"
-                  className="stage-btn !h-14 !w-14 flex-col text-[0.6rem] font-extrabold disabled:opacity-35"
+                  className="stage-btn !h-12 !w-12 flex-col text-[0.6rem] font-extrabold disabled:opacity-35 lg:!h-14 lg:!w-14"
                   onClick={() => a.seekBy(-15)}
                   disabled={p.delay.rewindable < 1}
                   aria-label="Назад на 15 секунд"
                   title="Назад на 15 секунд"
                 >
-                  <RotateCcw size={22} />
-                  <span className="-mt-[22px] text-[0.55rem]">15</span>
+                  <RotateCcw size={21} />
+                  <span className="-mt-[21px] text-[0.52rem]">15</span>
                 </button>
               ) : null}
-              <button type="button" className="stage-play relative h-[4.9rem] w-[4.9rem] lg:h-24 lg:w-24" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"}>
+              <button type="button" className="stage-play relative h-[4.4rem] w-[4.4rem] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.5)] ring-1 ring-current/15 lg:h-24 lg:w-24" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"}>
                 {loading && <span className="absolute -inset-1.5 animate-spin rounded-full border-[3px] border-transparent border-t-current opacity-70" />}
-                <PlayPause playing={playing || loading} size={36} />
+                <PlayPause playing={playing || loading} size={32} />
               </button>
               {!p.isLive ? (
-                <button type="button" className="stage-btn !h-14 !w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={22} /><span className="absolute text-[0.55rem] font-extrabold">30</span></button>
+                <button type="button" className="stage-btn !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={21} /><span className="absolute text-[0.52rem] font-extrabold">30</span></button>
               ) : p.delay && p.delay.windowSec >= 3 ? (
                 <button
                   type="button"
-                  className="stage-btn !h-14 !w-14 disabled:opacity-35"
+                  className="stage-btn !h-12 !w-12 disabled:opacity-35 lg:!h-14 lg:!w-14"
                   onClick={() => a.seekBy(15)}
                   disabled={p.delay.atLiveEdge}
                   aria-label="Вперёд на 15 секунд"
                   title="Вперёд на 15 секунд"
                 >
-                  <RotateCw size={22} />
-                  <span className="absolute text-[0.55rem] font-extrabold">15</span>
+                  <RotateCw size={21} />
+                  <span className="absolute text-[0.52rem] font-extrabold">15</span>
                 </button>
               ) : null}
-              <button type="button" className="stage-btn !h-14 !w-14" onClick={a.next} aria-label="Следующая"><SkipForward size={25} fill="currentColor" strokeWidth={2.2} /></button>
+              <button type="button" className="stage-btn !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={a.next} aria-label="Следующая"><SkipForward size={23} fill="currentColor" strokeWidth={2.2} /></button>
             </div>
 
-            {/* вторичные действия */}
-            <div className="grid grid-cols-5 gap-1 lg:max-w-md" style={{ ["--i" as string]: 4 }}>
+            {/* вторичные действия — на мобильных единая стеклянная капсула */}
+            <div className="grid grid-cols-5 gap-1 rounded-[22px] border border-current/12 bg-current/[0.06] px-1.5 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] lg:max-w-md lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none" style={{ ["--i" as string]: 4 }}>
               <Action icon={Heart} label="Избранное" on={s.favorite} onClick={a.toggleFavorite} fill disabled={isAmbient} />
               <SleepAction sleepAt={p.sleepAt} setSleep={a.setSleep} />
               <Action icon={SlidersHorizontal} label="Эквалайзер" on={p.equalizerOn} onClick={props.onEqualizer} />
@@ -907,9 +927,9 @@ export function Stage(props: StageProps) {
 
 function Action({ icon: I, label, on, onClick, fill, disabled }: { icon: typeof Heart; label: string; on?: boolean; onClick: () => void; fill?: boolean; disabled?: boolean }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} aria-pressed={on} className={cn("group flex flex-col items-center gap-1 rounded-2xl py-1.5 text-[0.68rem] font-semibold", disabled && "pointer-events-none opacity-35")}>
-      <span className={cn("stage-btn", on && "is-on")}><I size={20} fill={on && fill ? "currentColor" : "none"} className={cn(on && fill && "animate-[bounce-in_.5s_var(--spring)]")} /></span>
-      <span className="opacity-75">{label}</span>
+    <button type="button" disabled={disabled} onClick={onClick} aria-pressed={on} className={cn("group flex min-w-0 flex-col items-center gap-1 rounded-2xl py-1 text-[0.6rem] font-semibold sm:text-[0.68rem] lg:py-1.5", disabled && "pointer-events-none opacity-35")}>
+      <span className={cn("stage-btn !h-10 !w-10 lg:!h-11 lg:!w-11", on && "is-on")}><I size={19} fill={on && fill ? "currentColor" : "none"} className={cn(on && fill && "animate-[bounce-in_.5s_var(--spring)]")} /></span>
+      <span className="max-w-full truncate whitespace-nowrap opacity-75">{label}</span>
     </button>
   );
 }
@@ -919,10 +939,10 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
   const now = useNow(!!sleepAt);
   const left = sleepAt ? Math.max(0, Math.ceil((sleepAt - now) / 1000)) : 0;
   return (
-    <div className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-pressed={!!sleepAt} className="flex w-full flex-col items-center gap-1 rounded-2xl py-1.5 text-[0.68rem] font-semibold">
-        <span className={cn("stage-btn", sleepAt && "is-on")}><Moon size={20} fill={sleepAt ? "currentColor" : "none"} /></span>
-        <span className="tnum opacity-75">{sleepAt ? fmtClock(left) : "Сон"}</span>
+    <div className="relative min-w-0">
+      <button type="button" onClick={() => setOpen(!open)} aria-pressed={!!sleepAt} className="flex w-full min-w-0 flex-col items-center gap-1 rounded-2xl py-1 text-[0.6rem] font-semibold sm:text-[0.68rem] lg:py-1.5">
+        <span className={cn("stage-btn !h-10 !w-10 lg:!h-11 lg:!w-11", sleepAt && "is-on")}><Moon size={19} fill={sleepAt ? "currentColor" : "none"} /></span>
+        <span className="tnum max-w-full truncate whitespace-nowrap opacity-75">{sleepAt ? fmtClock(left) : "Сон"}</span>
       </button>
       {open && (
         <>
