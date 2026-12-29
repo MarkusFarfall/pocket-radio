@@ -227,22 +227,23 @@ export function AppShell(p: ShellProps) {
               ))}
             </nav>
 
-            <div className="mt-auto space-y-3">
-              <div className="rounded-2xl bg-tint-soft px-4 py-3 text-xs leading-relaxed text-accent">
-                <b className="font-bold">В каталоге: {p.stationCount}</b>
-                <br />
-                <span className="text-muted">Цвет интерфейса подстраивается под играющую станцию</span>
+            <div className="mt-auto space-y-2.5 border-t border-line/70 pt-3.5">
+              <div className="flex items-center justify-between px-1.5 text-xs">
+                <span className="font-medium text-muted">В каталоге</span>
+                <span className="rounded-full bg-tint-soft px-2 py-0.5 text-[0.7rem] font-bold text-accent tnum">
+                  {p.stationCount}
+                </span>
               </div>
               <button
                 onClick={p.onAccount}
-                className="flex w-full items-center gap-3 rounded-2xl border border-[var(--air-card-border)] bg-[var(--air-card)] p-2.5 text-left transition hover:border-[var(--air-card-border-hover)] hover:bg-[var(--air-card-hover)] active:scale-[0.98]"
+                className="flex w-full items-center gap-3 rounded-2xl border border-[var(--air-card-border)] bg-[var(--air-card)] p-2.5 text-left shadow-[var(--air-spec)] transition hover:border-[var(--air-card-border-hover)] hover:bg-[var(--air-card-hover)] active:scale-[0.98]"
               >
-                <Avatar user={p.user} size={40} />
+                <Avatar user={p.user} size={38} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold">{p.user?.displayName ?? "Гость"}</span>
                   <span className="block truncate text-xs text-muted">{p.user ? `@${p.user.login}` : "Войти и синхронизировать"}</span>
                 </span>
-                <ChevronRight size={17} className="text-muted" />
+                <ChevronRight size={16} className="text-muted" />
               </button>
             </div>
           </div>

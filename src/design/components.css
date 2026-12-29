@@ -212,8 +212,15 @@
   .btn:active:not(:disabled) { transform: scale(0.96); }
   .btn:disabled { opacity: 0.42; cursor: not-allowed; }
   /* аудит №130: .btn-ink удалён — дубль .btn-tint */
-  .btn-tint { background: var(--tint); color: var(--tint-ink); }
-  .btn-tint:hover:not(:disabled) { filter: brightness(1.05) saturate(1.12); }
+  .btn-tint {
+    background: linear-gradient(180deg, color-mix(in oklab, var(--tint) 92%, #fff) 0%, var(--tint) 100%);
+    color: var(--tint-ink);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.35) inset, 0 8px 22px -8px color-mix(in oklab, var(--tint-strong) 70%, transparent);
+  }
+  .btn-tint:hover:not(:disabled) {
+    filter: brightness(1.04) saturate(1.1);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.42) inset, 0 12px 26px -8px color-mix(in oklab, var(--tint-strong) 82%, transparent);
+  }
   .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
   .btn-soft { background: var(--surface-2); color: var(--ink); }
@@ -321,35 +328,40 @@
     background: var(--air-card);
     border: 1px solid var(--air-card-border);
     border-radius: var(--r-card);
+    box-shadow: var(--air-spec), var(--air-shadow);
     transition: background-color 0.22s ease, border-color 0.2s ease, box-shadow 0.22s ease;
   }
-  /* В режиме динамического фона НЕ вешаем backdrop-filter на каждую из десятков карточек:
-     размывать уже плавный шейдер 30 раз за кадр бьёт по композитору GPU без визуальной пользы.
-     Полупрозрачное тонированное стекло + тонкий блик грани дают ту же воздушность при 60 FPS. */
-  :root[data-dynbg="on"] .card {
-    box-shadow: var(--air-spec);
-  }
   :root[data-dynbg="on"] .hero {
-    background: color-mix(in oklab, var(--hero-bg) 82%, transparent);
-    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.12) inset;
+    background:
+      radial-gradient(85% 95% at 100% 0%, oklch(0.86 0.14 var(--h) / 0.42), transparent 62%),
+      radial-gradient(70% 80% at 0% 100%, oklch(0.8 0.12 calc(var(--h) + 34) / 0.28), transparent 65%),
+      color-mix(in oklab, var(--hero-bg) 78%, transparent);
+    border: 1px solid color-mix(in oklab, var(--tint-strong) 26%, rgb(255 255 255 / 0.22));
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.28) inset, 0 24px 48px -22px rgb(0 0 0 / 0.25);
+  }
+  :root.dark[data-dynbg="on"] .hero {
+    background:
+      radial-gradient(85% 95% at 100% 0%, oklch(0.55 0.18 var(--h) / 0.36), transparent 62%),
+      radial-gradient(70% 80% at 0% 100%, oklch(0.45 0.16 calc(var(--h) + 38) / 0.28), transparent 65%),
+      color-mix(in oklab, var(--hero-bg) 76%, rgb(10 12 18 / 0.3));
+    border: 1px solid color-mix(in oklab, var(--tint) 24%, rgb(255 255 255 / 0.1));
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.14) inset, 0 28px 60px -22px rgb(0 0 0 / 0.65);
   }
   :root[data-dynbg="on"] .hero-soft {
     background: color-mix(in oklab, var(--hero-bg) 78%, transparent);
-    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.08) inset;
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.12) inset;
   }
-  /* Тихая минималистичная плитка станции/плейлиста (Minimal Air 09): лёгкий контур + воздух,
+  /* Тихая минималистичная плитка станции/плейлиста (Obsidian Glass): объём + верхний блик,
      без тяжёлого backdrop-filter на десятках карточек (60 FPS). */
   .tile-air {
     padding: 0.625rem 0.625rem 0.75rem;
     border-radius: calc(20px * var(--rs));
     background: var(--air-card);
     border: 1px solid var(--air-card-border);
+    box-shadow: var(--air-spec), var(--air-shadow);
     transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s var(--ease-out), box-shadow 0.2s ease;
   }
   .tile-air:active { transform: scale(0.985); }
-  :root[data-dynbg="on"] .tile-air {
-    box-shadow: var(--air-spec);
-  }
   .tile-air-compact {
     padding: 0.45rem 0.45rem 0.55rem;
     border-radius: calc(16px * var(--rs));
@@ -370,18 +382,20 @@
   :root.dark[data-dynbg="on"] .art:not([data-has-full]):not(.art-glass) {
     background: oklch(0.42 0.09 var(--h) / 0.5);
   }
-  .card-hover { transition: transform 0.2s var(--ease-out), border-color 0.18s ease, background-color 0.18s ease; }
+  .card-hover { transition: transform 0.2s var(--ease-out), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.2s ease; }
   .card-hover:active { transform: scale(0.985); }
   @media (hover: hover) and (pointer: fine) {
     .tile-air:hover {
       background: var(--air-card-hover);
       border-color: var(--air-card-border-hover);
-      transform: translateY(-2px);
+      box-shadow: var(--air-spec), var(--air-shadow-hover);
+      transform: translateY(-3px);
     }
     .card-hover:hover {
       transform: translateY(-2px);
       background: var(--air-card-hover);
       border-color: var(--air-card-border-hover);
+      box-shadow: var(--air-spec), var(--air-shadow-hover);
     }
   }
   .eyebrow { font-size: 0.75rem; letter-spacing: 0.12em; /* 12px — аудит №86 */ text-transform: uppercase; font-weight: 700; color: var(--muted); }
@@ -598,12 +612,31 @@
     border-color: rgb(255 255 255 / 0.14);
   }
 
-  /* крупная «цветная» карточка (главная, паки, плейлисты) */
-  /* Аудит v2 M4: в светлой теме тинт — акцент, а не сплошная заливка (хрома/2, насыщенность ниже) */
-  .hero { --h: var(--tint-h); --hero-bg: oklch(0.935 0.055 var(--h)); background: var(--hero-bg); color: oklch(0.22 0.045 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
-  :root.dark .hero { --hero-bg: oklch(0.3 0.09 var(--h)); color: oklch(0.96 0.03 var(--h)); }
-  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.962 0.028 var(--h)); background: var(--hero-bg); color: oklch(0.24 0.04 var(--h)); transition: background-color 0.55s ease, color 0.45s ease; }
-  :root.dark .hero-soft { --hero-bg: oklch(0.26 0.05 var(--h)); color: oklch(0.95 0.03 var(--h)); }
+  /* крупная «цветная» карточка (главная, паки, плейлисты) — многослойный свет вместо плоской заливки */
+  .hero {
+    --h: var(--tint-h);
+    --hero-bg: oklch(0.945 0.048 var(--h));
+    background:
+      radial-gradient(85% 95% at 100% 0%, oklch(0.88 0.13 var(--h) / 0.55), transparent 64%),
+      radial-gradient(70% 80% at 0% 100%, oklch(0.86 0.11 calc(var(--h) + 34) / 0.35), transparent 66%),
+      var(--hero-bg);
+    color: oklch(0.2 0.045 var(--h));
+    border: 1px solid oklch(0.75 0.08 var(--h) / 0.32);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.8) inset, 0 22px 48px -24px oklch(0.45 0.14 var(--h) / 0.32);
+    transition: background-color 0.45s ease, color 0.35s ease;
+  }
+  :root.dark .hero {
+    --hero-bg: oklch(0.22 0.065 var(--h));
+    background:
+      radial-gradient(85% 95% at 100% 0%, oklch(0.48 0.17 var(--h) / 0.48), transparent 64%),
+      radial-gradient(70% 80% at 0% 100%, oklch(0.38 0.15 calc(var(--h) + 38) / 0.36), transparent 66%),
+      var(--hero-bg);
+    color: oklch(0.96 0.025 var(--h));
+    border: 1px solid oklch(0.75 0.14 var(--h) / 0.22);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.14) inset, 0 28px 60px -24px rgb(0 0 0 / 0.72);
+  }
+  .hero-soft { --h: var(--tint-h); --hero-bg: oklch(0.962 0.028 var(--h)); background: var(--hero-bg); color: oklch(0.24 0.04 var(--h)); transition: background-color 0.45s ease, color 0.35s ease; }
+  :root.dark .hero-soft { --hero-bg: oklch(0.24 0.05 var(--h)); color: oklch(0.95 0.03 var(--h)); }
   .rings-bg { background: repeating-radial-gradient(circle at 100% 0%, transparent 0 22px, color-mix(in oklab, currentColor 9%, transparent) 22px 23px); }
 
   /* ------------------------- плеер: остров и сцена ------------------------- */
