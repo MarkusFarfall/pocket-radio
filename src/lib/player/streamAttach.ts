@@ -10,6 +10,7 @@ import { connectivity } from "../connectivity";
 import { isLanUrl, mixedContentRisk } from "../templates";
 import { RETRY_BACKOFF_MS } from "../net/backoff";
 import { describeHlsDetails } from "../mediaErrorText";
+import { warmPrerollIfNeeded } from "./prerollGuard";
 
 export function isHlsStream(st: Station): boolean {
   return st.kind === "hls" || /\.m3u8(\?|$)/i.test(st.url);
@@ -316,6 +317,10 @@ export class StreamSourceController {
         hls.attachMedia(a);
         if (st.kind !== "vod" && !ds) env.onStartHlsDvr();
       } else {
+        if (st.kind !== "vod") {
+          await warmPrerollIfNeeded(url);
+          if (my !== env.getToken()) return;
+        }
         a.src = url;
         a.load();
       }

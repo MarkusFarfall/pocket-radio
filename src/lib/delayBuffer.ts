@@ -1,4 +1,5 @@
 import { LiveBuffer } from "./player/liveBuffer";
+import { warmPrerollIfNeeded } from "./player/prerollGuard";
 
 /**
  * «Машина времени» прямого эфира (Live Radio DVR / Time-Shift Engine).
@@ -609,6 +610,8 @@ async function run(
       const probeTimeoutMs = attempt === urls.length - 1 ? 7000 : 4500;
       const probeTimer = window.setTimeout(() => probeAbort.abort(), probeTimeoutMs);
       try {
+        await warmPrerollIfNeeded(urls[attempt], probeAbort.signal);
+        if (stopped || probeAbort.signal.aborted) break;
         const res = await fetch(urls[attempt], { cache: "no-store", credentials: "omit", signal: probeAbort.signal });
         if (!res.ok || !res.body) throw new TypeError(String(res.status));
         // Дедлайн охватывает и чтение первых байтов после HTTP-заголовков.
@@ -714,6 +717,8 @@ async function run(
           request.signal.addEventListener("abort", onOuterAbort, { once: true });
           const attemptTimer = window.setTimeout(() => attemptCtl.abort(), 6500);
           try {
+            await warmPrerollIfNeeded(urls[candidateIdx], attemptCtl.signal);
+            if (stopped || request.signal.aborted || attemptCtl.signal.aborted) return;
             const res = await fetch(urls[candidateIdx], { cache: "no-store", credentials: "omit", signal: attemptCtl.signal });
             if (!res.ok || !res.body) throw new Error(String(res.status));
             const input = res.body.getReader();
