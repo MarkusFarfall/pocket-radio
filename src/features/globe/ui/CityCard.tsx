@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GlobeStation, Hub, PlayerStatus } from "../types";
 import { GENRES } from "../data/hubs";
 import { countryName, dayPart, flagEmoji, localTime, plural } from "../data/time";
@@ -64,12 +64,22 @@ export function CityCard(p: Props) {
   const { hub } = p;
   const lt = localTime(hub.tz, p.now);
   const part = dayPart(lt.h);
+  const [cityQ, setCityQ] = useState("");
+  useEffect(() => {
+    setCityQ("");
+  }, [hub.id]);
 
   const list = useMemo(() => {
     if (p.genre < 0) return p.stations;
     const bit = 1 << p.genre;
     return [...p.stations].sort((a, b) => ((b.mask & bit) ? 1 : 0) - ((a.mask & bit) ? 1 : 0));
   }, [p.stations, p.genre]);
+
+  const shownList = useMemo(() => {
+    const q = cityQ.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((s) => s.name.toLowerCase().includes(q) || (s.codec ?? "").toLowerCase().includes(q));
+  }, [list, cityQ]);
 
   const total = p.genre >= 0 ? hub.genres[p.genre] : Math.max(hub.count, p.stations.length);
   const playingNorm = p.nowPlayingId ? normId(p.nowPlayingId) : null;
@@ -240,12 +250,26 @@ export function CityCard(p: Props) {
       )}
 
       {/* ───────── лента эфиров города ───────── */}
-      <p className="shrink-0 px-5 pb-1.5 pt-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white/35">
-        Эфиры города
-      </p>
+      <div className="shrink-0 px-5 pb-1.5 pt-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/35">
+            Эфиры города
+          </p>
+          {list.length > 10 && (
+            <input
+              type="search"
+              value={cityQ}
+              onChange={(e) => setCityQ(e.target.value)}
+              placeholder="Фильтр станций…"
+              aria-label="Найти станцию в городе"
+              className="w-36 rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-1 text-[11px] text-white placeholder:text-white/35 outline-none focus:border-white/30"
+            />
+          )}
+        </div>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]">
         <ul className="space-y-1" aria-label="Станции города">
-          {list.map((s, i) => {
+          {shownList.map((s, i) => {
             const isCur = playingNorm != null && normId(s.id) === playingNorm;
             const saved = p.isSaved(s.id);
             const gdots = GENRES.filter((_, gi) => s.mask & (1 << gi));
@@ -290,8 +314,8 @@ export function CityCard(p: Props) {
 
                   <button
                     type="button"
-                    onClick={() => p.onStationInfo?.(s)}
-                    aria-label={`Подробнее: ${s.name}`}
+                    onClick={() => p.onPlay(s)}
+                    aria-label={isCur && p.status === "playing" ? `Пауза: ${s.name}` : `Слушать: ${s.name}`}
                     className="min-w-0 flex-1 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/70"
                   >
                     <span className="flex items-center gap-1.5">
@@ -303,7 +327,7 @@ export function CityCard(p: Props) {
                           <i />
                         </span>
                       )}
-                      {i === 0 && !p.loading && !isCur && (
+                      {i === 0 && !cityQ && !p.loading && !isCur && (
                         <span className="shrink-0 rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300/90">
                           топ
                         </span>
@@ -316,6 +340,21 @@ export function CityCard(p: Props) {
                       <span className="truncate">{[s.codec, s.bitrate ? `${s.bitrate} kbps` : null].filter(Boolean).join(" · ") || "живой поток"}</span>
                     </span>
                   </button>
+
+                  {p.onStationInfo && (
+                    <button
+                      type="button"
+                      onClick={() => p.onStationInfo?.(s)}
+                      aria-label={`Подробнее: ${s.name}`}
+                      title="О станции"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/35 transition-colors hover:bg-white/10 hover:text-white outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    >
+                      <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <circle cx="12" cy="12" r="9.5" />
+                        <path d="M12 16v-4M12 8h.01" />
+                      </svg>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -345,6 +384,11 @@ export function CityCard(p: Props) {
               </li>
             ))}
         </ul>
+        {!p.loading && list.length > 0 && shownList.length === 0 && (
+          <p className="px-4 py-6 text-center text-[13px] text-white/50">
+            По запросу «{cityQ}» станций не найдено.
+          </p>
+        )}
         {!p.loading && list.length === 0 && (
           <p className="px-4 py-7 text-center text-[13px] leading-relaxed text-white/50">
             Живых HTTPS-потоков в этом городе пока нет.

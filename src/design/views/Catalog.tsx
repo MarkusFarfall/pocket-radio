@@ -1,10 +1,12 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useCollapseOnScroll } from "../../lib/hooks";
-import { Activity, CheckSquare, Download, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, Loader2, Plus, Radio, SearchX, Shuffle, Trash2, Wand2, X } from "lucide-react";
+import { Activity, Check, CheckSquare, Download, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, Globe2, Grid3x3, Heart, HeartOff, LayoutGrid, List, ListPlus, Loader2, Pencil, Plus, Radio, SearchX, Shuffle, Trash2, Wand2, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import type { ViewProps } from "../contracts";
 import type { Playlist, Station } from "../types";
 import { player } from "../../lib/player";
+import { openPicker } from "../../lib/picker";
+import { stationToItem } from "../../lib/playlists";
 import { ConfirmDialog, Modal, toast } from "../ui/Modal";
 import { Chip, EmptyState, PageHeader, SearchInput, Segmented, Select } from "../ui/primitives";
 import { StationCompactCard, StationRow, StationTile } from "../ui/Station";
@@ -12,7 +14,7 @@ import { KIND_LABEL, plural } from "../util";
 import type { Found } from "../../lib/radiobrowser";
 import type { Draft, StationFolder } from "../../lib/types";
 import { safeStorage } from "../../lib/safeStorage";
-import { createStationFolder, deleteStationFolder, foldStations } from "../../lib/db";
+import { createStationFolder, deleteStationFolder, foldStations, renameStationFolder } from "../../lib/db";
 
 type CatalogViewMode = "grid" | "compact" | "list";
 const PAGE_SIZE_BY_VIEW: Record<CatalogViewMode, number> = { grid: 48, compact: 60, list: 48 };
@@ -101,8 +103,10 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const [favOnly, setFavOnly] = useState(false);
   /** Скрыть станции, которые при последней проверке не ответили. */
   const [hideDead, setHideDead] = useState(false);
+  /** Показать только молчащие станции (удобно после проверки — сразу выбрать и удалить). */
+  const [onlyDead, setOnlyDead] = useState(false);
   /** Сколько фильтров сейчас включено (для бейджа «Фильтры» и строки сброса). */
-  const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead].filter(Boolean).length;
+  const activeFilterCount = [favOnly, !!val, !!folderFilter, hideDead, onlyDead].filter(Boolean).length;
   const { favCount, deadCount, stationById, searchIndex } = useMemo(() => {
     let fav = 0;
     let dead = 0;
@@ -119,15 +123,17 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const deferredQ = useDeferredValue(q);
   useEffect(() => {
     setVisibleCount(PAGE_SIZE_BY_VIEW[view]);
-  }, [view, sort, deferredQ, val, facet, favOnly, hideDead, folderFilter]);
+  }, [view, sort, deferredQ, val, facet, favOnly, hideDead, onlyDead, folderFilter]);
   const resetFilters = () => {
     setFavOnly(false);
     setVal(null);
     setFolderFilter(null);
     setHideDead(false);
+    setOnlyDead(false);
   };
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<StationFolder | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<{ id: string; name: string } | null>(null);
   // Аудит №16: когда локальный поиск пуст — автоматически ищем в мировом каталоге Radio Browser
   const [web, setWeb] = useState<{ phase: WebPhase; items: Found[]; error?: string }>({ phase: "idle", items: [] });
   const [webAdded, setWebAdded] = useState<Set<string>>(new Set());
@@ -135,7 +141,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
   const webQuery = useRef("");
 
   const facetList = useMemo(
-    () => (playlists?.length ? [...FACETS, { id: "group" as Facet, label: "Группа" }] : FACETS),
+    () => (playlists?.length ? [...FACETS, { id: "group" as Facet, label: "Плейлисты" }] : FACETS),
     [playlists]
   );
 
@@ -184,6 +190,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
         if (!words.every((w) => hay.includes(w))) return false;
       }
       if (favOnly && !s.favorite) return false;
+      if (onlyDead && (!s.health || s.health.ok)) return false;
       if (hideDead && s.health && !s.health.ok) return false;
       if (folderFilter && !(s.groupIds ?? []).includes(folderFilter)) return false;
       if (groupIds ? !groupIds.has(s.id) : val && !valuesOf(s, facet).includes(val)) return false;
@@ -219,7 +226,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
     );
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, searchIndex, deferredQ, val, facet, sort, favOnly, hideDead, playlists, folderFilter]);
+  }, [stations, searchIndex, deferredQ, val, facet, sort, favOnly, hideDead, onlyDead, playlists, folderFilter]);
 
   const visibleList = useMemo(() => list.slice(0, visibleCount), [list, visibleCount]);
   const hasMore = visibleList.length < list.length;
@@ -574,6 +581,18 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                   {val} <X size={12} />
                 </Chip>
               )}
+              {deadCount > 0 && (
+                <Chip
+                  active={onlyDead}
+                  onClick={() => {
+                    const next = !onlyDead;
+                    setOnlyDead(next);
+                    if (next) setHideDead(false);
+                  }}
+                >
+                  Молчащие <span className="opacity-70">{deadCount}</span>
+                </Chip>
+              )}
               {hideDead && (
                 <Chip active tint onClick={() => setHideDead(false)}>
                   Без молчащих <X size={12} />
@@ -590,9 +609,28 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                     <Segmented value={facet} onChange={(f) => { setFacet(f); setVal(null); }} options={facetList.map((f) => ({ id: f.id, label: f.label }))} className="min-w-max" />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Chip active={hideDead} onClick={() => setHideDead((v) => !v)}>
+                    <Chip
+                      active={hideDead}
+                      onClick={() => {
+                        const next = !hideDead;
+                        setHideDead(next);
+                        if (next) setOnlyDead(false);
+                      }}
+                    >
                       Скрыть молчащие {deadCount > 0 && <span className="opacity-70">{deadCount}</span>}
                     </Chip>
+                    {deadCount > 0 && (
+                      <Chip
+                        active={onlyDead}
+                        onClick={() => {
+                          const next = !onlyDead;
+                          setOnlyDead(next);
+                          if (next) setHideDead(false);
+                        }}
+                      >
+                        Только молчащие <span className="opacity-70">{deadCount}</span>
+                      </Chip>
+                    )}
                     {online && stations.length > 0 && (
                       <button
                         type="button"
@@ -604,7 +642,19 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                           try {
                             const { checkStations } = await import("../../lib/health");
                             const { done, bad } = await checkStations(stations, (prog) => setChecking({ done: prog.done, total: prog.total }));
-                            toast(`Проверено: ${done - bad} отвечают${bad ? `, ${bad} недоступно` : ""}`, bad ? "info" : "ok");
+                            toast(
+                              `Проверено: ${done - bad} отвечают${bad ? `, ${bad} недоступно` : ""}`,
+                              bad ? "info" : "ok",
+                              bad
+                                ? {
+                                    label: "Показать молчащие",
+                                    run: () => {
+                                      setHideDead(false);
+                                      setOnlyDead(true);
+                                    },
+                                  }
+                                : undefined
+                            );
                           } catch {
                             toast("Не удалось завершить проверку", "error");
                           } finally {
@@ -616,7 +666,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
                         {checking ? `Проверка ${checking.done}/${checking.total}` : "Проверить все"}
                       </button>
                     )}
-                    {facet === "group" && !playlists?.length && <span className="text-xs text-muted">Группы — это плейлисты: создайте их во вкладке «Плейлисты».</span>}
+                    {facet === "group" && !playlists?.length && <span className="text-xs text-muted">Создайте плейлисты во вкладке «Плейлисты», чтобы фильтровать станции по ним.</span>}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Chip active={!val} onClick={() => setVal(null)}>Все</Chip>
@@ -787,6 +837,24 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
             <Download size={16} /> <span className="hidden sm:inline">M3U</span>
           </button>
           <button
+            type="button"
+            className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
+            disabled={!picked.size}
+            onClick={() => {
+              const selected = stations.filter((s) => picked.has(s.id));
+              if (!selected.length) return;
+              openPicker({
+                items: selected.map(stationToItem),
+                suggest: activeFolder?.name ?? "Избранные станции",
+                cover: selected[0]?.logo,
+              });
+              exitSelect();
+            }}
+            aria-label="Добавить выбранные станции в плейлист"
+          >
+            <ListPlus size={16} /> <span className="hidden sm:inline">В плейлист</span>
+          </button>
+          <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
             disabled={!picked.size}
             onClick={() => setToFolderOpen(true)}
@@ -848,27 +916,77 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
             <p className="text-sm text-muted">Папок пока нет. Создайте папку, затем в режиме выбора нажмите «В папку».</p>
           ) : (
             <ul className="divide-y divide-line/60">
-              {folders.map((f) => (
-                <li key={f.id} className="flex items-center gap-3 py-2.5">
-                  <Folder size={16} className="shrink-0 text-tint" />
-                  <button
-                    type="button"
-                    className="min-w-0 flex-1 truncate text-left text-sm font-semibold"
-                    onClick={() => { setFolderFilter(f.id); setFoldersOpen(false); }}
-                  >
-                    {f.name} <span className="font-normal opacity-60">{folderCount(f.id)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="island-btn !h-9 !w-9 shrink-0 !text-bad sm:!h-8 sm:!w-8"
-                    aria-label={`Удалить папку ${f.name}`}
-                    title="Удалить папку (станции останутся в каталоге)"
-                    onClick={() => setConfirmDeleteFolder(f)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </li>
-              ))}
+              {folders.map((f) => {
+                const editing = renamingFolder?.id === f.id;
+                const commitRename = async () => {
+                  const nextName = renamingFolder?.name.trim() ?? "";
+                  setRenamingFolder(null);
+                  if (!nextName || nextName === f.name) return;
+                  try {
+                    await renameStationFolder(f.id, nextName);
+                    toast(`Папка переименована в «${nextName}»`, "ok");
+                  } catch {
+                    toast("Не удалось переименовать папку", "error");
+                  }
+                };
+                return (
+                  <li key={f.id} className="flex items-center gap-2 py-2.5">
+                    <Folder size={16} className="shrink-0 text-tint" />
+                    {editing ? (
+                      <>
+                        <input
+                          className="input h-9 min-w-0 flex-1 text-sm"
+                          value={renamingFolder.name}
+                          onChange={(e) => setRenamingFolder({ id: f.id, name: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void commitRename();
+                            if (e.key === "Escape") setRenamingFolder(null);
+                          }}
+                          maxLength={40}
+                          autoFocus
+                          aria-label="Новое название папки"
+                        />
+                        <button
+                          type="button"
+                          className="island-btn !h-9 !w-9 shrink-0 !text-ok sm:!h-8 sm:!w-8"
+                          aria-label="Сохранить название папки"
+                          onClick={() => void commitRename()}
+                        >
+                          <Check size={15} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 truncate text-left text-sm font-semibold"
+                          onClick={() => { setFolderFilter(f.id); setFoldersOpen(false); }}
+                        >
+                          {f.name} <span className="font-normal opacity-60">{folderCount(f.id)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="island-btn !h-9 !w-9 shrink-0 sm:!h-8 sm:!w-8"
+                          aria-label={`Переименовать папку ${f.name}`}
+                          title="Переименовать папку"
+                          onClick={() => setRenamingFolder({ id: f.id, name: f.name })}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="island-btn !h-9 !w-9 shrink-0 !text-bad sm:!h-8 sm:!w-8"
+                          aria-label={`Удалить папку ${f.name}`}
+                          title="Удалить папку (станции останутся в каталоге)"
+                          onClick={() => setConfirmDeleteFolder(f)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

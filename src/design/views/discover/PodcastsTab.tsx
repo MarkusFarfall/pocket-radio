@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, RotateCcw, ListPlus, Mic2, Play, Plus, Sparkles, WifiOff } from "lucide-react";
+import { ArrowLeft, Check, Download, RotateCcw, ListPlus, Mic2, Pause, Play, Plus, Sparkles, WifiOff } from "lucide-react";
 import { useOverlayStep } from "../../../lib/appHistory";
 import { gotoPlaylist, openPicker } from "../../../lib/picker";
 import { createPlaylist, deletePlaylist, listPlaylists } from "../../../lib/playlists";
@@ -7,7 +7,7 @@ import { episodeToItem, playEpisodes, searchEpisodes, showEpisodes, type Episode
 import { searchPodcasts, type Show } from "../../../lib/sources";
 import { Cover } from "../../ui/Cover";
 import { Modal, toast } from "../../ui/Modal";
-import { Chip, EmptyState, Field, SearchInput, Segmented, Select } from "../../ui/primitives";
+import { Chip, EmptyState, Eq, Field, SearchInput, Segmented, Select } from "../../ui/primitives";
 import { fmtClock, hueOf } from "../../util";
 import type { DiscoverProps } from "./types";
 
@@ -201,32 +201,54 @@ export function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
           ) : filteredEps.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted">Серии не найдены.</div>
           ) : (
-            filteredEps.map((e, i) => (
-              <div key={e.id} className="row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2.5 rise" style={{ ["--i" as string]: Math.min(i, 12) }}>
-                <button
-                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition active:scale-90"
-                  aria-label={`Слушать ${e.name}`}
-                  onClick={() => void playEpisodes(filteredEps, i)}
+            filteredEps.map((e, i) => {
+              const isCur = p.nowId === e.id;
+              const isPlaying = isCur && !!p.nowPlaying;
+              return (
+                <div
+                  key={e.id}
+                  className={`row-hover flex items-center gap-3 rounded-2xl px-2.5 py-2.5 rise ${isCur ? "bg-tint-soft" : ""}`}
+                  style={{ ["--i" as string]: Math.min(i, 12) }}
                 >
-                  <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[0.93rem] font-semibold">{e.name}</div>
-                  <div className="line-clamp-1 text-xs text-muted">{e.description || e.showName}</div>
+                  <button
+                    type="button"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-tint text-tint-ink transition active:scale-90"
+                    aria-label={isPlaying ? `Пауза: ${e.name}` : `Слушать ${e.name}`}
+                    onClick={() => void playEpisodes(filteredEps, i)}
+                  >
+                    {isPlaying ? <Pause size={15} fill="currentColor" strokeWidth={0} /> : <Play size={15} fill="currentColor" strokeWidth={0} className="ml-0.5" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className={`flex items-center gap-1.5 truncate text-[0.93rem] font-semibold ${isCur ? "text-tint" : ""}`}>
+                      <span className="truncate">{e.name}</span>
+                      {isPlaying && <Eq active />}
+                    </div>
+                    <div className="line-clamp-1 text-xs text-muted">{e.description || e.showName}</div>
+                  </div>
+                  <span className="hidden shrink-0 text-xs text-muted sm:block tnum">
+                    {[e.date ? new Date(e.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : "", e.seconds ? fmtClock(e.seconds) : ""].filter(Boolean).join(" · ")}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon btn-sm"
+                    aria-label="Скачать офлайн"
+                    title="Скачать офлайн"
+                    onClick={() => openPicker({ items: [episodeToItem(e)], suggest: show.name, cover: show.art, downloadAfterAdd: true })}
+                  >
+                    <Download size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon btn-sm"
+                    aria-label="Добавить в плейлист"
+                    title="Добавить в плейлист"
+                    onClick={() => openPicker({ items: [episodeToItem(e)], suggest: show.name, cover: show.art })}
+                  >
+                    <ListPlus size={16} />
+                  </button>
                 </div>
-                <span className="hidden shrink-0 text-xs text-muted sm:block tnum">
-                  {[e.date ? new Date(e.date).toLocaleDateString("ru", { day: "numeric", month: "short" }) : "", e.seconds ? fmtClock(e.seconds) : ""].filter(Boolean).join(" · ")}
-                </span>
-                <button
-                  className="btn btn-ghost btn-icon btn-sm"
-                  aria-label="Добавить в плейлист"
-                  title="Добавить в плейлист"
-                  onClick={() => openPicker({ items: [episodeToItem(e)], suggest: show.name, cover: show.art })}
-                >
-                  <ListPlus size={16} />
-                </button>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
         <Modal

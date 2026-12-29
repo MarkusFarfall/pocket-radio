@@ -387,6 +387,13 @@ export async function createStationFolder(name: string): Promise<StationFolder> 
   return folder;
 }
 
+export async function renameStationFolder(id: string, name: string): Promise<void> {
+  const clean = fixText(name).trim().slice(0, 40);
+  if (!clean) throw new Error("Пустое имя папки");
+  const folders = await getStationFolders();
+  await saveStationFolders(folders.map((f) => (f.id === id ? { ...f, name: clean } : f)));
+}
+
 /** Удалить папку и снять её id со всех станций (членство чистится, станции остаются). */
 export async function deleteStationFolder(id: string): Promise<void> {
   const folders = await getStationFolders();
