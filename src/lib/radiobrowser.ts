@@ -2,7 +2,6 @@ import type { Draft } from "./types";
 import { guessGenre } from "./genres";
 import { safeStorage } from "./safeStorage";
 import { readStale, writeStale } from "./net/staleCache";
-import { connectivity } from "./connectivity";
 
 /** Клиент открытого каталога https://www.radio-browser.info.
  *  Каскад доступности (docs/concept-first-search.md): L1 same-origin прокси →
@@ -151,7 +150,7 @@ async function raceMirrors<T>(path: string, signal?: AbortSignal): Promise<T> {
 /** GET-каскад: прокси → резервный origin → прямые зеркала → сохранённый каталог. */
 async function rbGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   const cacheKey = `rb.get:${path}`;
-  if (!connectivity.isOnline()) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
     const stale = readStale<T>(cacheKey);
     if (stale) {
       reportVia({ via: "кэш-офлайн", ms: 0, at: stale.ts });

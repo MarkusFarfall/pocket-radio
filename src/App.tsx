@@ -749,6 +749,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
 
   const onSurprise = useCallback(() => {
     const playShuffledLocal = (excludeId?: string) => {
+      if (!stations.length) return;
       const shuffledIds = player.shuffleQueue(stations);
       const ordered = excludeId && shuffledIds.length > 1
         ? [...shuffledIds.filter((id) => id !== excludeId), ...shuffledIds.filter((id) => id === excludeId)]
@@ -763,7 +764,8 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
       stations.find((s) => s.favorite) ??
       stations[0];
 
-    if (online) {
+    const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+    if (online || browserOnline) {
       setSurpriseBusy(true);
       toast("Ищем случайную станцию…", "info", undefined, "player-skip");
       void import("./lib/surprise").then((m) => m.surpriseFromCatalog(curHero?.id, curHero?.url))
@@ -771,16 +773,35 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
           void player.play(pick, queue, { sourceContext: { kind: "surprise", title: "Случайный эфир" } });
           toast(`Подключаем «${pick.name}»…`, "info", undefined, "player-skip");
         })
-        .catch(() => {
-          if (stations.length) {
-            playShuffledLocal(curHero?.id);
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "";
+          const isStaleChunk = /dynamically imported module|importing a module script|chunkloaderror|loading chunk/i.test(msg);
+          if (isStaleChunk) {
+            toast(
+              "Вышло обновление приложения — перезагрузите страницу",
+              "error",
+              { label: "Обновить", run: () => window.location.reload() },
+              "player-skip"
+            );
+          } else if (stations.length) {
+            toast(
+              "Не удалось загрузить случайную станцию из мирового каталога",
+              "error",
+              { label: "Из моих", run: () => playShuffledLocal(curHero?.id) },
+              "player-skip"
+            );
           } else {
             toast("Не удалось получить случайную станцию", "error", undefined, "player-skip");
           }
         })
         .finally(() => setSurpriseBusy(false));
     } else if (stations.length) {
-      playShuffledLocal(curHero?.id);
+      toast(
+        "Нет интернета — мировой каталог недоступен",
+        "info",
+        { label: "Из моих", run: () => playShuffledLocal(curHero?.id) },
+        "player-skip"
+      );
     } else {
       toast("Нет интернета — добавьте станции или включите эмбиент", "info");
     }
