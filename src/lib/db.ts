@@ -120,10 +120,26 @@ export async function copyGuestIntoCurrent(): Promise<number> {
     ]);
     await db.transaction("rw", [db.stations, db.sessions, db.events, db.tracks, db.settings, db.offline], async () => {
       await db.stations.bulkPut(stations);
-      await db.sessions.bulkPut(sessions);
-      await db.events.bulkPut(events);
-      await db.tracks.bulkPut(tracks);
-      await db.settings.bulkPut(settings);
+      if (sessions.length) {
+        const cleanSessions = sessions.map(({ id: _id, ...rest }) => rest);
+        await db.sessions.bulkAdd(cleanSessions);
+      }
+      if (events.length) {
+        const cleanEvents = events.map(({ id: _id, ...rest }) => rest);
+        await db.events.bulkAdd(cleanEvents);
+      }
+      if (tracks.length) {
+        const existingTrackKeys = new Set((await db.tracks.toArray()).map((t) => trackDocKey(t.title, t.artist)));
+        const freshTracks = tracks
+          .filter((t) => !existingTrackKeys.has(trackDocKey(t.title, t.artist)))
+          .map(({ id: _id, ...rest }) => rest);
+        if (freshTracks.length) await db.tracks.bulkAdd(freshTracks);
+      }
+      if (settings.length) {
+        const existingSettingKeys = new Set((await db.settings.toArray()).map((s) => s.key));
+        const freshSettings = settings.filter((s) => !existingSettingKeys.has(s.key));
+        if (freshSettings.length) await db.settings.bulkPut(freshSettings);
+      }
       await db.offline.bulkPut(offline);
     });
     // Cache API не входит в IndexedDB-транзакцию: копируем скачанное между областями профилей отдельно.
@@ -179,6 +195,7 @@ export function draftToStation(d: Draft, existing?: Station): Station {
   } catch {
     /* ignore */
   }
+  const rawCountry = (d.country ?? existing?.country ?? "").trim().toUpperCase();
   return {
     id,
     syncId: existing?.syncId ?? d.id ?? id,
@@ -188,6 +205,7 @@ export function draftToStation(d: Draft, existing?: Station): Station {
     genre: fixText(d.genre ?? existing?.genre ?? ""),
     mood: fixText(d.mood ?? existing?.mood ?? ""),
     city: fixText(d.city ?? existing?.city ?? ""),
+    ...(rawCountry ? { country: rawCountry.slice(0, 4) } : {}),
     tags: (d.tags ?? existing?.tags ?? []).map((t) => fixText(t).replace(/^#/, "")).filter(Boolean),
     // иконка — ключ SVG-глифа вида «g:piano»; пусто = подобрать по жанру
     icon: ((d.icon ?? existing?.icon ?? "") as string).startsWith("g:") ? (d.icon ?? existing?.icon ?? "") : "",
@@ -446,6 +464,7 @@ export async function setFavoriteMany(ids: string[], fav: boolean): Promise<void
 
 /** Работает и для станций, которых ещё нет в каталоге (предпросмотр из «Обзора»). */
 export async function toggleFavoriteAny(s: Station) {
+  if (s.id.startsWith("pli:") || s.id.startsWith("ambient:")) return false;
   const ex = (await db.stations.get(s.id)) ?? (await db.stations.filter((x) => x.url === s.url).first());
   if (ex) {
     await db.stations.update(ex.id, { favorite: !ex.favorite, updatedAt: Date.now(), syncId: ex.syncId ?? ex.id });

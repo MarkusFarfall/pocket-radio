@@ -13,21 +13,22 @@ import { addCalendarDays, dayStart, secondsInRange } from "./stats";
 export function secondsByHour(sessions: Session[], from: number, to: number): number[] {
   const buckets = new Array<number>(24).fill(0);
   for (const session of sessions) {
-    const start = Math.max(session.startedAt, from);
-    const end = Math.min(session.endedAt, to);
-    if (end <= start) continue;
     const played = Math.max(0, session.seconds);
     const span = session.endedAt - session.startedAt;
     if (span <= 0) {
       if (session.startedAt >= from && session.startedAt < to) buckets[new Date(session.startedAt).getHours()] += played;
       continue;
     }
+    const start = Math.max(session.startedAt, from);
+    const end = Math.min(session.endedAt, to);
+    if (end <= start) continue;
     const rate = played / span;
     let cursor = start;
     while (cursor < end) {
       const hourStart = new Date(cursor);
       hourStart.setMinutes(0, 0, 0);
-      const nextHour = hourStart.getTime() + 3600_000;
+      const rawNext = hourStart.getTime() + 3600_000;
+      const nextHour = rawNext > cursor ? rawNext : cursor + 3600_000;
       const sliceEnd = Math.min(end, nextHour);
       buckets[hourStart.getHours()] += (sliceEnd - cursor) * rate;
       cursor = sliceEnd;
@@ -40,21 +41,22 @@ export function secondsByHour(sessions: Session[], from: number, to: number): nu
 export function secondsByWeekday(sessions: Session[], from: number, to: number): number[] {
   const buckets = new Array<number>(7).fill(0);
   for (const session of sessions) {
-    const start = Math.max(session.startedAt, from);
-    const end = Math.min(session.endedAt, to);
-    if (end <= start) continue;
     const played = Math.max(0, session.seconds);
     const span = session.endedAt - session.startedAt;
     if (span <= 0) {
       if (session.startedAt >= from && session.startedAt < to) buckets[weekdayIndex(session.startedAt)] += played;
       continue;
     }
+    const start = Math.max(session.startedAt, from);
+    const end = Math.min(session.endedAt, to);
+    if (end <= start) continue;
     const rate = played / span;
     let cursor = start;
     while (cursor < end) {
       const day = new Date(cursor);
       day.setHours(0, 0, 0, 0);
-      const nextDay = addCalendarDays(day.getTime(), 1);
+      const rawNext = addCalendarDays(day.getTime(), 1);
+      const nextDay = rawNext > cursor ? rawNext : cursor + 86_400_000;
       const sliceEnd = Math.min(end, nextDay);
       buckets[weekdayIndex(cursor)] += (sliceEnd - cursor) * rate;
       cursor = sliceEnd;
@@ -67,9 +69,6 @@ export function secondsByWeekday(sessions: Session[], from: number, to: number):
 export function weeklyMatrix(sessions: Session[], from: number, to: number): number[][] {
   const matrix = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
   for (const session of sessions) {
-    const start = Math.max(session.startedAt, from);
-    const end = Math.min(session.endedAt, to);
-    if (end <= start) continue;
     const played = Math.max(0, session.seconds);
     const span = session.endedAt - session.startedAt;
     if (span <= 0) {
@@ -78,12 +77,16 @@ export function weeklyMatrix(sessions: Session[], from: number, to: number): num
       }
       continue;
     }
+    const start = Math.max(session.startedAt, from);
+    const end = Math.min(session.endedAt, to);
+    if (end <= start) continue;
     const rate = played / span;
     let cursor = start;
     while (cursor < end) {
       const hourStart = new Date(cursor);
       hourStart.setMinutes(0, 0, 0);
-      const nextHour = hourStart.getTime() + 3600_000;
+      const rawNext = hourStart.getTime() + 3600_000;
+      const nextHour = rawNext > cursor ? rawNext : cursor + 3600_000;
       const sliceEnd = Math.min(end, nextHour);
       matrix[weekdayIndex(cursor)][hourStart.getHours()] += (sliceEnd - cursor) * rate;
       cursor = sliceEnd;

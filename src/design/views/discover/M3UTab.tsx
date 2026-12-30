@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Link2, ListPlus, Loader2, Pause, Play, Plus, Shuffle, WifiOff } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Draft } from "../../types";
@@ -46,6 +46,8 @@ export function M3U(p: DiscoverProps) {
     return () => ctl.abort();
   }, [p.online]);
 
+  const openSeqRef = useRef(0);
+
   if (!p.online) return <EmptyState icon={WifiOff} title="Плейлисты недоступны без сети" text="Импортированные ранее станции остаются в каталоге." />;
 
   const matching = catalogs.filter(
@@ -54,15 +56,18 @@ export function M3U(p: DiscoverProps) {
   const filtered = matching.slice(0, limit);
 
   const openCatalog = async (c: PlaylistInfo) => {
+    const seq = ++openSeqRef.current;
     setBusyId(c.id);
     try {
       const items = await fetchPlaylist(c.url);
+      if (seq !== openSeqRef.current) return;
       setInnerQ("");
       setOpened({ info: c, items });
     } catch (e) {
+      if (seq !== openSeqRef.current) return;
       toast((e as Error).message || "Не удалось загрузить M3U-список", "error");
     } finally {
-      setBusyId(null);
+      if (seq === openSeqRef.current) setBusyId(null);
     }
   };
 
@@ -70,8 +75,8 @@ export function M3U(p: DiscoverProps) {
     if (!url.trim() || importingUrl) return;
     setImportingUrl(true);
     try {
-      await importUrl(url.trim());
-      setUrl("");
+      const ok = await importUrl(url.trim());
+      if (ok) setUrl("");
     } finally {
       setImportingUrl(false);
     }
@@ -276,7 +281,7 @@ export function M3U(p: DiscoverProps) {
               ) : (
                 <div className="divide-y divide-line/60">
                   {shown.map((d, idx) => (
-                    <DraftRow key={(d.url || "") + idx} d={d} p={p} list={shown.slice(0, 80)} sourceTitle={opened.info.name} i={idx} />
+                    <DraftRow key={(d.url || "") + idx} d={d} p={p} list={shown} sourceTitle={opened.info.name} i={idx} />
                   ))}
                 </div>
               )}

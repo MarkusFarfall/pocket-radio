@@ -126,6 +126,7 @@ let mbChain: Promise<unknown> = Promise.resolve();
 let mbLastAt = 0;
 
 function sleep(ms: number, signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -162,24 +163,26 @@ function mbJson<T>(url: string, signal?: AbortSignal): Promise<T> {
       if (wait > 0) await sleep(wait, signal);
       mbLastAt = Date.now();
       const gate = timedSignal(signal);
+      let shouldRetry503 = false;
       try {
         const response = await fetch(url, { headers: { Accept: "application/json" }, signal: gate.signal });
         if (response.status === 503 || response.status === 429) {
           lastError = new Error("MusicBrainz перегружен");
-          gate.done();
-          await sleep(1_200 * (attempt + 1), signal);
-          continue;
-        }
-        if (!response.ok) {
-          gate.done();
+          shouldRetry503 = true;
+        } else if (!response.ok) {
           throw new Error(`MusicBrainz ответил ${response.status}`);
+        } else {
+          return (await response.json()) as T;
         }
-        return (await response.json()) as T;
       } catch (error) {
-        gate.done();
         lastError = error;
         if (signal?.aborted) throw error;
         await sleep(900 * (attempt + 1), signal).catch(() => undefined);
+      } finally {
+        gate.done();
+      }
+      if (shouldRetry503) {
+        await sleep(1_200 * (attempt + 1), signal);
       }
     }
     throw lastError instanceof Error ? lastError : new Error("MusicBrainz недоступен");

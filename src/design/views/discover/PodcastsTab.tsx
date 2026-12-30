@@ -335,18 +335,18 @@ export function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
             </div>
           ))}
         </div>
-      ) : what === "shows" ? (
-        podErr && !loading ? (
-          <div className="card flex flex-wrap items-center gap-3 p-3.5 text-sm" role="alert">
-            <WifiOff size={18} className="shrink-0 text-bad" />
-            <div className="min-w-0 flex-1">
-              <b>Поиск не удался.</b> <span className="text-muted">{podErr}</span>
-            </div>
-            <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setPodNonce((n) => n + 1)}>
-              <RotateCcw size={14} /> Повторить
-            </button>
+      ) : podErr && !loading ? (
+        <div className="card flex flex-wrap items-center gap-3 p-3.5 text-sm" role="alert">
+          <WifiOff size={18} className="shrink-0 text-bad" />
+          <div className="min-w-0 flex-1">
+            <b>Поиск не удался.</b> <span className="text-muted">{podErr}</span>
           </div>
-        ) : shows.length === 0 ? (
+          <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={() => setPodNonce((n) => n + 1)}>
+            <RotateCcw size={14} /> Повторить
+          </button>
+        </div>
+      ) : what === "shows" ? (
+        shows.length === 0 ? (
           <EmptyState icon={Mic2} title="Подкасты не найдены" text="Попробуйте другое название или смените страну магазина." />
         ) : (
           <div className="grid grid-cols-2 gap-x-3.5 gap-y-4 sm:grid-cols-3 sm:gap-y-6 lg:grid-cols-5">

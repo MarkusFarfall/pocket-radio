@@ -145,11 +145,17 @@ let cached: Promise<HubIndex> | null = null;
  * fetch + HTTP-кэш + SW-кэш: одна копия на все точки использования.
  */
 export function loadHubs(): Promise<HubIndex> {
-  cached ??= fetch("/data/world-hubs.json")
-    .then((r) => {
-      if (!r.ok) throw new Error(`hubs ${r.status}`);
-      return r.json() as Promise<RawSnapshot>;
-    })
-    .then((raw) => new HubIndex(raw));
+  if (!cached) {
+    cached = fetch("/data/world-hubs.json")
+      .then((r) => {
+        if (!r.ok) throw new Error(`hubs ${r.status}`);
+        return r.json() as Promise<RawSnapshot>;
+      })
+      .then((raw) => new HubIndex(raw))
+      .catch((err) => {
+        cached = null;
+        throw err;
+      });
+  }
   return cached;
 }

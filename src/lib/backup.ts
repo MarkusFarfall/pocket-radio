@@ -188,6 +188,7 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
       genre: typeof value.genre === "string" ? value.genre : undefined,
       mood: typeof value.mood === "string" ? value.mood : undefined,
       city: typeof value.city === "string" ? value.city : undefined,
+      country: typeof value.country === "string" ? value.country : undefined,
       tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === "string") : [],
       icon: typeof value.icon === "string" ? value.icon : undefined,
       logo: typeof value.logo === "string" ? value.logo : undefined,

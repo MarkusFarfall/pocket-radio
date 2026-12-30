@@ -89,4 +89,12 @@ export const savedHubsOf = (s: GlobeLibState): ReadonlySet<number> =>
   );
 
 /** Города, которые слушали на этой неделе. */
-export const weekHubsOf = (s: GlobeLibState): ReadonlySet<number> => toSet(s.week);
+export const weekHubsOf = (s: GlobeLibState): ReadonlySet<number> => {
+  const now = Date.now();
+  const out = new Set<number>();
+  for (const [id, ts] of Object.entries(s.week)) {
+    const hubId = Number(id);
+    if (Number.isFinite(hubId) && typeof ts === "number" && now - ts < WEEK_MS) out.add(hubId);
+  }
+  return out;
+};

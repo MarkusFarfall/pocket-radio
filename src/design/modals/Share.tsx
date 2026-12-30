@@ -376,7 +376,17 @@ export function QrScanModal({ open, onClose, onResult }: { open: boolean; onClos
       bodyClassName="flex flex-col"
       footer={
         <div className="flex gap-2">
-          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void fromFile(e.target.files?.[0])} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = "";
+              void fromFile(file);
+            }}
+          />
           <button
             className="btn btn-ghost flex-1"
             disabled={!Ctor}

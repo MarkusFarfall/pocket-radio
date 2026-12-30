@@ -558,7 +558,7 @@ export function PlaylistDetail({
                 [
                   ["all", "Все", pl.items.length],
                   ["offline", "Офлайн", off],
-                  ["not_offline", "Не скачаны", pl.items.length - off - missingLocals.length],
+                  ["not_offline", "Не скачаны", pl.items.length - off],
                   ["local", "С устройства", pl.items.filter((i) => isLocalItem(i)).length],
                   ["other_device", "На др. устройстве", missingLocals.length],
                   ["stream", "Радиопотоки", pl.items.filter((i) => !isLocalItem(i) && i.kind !== "vod").length],

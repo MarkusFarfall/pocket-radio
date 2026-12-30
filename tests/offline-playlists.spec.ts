@@ -143,8 +143,9 @@ async function openFixtureAlbum(page: Page) {
   await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
-  await page.getByRole("button", { name: /Fixture jazz album/ }).waitFor({ state: "visible", timeout: 30_000 });
-  await page.getByRole("button", { name: /Fixture jazz album/ }).click();
+  const openBtn = page.getByRole("button", { name: "Открыть релиз «Fixture jazz album»" });
+  await openBtn.waitFor({ state: "visible", timeout: 30_000 });
+  await openBtn.click();
   await expect(page.getByRole("button", { name: "Выбрать треки", exact: true })).toBeVisible();
 }
 

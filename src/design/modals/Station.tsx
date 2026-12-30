@@ -416,7 +416,7 @@ export function StationMenu({
   );
 
   const isAmbient = !!s?.id.startsWith("ambient:");
-  const isLocalFile = !!s?.url.startsWith("file://");
+  const isLocalFile = !!s && (s.url.startsWith("file://") || s.url.startsWith("https://local.pocket-radio.invalid/") || s.url.startsWith("blob:"));
 
   return (
     <Modal open={!!station} onClose={onClose} size="sm" title={s?.name} eyebrow={s ? [s.genre, s.city].filter(Boolean).join(" · ") || undefined : undefined}>

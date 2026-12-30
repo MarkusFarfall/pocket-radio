@@ -287,6 +287,7 @@ export function InfiniteFeed({
 
         if (res.allFailed) {
           if (reset) {
+            setItems([]);
             setFeedLoadError(true);
           } else {
             setAppendError(true);

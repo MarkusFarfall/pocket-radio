@@ -424,7 +424,7 @@ export async function searchRelease(artist: string, title: string, signal?: Abor
         const artistScore = tokenScore(artistHay, artistTokens);
         if (meta.creator) item.album.creator = meta.creator;
         if (artistScore >= 0.5) {
-          item.album.exact = item.album.exact || tokenScore(normalizeSearchText(titleHayOf(meta.title, meta.album)), titleTokens) >= 0.5;
+          item.exact = item.exact || tokenScore(normalizeSearchText(titleHayOf(meta.title, meta.album)), titleTokens) >= 0.5;
           item.score += 0.1;
         }
       } catch {
@@ -1259,7 +1259,7 @@ export async function zipAudioMembers(id: string, zip: string, signal?: AbortSig
   if (!r.ok && r.status !== 206) throw new Error(`ZIP-каталог недоступен (${r.status})`);
   const tail = new Uint8Array(await r.arrayBuffer());
   const eocd = findSignature(tail, [0x50, 0x4b, 0x05, 0x06], 22);
-  if (!eocd) return [];
+  if (eocd === null) return [];
   const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
   let entries = view.getUint16(eocd + 10, true);
   let cdSize = view.getUint32(eocd + 12, true);
@@ -1267,7 +1267,7 @@ export async function zipAudioMembers(id: string, zip: string, signal?: AbortSig
   // ZIP64 (число записей/размер не влезли в 16/32 бита): ищем локатор → экстремальный дескриптор
   if (entries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
     const locator = findSignature(tail, [0x50, 0x4b, 0x06, 0x07], 20);
-    if (locator) {
+    if (locator !== null) {
       const zip64Size = Number(view.getBigUint64(locator + 8, true));
       if (zip64Size <= tail.length - locator - 20) {
         const rec = locator + 20 + zip64Size - 56;
@@ -1304,9 +1304,10 @@ export async function zipAudioMembers(id: string, zip: string, signal?: AbortSig
   return out;
 }
 
-/** Сигнатура в хвосте буфера (поиск с конца для EOCD, с начала — для остальных). */
-function findSignature(buf: Uint8Array, sig: number[], minOffset: number): number | null {
-  outer: for (let i = buf.length - sig.length; i >= minOffset; i--) {
+/** Сигнатура в хвосте буфера с гарантией, что после совпадения остаётся не меньше minTail байт. */
+function findSignature(buf: Uint8Array, sig: number[], minTail: number): number | null {
+  const start = buf.length - Math.max(sig.length, minTail);
+  outer: for (let i = start; i >= 0; i--) {
     for (let j = 0; j < sig.length; j++) if (buf[i + j] !== sig[j]) continue outer;
     return i;
   }
@@ -1330,7 +1331,8 @@ async function zipAlbumTracks(
     try {
       const members = await zipAudioMembers(id, zip.name, signal);
       return members.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    } catch {
+    } catch (err) {
+      if (signal?.aborted) throw err;
       return [];
     }
   });
@@ -1371,28 +1373,46 @@ export async function albumTracks(
   signal?: AbortSignal,
   hint?: Pick<Album, "title" | "creator" | "year">,
 ): Promise<AlbumContents> {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const cached = albumTracksCache.get(id);
   if (cached) {
     albumTracksCache.delete(id);
     albumTracksCache.set(id, cached);
     return cached;
   }
-  const pending = inflightAlbumTracks.get(id);
-  if (pending) return pending;
-  const task = buildAlbumTracks(id, signal, hint)
-    .then((built) => {
-      if (albumTracksCache.size >= ALBUM_TRACKS_CACHE_LIMIT) {
-        const oldest = albumTracksCache.keys().next().value;
-        if (oldest !== undefined) albumTracksCache.delete(oldest);
+  let task = inflightAlbumTracks.get(id);
+  if (!task) {
+    // Не привязываем общий inflight-запрос к signal одного вызывающего, чтобы отмена A не сломала B
+    // и не закэшировала ложный пустой треклист на всю сессию.
+    task = buildAlbumTracks(id, undefined, hint)
+      .then((built) => {
+        if (albumTracksCache.size >= ALBUM_TRACKS_CACHE_LIMIT) {
+          const oldest = albumTracksCache.keys().next().value;
+          if (oldest !== undefined) albumTracksCache.delete(oldest);
+        }
+        albumTracksCache.set(id, built);
+        return built;
+      })
+      .finally(() => {
+        inflightAlbumTracks.delete(id);
+      });
+    inflightAlbumTracks.set(id, task);
+  }
+  if (!signal) return task;
+  return new Promise<AlbumContents>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    task!.then(
+      (res) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(res);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
       }
-      albumTracksCache.set(id, built);
-      return built;
-    })
-    .finally(() => {
-      inflightAlbumTracks.delete(id);
-    });
-  inflightAlbumTracks.set(id, task);
-  return task;
+    );
+  });
 }
 
 /** Тихий фоновый прогрев треклиста при наведении на карточку релиза на ПК. */

@@ -100,6 +100,7 @@ export class SevenZipStreamPlayer {
   private playingStarted = false;
   private endedFetching = false;
   private pumping = false;
+  private pumpErrors = 0;
 
   private cursor: number;
   private needSync = true;
@@ -363,9 +364,10 @@ export class SevenZipStreamPlayer {
         this.needSync = true;
         this.leftover = new Uint8Array(0);
       }
-      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
+      if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted || this.paused) return;
 
       if (decoded && decoded.duration > 0) {
+        this.pumpErrors = 0;
         const src = ctx.createBufferSource();
         src.buffer = decoded;
         src.connect(gain);
@@ -384,6 +386,9 @@ export class SevenZipStreamPlayer {
           this.anchorCtxTime = when;
           this.cb.onStatus("playing");
         }
+      } else if (this.endedFetching && !this.playingStarted) {
+        this.cb.onStatus("error", "Не удалось декодировать аудио из .7z");
+        return;
       }
 
       if (!this.endedFetching && !this.paused) {
@@ -392,9 +397,10 @@ export class SevenZipStreamPlayer {
       }
     } catch (e) {
       if (gen !== this.seekGen || this.destroyed || ctl.signal.aborted) return;
-      if (!this.playingStarted) {
+      this.pumpErrors++;
+      if (!this.playingStarted || this.pumpErrors >= 5) {
         this.cb.onStatus("error", (e as Error).message || "Ошибка потока .7z");
-      } else {
+      } else if (!this.paused) {
         this.loopTimer = window.setTimeout(() => void this.pump(), 1500);
       }
     } finally {

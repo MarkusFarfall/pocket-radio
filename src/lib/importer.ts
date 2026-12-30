@@ -46,7 +46,7 @@ export async function importText(text: string, filename = ""): Promise<boolean> 
     return false;
   }
   try {
-    if (filename.endsWith(".json") || t.startsWith("{") || t.startsWith("[")) {
+    if (filename.toLowerCase().endsWith(".json") || t.startsWith("{") || (t.startsWith("[") && !/^\[playlist\]/i.test(t))) {
       const r = await importJSON(t);
       // Импорт из файла — локальное изменение: отдаём его облаку следующей же синхронизацией.
       markSyncAll();

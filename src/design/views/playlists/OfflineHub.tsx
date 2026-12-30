@@ -271,7 +271,7 @@ export function OfflineHub({
     const stationsList = ordered.map((t) => {
       const rawId = t.station.id.startsWith("pli:") ? t.station.id.slice(4) : t.station.id;
       const savedPos = prog.get(rawId);
-      return savedPos ? { ...t.station, lastPosition: savedPos } : t.station;
+      return savedPos ? { ...t.station, resumePos: savedPos } : t.station;
     });
     const start = (startTrack && stationsList.find((s) => s.id === startTrack.station.id)) || stationsList[0];
     player.pin(stationsList);

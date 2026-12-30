@@ -338,7 +338,9 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
       onLongPress: h.longPress,
     };
   };
-  const ids = [...picked];
+  const visibleIdSet = useMemo(() => new Set(list.map((s) => s.id)), [list]);
+  const ids = useMemo(() => [...picked].filter((id) => visibleIdSet.has(id)), [picked, visibleIdSet]);
+  const allVisiblePicked = list.length > 0 && list.every((s) => picked.has(s.id));
   const exitSelect = () => {
     setSelecting(false);
     setPicked(new Set());
@@ -803,17 +805,17 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
         style={{ transitionTimingFunction: "var(--spring)" }}
       >
         <div className={cn("island flex max-w-full items-center gap-1 overflow-x-auto p-2 pl-4 no-scrollbar", selecting ? "pointer-events-auto" : "pointer-events-none")}>
-          <span className="mr-2 whitespace-nowrap text-sm font-bold tnum">Выбрано: {picked.size}</span>
+          <span className="mr-2 whitespace-nowrap text-sm font-bold tnum">Выбрано: {ids.length}</span>
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold"
-            aria-label={picked.size >= list.length && list.length > 0 ? "Снять выбор со всех" : "Выбрать все станции из списка"}
-            onClick={() => setPicked(picked.size >= list.length ? new Set() : new Set(list.map((s) => s.id)))}
+            aria-label={allVisiblePicked ? "Снять выбор со всех" : "Выбрать все станции из списка"}
+            onClick={() => setPicked(allVisiblePicked ? new Set() : new Set(list.map((s) => s.id)))}
           >
-            <CheckSquare size={16} /> <span className="hidden sm:inline">{picked.size >= list.length && list.length > 0 ? "Снять все" : "Выбрать все"}</span>
+            <CheckSquare size={16} /> <span className="hidden sm:inline">{allVisiblePicked ? "Снять все" : "Выбрать все"}</span>
           </button>
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
-            disabled={!picked.size}
+            disabled={!ids.length}
             onClick={() => {
               // аудит №104: тост уже показывает handleFavMany — здесь дубликат убран
               p.onFavMany(ids, true);
@@ -821,27 +823,27 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
           >
             <Heart size={16} /> <span className="hidden sm:inline">В избранное</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={() => p.onFavMany(ids, false)}>
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!ids.length} onClick={() => p.onFavMany(ids, false)}>
             <HeartOff size={16} /> <span className="hidden sm:inline">Убрать</span>
           </button>
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
-            disabled={!picked.size || !online || !!checking}
+            disabled={!ids.length || !online || !!checking}
             aria-label="Проверить доступность станций"
             onClick={() => void runSelectedCheck()}
           >
             {checking ? <Loader2 size={16} className="animate-spin" /> : <Activity size={16} />}
             <span className="hidden sm:inline">{checking ? `${checking.done}/${checking.total}` : "Проверить"}</span>
           </button>
-          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!picked.size} onClick={exportSelectedM3U} aria-label="Экспорт выбранных в M3U">
+          <button className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40" disabled={!ids.length} onClick={exportSelectedM3U} aria-label="Экспорт выбранных в M3U">
             <Download size={16} /> <span className="hidden sm:inline">M3U</span>
           </button>
           <button
             type="button"
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
-            disabled={!picked.size}
+            disabled={!ids.length}
             onClick={() => {
-              const selected = stations.filter((s) => picked.has(s.id));
+              const selected = list.filter((s) => picked.has(s.id));
               if (!selected.length) return;
               openPicker({
                 items: selected.map(stationToItem),
@@ -856,7 +858,7 @@ export const Catalog = memo(function Catalog(p: CatalogProps) {
           </button>
           <button
             className="island-btn !w-auto gap-1.5 px-3 text-sm font-semibold disabled:opacity-40"
-            disabled={!picked.size}
+            disabled={!ids.length}
             onClick={() => setToFolderOpen(true)}
             aria-label="Положить выбранные станции в папку"
           >

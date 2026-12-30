@@ -286,7 +286,10 @@ export function parsePlaylistShare(text: string): SharedPlaylistPayload | null {
       const raw = p.i[idx] as { t?: unknown; u?: unknown; k?: unknown; s?: unknown; g?: unknown; d?: unknown; l?: unknown } | null;
       if (!raw || typeof raw.u !== "string" || !validUrl(raw.u)) continue;
       const url = normalizeUrl(raw.u);
-      const kind: StreamKind = raw.k === "http" || raw.k === "hls" || raw.k === "vod" ? raw.k : guessKind(url);
+      const kind: StreamKind =
+        raw.k === "http" || raw.k === "icecast" || raw.k === "shoutcast" || raw.k === "hls" || raw.k === "lan" || raw.k === "vod"
+          ? raw.k
+          : guessKind(url);
       items.push({
         id: `sh-${idx}-${Math.random().toString(36).slice(2, 8)}`,
         title: typeof raw.t === "string" && raw.t.trim() ? raw.t.trim().slice(0, 160) : url,
@@ -315,8 +318,8 @@ export function parseShare(text: string): Draft | null {
     const m = text.match(/#add=([A-Za-z0-9_-]+)/) ?? text.match(/^add=([A-Za-z0-9_-]+)/);
     if (m) {
       const p = JSON.parse(b64d(m[1]));
-      if (!p.u) return null;
-      return { name: p.n, url: p.u, kind: p.k, genre: p.g, mood: p.m, city: p.c, tags: p.t, icon: p.i, note: p.o, bitrate: p.b };
+      if (!p || typeof p.u !== "string" || !validUrl(p.u)) return null;
+      return { name: p.n, url: normalizeUrl(p.u), kind: p.k, genre: p.g, mood: p.m, city: p.c, tags: p.t, icon: p.i, note: p.o, bitrate: p.b };
     }
     const t = text.trim();
     if (validUrl(t)) return { url: normalizeUrl(t), kind: guessKind(normalizeUrl(t)) };
