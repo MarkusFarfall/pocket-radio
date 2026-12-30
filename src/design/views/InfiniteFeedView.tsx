@@ -53,7 +53,7 @@ import {
 import { gotoPlaylist, openPicker } from "../../lib/picker";
 import { player } from "../../lib/player";
 import { itemStationId, itemToStation } from "../../lib/playlistModel";
-import { createPlaylist, quickSaveOffline, useItemQuickDownload } from "../../lib/playlists";
+import { createPlaylist, listPlaylists, quickSaveOffline, useItemQuickDownload } from "../../lib/playlists";
 import { episodeToItem, playEpisodes, showEpisodes, type Episode } from "../../lib/podcasts";
 import type { Show } from "../../lib/sources";
 import { cn } from "../../utils/cn";
@@ -424,14 +424,15 @@ export function InfiniteFeed({
   }, [debouncedQ, category]);
 
   const handlePlayEntry = useCallback(
-    (item: PlaylistItem) => {
+    (item: PlaylistItem, customQueue?: PlaylistItem[], customTitle?: string) => {
       const sid = itemStationId(item.id);
       const isCur = !!activeStation && (activeStation.id === sid || activeStation.id === item.id);
       if (isCur && playStatus && playStatus !== "idle" && playStatus !== "error") {
         player.toggle();
         return;
       }
-      playFeedQueue(playableQueue.length ? playableQueue : [item], item, feedContextTitle, false);
+      const q = customQueue?.length ? customQueue : playableQueue.length ? playableQueue : [item];
+      playFeedQueue(q, item, customTitle ?? feedContextTitle, false);
     },
     [activeStation, playStatus, playableQueue, feedContextTitle]
   );
@@ -484,6 +485,15 @@ export function InfiniteFeed({
   const subscribeOpenedShow = async () => {
     if (!openedShow) return;
     const { show, country: showCountry } = openedShow;
+    const existing = (await listPlaylists()).find((l) => l.follow?.showId === show.id);
+    if (existing) {
+      setOpenedShow(null);
+      toast(`Вы уже подписаны на «${show.name}»`, "info", {
+        label: "Открыть",
+        run: () => gotoPlaylist(existing.id),
+      });
+      return;
+    }
     const take = showSubCount === "all" ? showEps : showEps.slice(0, Number(showSubCount) || 10);
     const created = await createPlaylist(show.name, take.map(episodeToItem), {
       desc: show.artist,
@@ -1286,7 +1296,7 @@ export function InfiniteFeed({
                     className="btn btn-tint btn-pill"
                     onClick={() => {
                       if (albumCurrentTrack) {
-                        handlePlayEntry(albumCurrentTrack);
+                        handlePlayEntry(albumCurrentTrack, albumData.tracks, albumData.title);
                         return;
                       }
                       // Аудит №108: трек играет прямо в модалке релиза — остров плеера виден снизу
@@ -1343,7 +1353,7 @@ export function InfiniteFeed({
                         <button
                           type="button"
                           onClick={() => {
-                            if (trCur) handlePlayEntry(tr);
+                            if (trCur) handlePlayEntry(tr, albumData.tracks, albumData.title);
                             else playFeedQueue(albumData.tracks, tr, albumData.title, false);
                           }}
                           className="flex min-w-0 flex-1 items-center gap-3 text-left"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, RotateCcw, Loader2, Shuffle, SlidersHorizontal, ThumbsUp, WifiOff, X } from "lucide-react";
 import { cn } from "../../../utils/cn";
 import type { Draft } from "../../types";
@@ -181,10 +181,23 @@ export function WebSearch(p: DiscoverProps) {
     };
   }, [p.online, src, q, tag, country, lang, codec, bitrate, order, nonce]);
 
+  const loadMoreCtlRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    loadMoreCtlRef.current?.abort();
+    loadMoreCtlRef.current = null;
+    return () => {
+      loadMoreCtlRef.current?.abort();
+      loadMoreCtlRef.current = null;
+    };
+  }, [p.online, src, q, tag, country, lang, codec, bitrate, order, nonce]);
+
   if (!p.online) return <EmptyState icon={WifiOff} title="Поиск недоступен без сети" text="Готовые паки, шаблоны и ваш каталог работают офлайн." />;
 
   const loadMore = async () => {
     if (src !== "rb" || more.busy || !more.hasMore) return;
+    loadMoreCtlRef.current?.abort();
+    const ctl = new AbortController();
+    loadMoreCtlRef.current = ctl;
     setMore((m) => ({ ...m, busy: true }));
     try {
       const page = await searchStationsPage({
@@ -197,13 +210,16 @@ export function WebSearch(p: DiscoverProps) {
         order,
         limit: 40,
         offset: more.offset,
+        signal: ctl.signal,
       });
+      if (ctl.signal.aborted) return;
       setRes((prev) => {
         const seen = new Set(prev.map((x) => normDraftUrl(x.url)));
         return [...prev, ...page.items.filter((x) => !seen.has(normDraftUrl(x.url)))];
       });
       setMore({ busy: false, hasMore: page.hasMore, offset: page.nextOffset });
     } catch {
+      if (ctl.signal.aborted) return;
       setMore((m) => ({ ...m, busy: false }));
       toast("Не удалось догрузить ещё станции", "error");
     }

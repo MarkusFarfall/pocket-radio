@@ -295,17 +295,21 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
     [online, inspect, clearArchiveSearch],
   );
 
+  const findTrackSeqRef = useRef(0);
+
   /** «Найти на Archive» у строки сохранённого трека: точный поиск релиза + режим привязки аудио. */
   const findForTrack = useCallback(
     async (t: SavedTrack) => {
+      const seq = ++findTrackSeqRef.current;
       const q = t.artist ? `${t.artist} ${t.title}` : t.title;
       if (!t.url && t.id !== undefined) setLinkingTrack(t);
       setQuery(q);
       archiveSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       await runSearch(q);
-      if (t.artist) {
+      if (t.artist && seq === findTrackSeqRef.current) {
         try {
           const rel = await searchRelease(t.artist, t.title);
+          if (seq !== findTrackSeqRef.current) return;
           if (rel.albums.length) {
             setAlbums((prev) => {
               const ids = new Set(prev.map((a) => a.id));

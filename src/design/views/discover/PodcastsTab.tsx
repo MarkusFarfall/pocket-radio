@@ -72,12 +72,14 @@ export function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
       setSubscribedId(null);
       return;
     }
+    let cancelled = false;
     // Аудит №20: если плейлист подписки уже есть — не предлагаем создавать второй
     void listPlaylists().then((lists) => {
+      if (cancelled) return;
       const existing = lists.find((l) => l.follow?.showId === show.id);
       setSubscribedId(existing?.id ?? null);
     }).catch(() => undefined);
-    if (!p.online) return;
+    if (!p.online) return () => { cancelled = true; };
     const ctl = new AbortController();
     setLoadingShow(true);
     setEpisodes([]);
@@ -92,7 +94,10 @@ export function Podcasts(p: DiscoverProps & { onOpenFeed?: () => void }) {
       .finally(() => {
         if (!ctl.signal.aborted) setLoadingShow(false);
       });
-    return () => ctl.abort();
+    return () => {
+      cancelled = true;
+      ctl.abort();
+    };
   }, [show, country, p.online]);
 
   if (!p.online) {

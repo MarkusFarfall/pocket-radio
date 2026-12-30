@@ -398,6 +398,7 @@ async function captureFromWebAudioTap(
   if (context.state !== "running") {
     try { await context.resume(); } catch { /* ignore */ }
   }
+  if (signal.aborted) return null;
   const sr = context.sampleRate;
   const targetFrames = Math.ceil(sr * durationSec);
   const collected = new Float32Array(targetFrames);
@@ -413,6 +414,7 @@ async function captureFromWebAudioTap(
     const cleanup = () => {
       if (done) return;
       done = true;
+      clearTimeout(captureTimer);
       signal.removeEventListener("abort", onAbort);
       try { node.disconnect(proc); } catch { /* ignore */ }
       try { proc.disconnect(); } catch { /* ignore */ }
@@ -423,6 +425,10 @@ async function captureFromWebAudioTap(
       cleanup();
       resolve(null);
     };
+    const captureTimer = window.setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, Math.ceil((durationSec + 6) * 1000));
     signal.addEventListener("abort", onAbort, { once: true });
 
     proc.onaudioprocess = (ev) => {
@@ -489,6 +495,7 @@ async function captureFromStreamRelay(
   const localAbort = new AbortController();
   const onOuterAbort = () => localAbort.abort();
   signal.addEventListener("abort", onOuterAbort, { once: true });
+  const relayTimer = window.setTimeout(() => localAbort.abort(), Math.ceil((durationSec + 8) * 1000));
 
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -500,7 +507,7 @@ async function captureFromStreamRelay(
     if (!res.ok || !res.body) return null;
     contentType = res.headers.get("content-type") || "audio/mpeg";
     const reader = res.body.getReader();
-    while (!signal.aborted) {
+    while (!signal.aborted && !localAbort.signal.aborted) {
       const elapsed = (performance.now() - startedAt) / 1000;
       if (elapsed >= durationSec && total >= 24_000) {
         try { await reader.cancel(); } catch { /* ignore */ }
@@ -522,6 +529,7 @@ async function captureFromStreamRelay(
   } catch {
     if (signal.aborted) return null;
   } finally {
+    clearTimeout(relayTimer);
     signal.removeEventListener("abort", onOuterAbort);
     localAbort.abort();
   }

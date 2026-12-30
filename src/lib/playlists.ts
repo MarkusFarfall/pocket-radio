@@ -698,10 +698,11 @@ export async function refreshFollow(
 
   if (opts.honorAutoDownload && !opts.dataSaver && fresh.length > 0 && (autoDlMode === "latest-1" || autoDlMode === "latest-3")) {
     const cap = autoDlMode === "latest-3" ? 3 : 1;
+    const scopeDb = activeDbName();
     for (const item of fresh.slice(0, cap)) {
       if (!quickProgress.has(item.id)) {
         quickProgress.set(item.id, 0);
-        quickQueue.push({ item, playlistId: p.id });
+        quickQueue.push({ item, playlistId: p.id, dbName: scopeDb });
       }
     }
     emitQuick();
@@ -772,7 +773,7 @@ export async function checkDuePodcastFollows(
 
 const quickProgress = new Map<string, number>(); // itemId -> 0..100 (в очереди / качается)
 const quickSubs = new Set<() => void>();
-const quickQueue: { item: PlaylistItem; playlistId: string }[] = [];
+const quickQueue: { item: PlaylistItem; playlistId: string; dbName: string }[] = [];
 let quickWorkerRunning = false;
 
 function emitQuick() {
@@ -816,7 +817,12 @@ async function runQuickWorker(): Promise<void> {
     }
     while (quickQueue.length > 0) {
       const next = quickQueue.shift()!;
-      const { item, playlistId } = next;
+      const { item, playlistId, dbName } = next;
+      if (activeDbName() !== dbName) {
+        quickProgress.delete(item.id);
+        emitQuick();
+        continue;
+      }
       if (!connectivity.isOnline()) {
         quickProgress.delete(item.id);
         emitQuick();
@@ -833,10 +839,12 @@ async function runQuickWorker(): Promise<void> {
             emitQuick();
           }
         });
-        toast(`«${item.title}» сохранено для офлайна`, "ok", {
-          label: "Открыть",
-          run: () => gotoPlaylist(playlistId),
-        });
+        if (activeDbName() === dbName) {
+          toast(`«${item.title}» сохранено для офлайна`, "ok", {
+            label: "Открыть",
+            run: () => gotoPlaylist(playlistId),
+          });
+        }
       } catch (e) {
         const err = e as Error;
         if (err.name === "QuotaExceededError") {
@@ -864,9 +872,12 @@ export async function quickSaveOffline(item: PlaylistItem, kind: "podcast" | "mu
     return;
   }
   if (quickProgress.has(item.id)) return;
+  const scopeDb = activeDbName();
 
   const off = new Set((await db.offline.toArray()).map((o) => o.stationId));
+  if (activeDbName() !== scopeDb) return;
   const pl = await ensureQuickOfflinePlaylist(kind, item.logo);
+  if (activeDbName() !== scopeDb) return;
   await addItems(pl.id, [item]);
 
   if (off.has(itemStationId(item.id))) {
@@ -879,7 +890,7 @@ export async function quickSaveOffline(item: PlaylistItem, kind: "podcast" | "mu
 
   quickProgress.set(item.id, 0);
   emitQuick();
-  quickQueue.push({ item, playlistId: pl.id });
+  quickQueue.push({ item, playlistId: pl.id, dbName: scopeDb });
   void runQuickWorker();
 }
 

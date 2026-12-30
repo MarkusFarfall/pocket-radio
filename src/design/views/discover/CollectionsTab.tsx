@@ -215,8 +215,22 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
     };
   }, [p.online, q, mode, src, col, showDirectTracks, retryNonce]);
 
+  const loadMoreCtlRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    loadMoreCtlRef.current?.abort();
+    loadMoreCtlRef.current = null;
+    setLoadingMore(false);
+    return () => {
+      loadMoreCtlRef.current?.abort();
+      loadMoreCtlRef.current = null;
+    };
+  }, [p.online, q, mode, src, col, showDirectTracks, retryNonce]);
+
   const loadMoreAlbums = async () => {
     if (loadingMore || !hasMore || showDirectTracks) return;
+    loadMoreCtlRef.current?.abort();
+    const ctl = new AbortController();
+    loadMoreCtlRef.current = ctl;
     const nextPage = pageNum + 1;
     setLoadingMore(true);
     try {
@@ -225,9 +239,10 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
       const scope = fallbackExpanded || mode === "all" ? "all" : "artist";
       const page = trimmed
         ? matchedGenre
-          ? await searchAlbums(matchedGenre.query, nextPage)
-          : await searchTextAlbums(trimmed, scope, nextPage)
-        : await searchAlbums(col.query, nextPage);
+          ? await searchAlbums(matchedGenre.query, nextPage, ctl.signal)
+          : await searchTextAlbums(trimmed, scope, nextPage, ctl.signal)
+        : await searchAlbums(col.query, nextPage, ctl.signal);
+      if (ctl.signal.aborted) return;
       setAlbums((prev) => {
         const seen = new Set(prev.map((x) => x.id));
         const extra = page.albums.filter((x) => !seen.has(x.id));
@@ -235,12 +250,11 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
       });
       setPageNum(nextPage);
       setHasMore(page.hasMore);
-      const ctl = new AbortController();
       fillAlbumMeta(page.albums, ctl.signal, patchAlbumMeta);
     } catch {
-      toast("Не удалось догрузить следующую страницу", "error");
+      if (!ctl.signal.aborted) toast("Не удалось догрузить следующую страницу", "error");
     } finally {
-      setLoadingMore(false);
+      if (loadMoreCtlRef.current === ctl) setLoadingMore(false);
     }
   };
 
@@ -285,7 +299,8 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
     } else if (sortBy === "year_asc") {
       copy.sort((a, b) => (parseInt(a.year, 10) || 9999) - (parseInt(b.year, 10) || 9999) || b.downloads - a.downloads);
     } else if (sortBy === "exact") {
-      copy.sort((a, b) => Number(Boolean(b.exact)) - Number(Boolean(a.exact)) || b.downloads - a.downloads);
+      const rank = (a: Album) => (a.exact ? 3 : a.match === "artist" ? 2 : a.match === "title" ? 1 : 0);
+      copy.sort((a, b) => rank(b) - rank(a) || b.downloads - a.downloads);
     }
     return copy;
   }, [albums, formatFilter, decadeFilter, sortBy]);
