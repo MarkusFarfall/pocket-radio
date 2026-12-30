@@ -266,8 +266,9 @@ class Resilience {
     if (this.recoverTimer) clearTimeout(this.recoverTimer);
     // даём связи «устояться», чтобы не прыгать туда-сюда
     this.recoverTimer = window.setTimeout(() => {
+      this.recoverTimer = null;
       const cur = player.getState().fallback;
-      if (connectivity.isOnline() && cur && !cur.manual) this.recovered();
+      if (connectivity.isOnline() && cur && !cur.manual && cur.since !== this.declinedSince) this.recovered();
     }, 1500);
   };
 
@@ -276,10 +277,10 @@ class Resilience {
   private async trouble(reason: Reason): Promise<void> {
     const s = player.getState();
     const st = s.station;
-    if (!st || s.fallback) return;
-    if (!(await needsInternet(st)) || this.busy) return;
+    if (!st || s.fallback || this.busy) return;
     this.busy = true;
     try {
+      if (!(await needsInternet(st))) return;
       const online = await connectivity.probe();
       const now = player.getState();
       if (now.station?.id !== st.id || now.fallback) return;
@@ -424,6 +425,11 @@ class Resilience {
     }
     if (settings.recovery === "stay") {
       // Остаёмся в офлайне: не отбираем выбранную музыку и не задаём вопросов.
+      connectivity.setFast(false);
+      if (this.recoverTimer) {
+        clearTimeout(this.recoverTimer);
+        this.recoverTimer = null;
+      }
       if (!outageDialogOpen) {
         this.continueOffline();
         toast("Связь вернулась — продолжаем офлайн", "info");
@@ -433,6 +439,10 @@ class Resilience {
     // «Спрашивать каждый раз».
     setOffer(null);
     connectivity.setFast(false);
+    if (this.recoverTimer) {
+      clearTimeout(this.recoverTimer);
+      this.recoverTimer = null;
+    }
     if (outageDialogOpen) {
       // Пользователь не трогал окно обрыва: продолжаем то, что прервалось, без второго вопроса.
       toast(`Связь вернулась — продолжаем «${orig.name}»`, "ok");
@@ -448,6 +458,10 @@ class Resilience {
     const state = player.getState();
     const fb = state.fallback;
     if (!fb) return;
+    if (this.recoverTimer) {
+      clearTimeout(this.recoverTimer);
+      this.recoverTimer = null;
+    }
     setOffer(null);
     setRecovery(null);
     connectivity.setFast(false);
@@ -511,6 +525,7 @@ class Resilience {
 
   dismissOffer() {
     setOffer(null);
+    if (connectivity.isOnline()) connectivity.setFast(false);
     const fb = player.getState().fallback;
     if (fb && fb.pendingChoice === true) {
       const next: FallbackInfo = { ...fb, pendingChoice: false, title: "Трансляция приостановлена" };
@@ -525,6 +540,10 @@ class Resilience {
 
   /** Продолжить выбранную офлайн-музыку. Предложение больше не повторяется до нового обрыва. */
   continueOffline() {
+    if (this.recoverTimer) {
+      clearTimeout(this.recoverTimer);
+      this.recoverTimer = null;
+    }
     const fb = player.getState().fallback;
     if (fb) this.declinedSince = fb.since;
     setRecovery(null);

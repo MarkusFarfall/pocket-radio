@@ -50,12 +50,17 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
       let headerBuf = Buffer.alloc(0);
       let headersParsed = false;
 
-      const onClientClose = () => {
-        try { sock.destroy(); } catch { /* ignore */ }
+      const finish = (ok: boolean) => {
+        cleanup();
         if (!settled) {
           settled = true;
-          resolve(true);
+          resolve(ok);
         }
+      };
+
+      const onClientClose = () => {
+        try { sock.destroy(); } catch { /* ignore */ }
+        finish(true);
       };
       const cleanup = () => {
         res.off("close", onClientClose);
@@ -63,12 +68,8 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
       res.once("close", onClientClose);
 
       const fail = () => {
-        cleanup();
-        if (!settled) {
-          settled = true;
-          try { sock.destroy(); } catch { /* ignore */ }
-          resolve(false);
-        }
+        try { sock.destroy(); } catch { /* ignore */ }
+        finish(false);
       };
 
       const writeWithBackpressure = (chunk: Buffer) => {
@@ -85,9 +86,9 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
       sock.setTimeout(8000, () => {
         if (!headersParsed) fail();
         else {
-          cleanup();
           try { sock.destroy(); } catch { /* ignore */ }
           if (!res.writableEnded) res.end();
+          finish(true);
         }
       });
 
@@ -138,13 +139,10 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
           return;
         }
         if (res.destroyed || res.writableEnded) {
-          cleanup();
-          settled = true;
           try { sock.destroy(); } catch { /* ignore */ }
-          resolve(true);
+          finish(true);
           return;
         }
-        settled = true;
         res.writeHead(200, {
           "Content-Type": contentType,
           "Cache-Control": "no-store",
@@ -152,10 +150,9 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
           "X-Accel-Buffering": "no",
         });
         if (headOnly) {
-          cleanup();
           try { sock.destroy(); } catch { /* ignore */ }
           res.end();
-          resolve(true);
+          finish(true);
           return;
         }
         const bodyRest = headerBuf.subarray(sepPos + sepLen);
@@ -166,15 +163,15 @@ function pipeLegacyIcyStream(target: URL, res: ServerResponse, headOnly = false)
       sock.on("end", () => {
         if (!headersParsed) fail();
         else {
-          cleanup();
           if (!res.writableEnded) res.end();
+          finish(true);
         }
       });
       sock.on("error", () => {
         if (!headersParsed) fail();
         else {
-          cleanup();
           if (!res.writableEnded) res.end();
+          finish(true);
         }
       });
     })();

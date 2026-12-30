@@ -1000,11 +1000,13 @@ class Engine {
     }
     if (this.state.isLive) {
       this.token++;
+      this.switching = false;
       this.audio.pause();
       this.teardownSource();
       this.set({ status: "paused", error: null });
       this.updateMediaSession();
     } else {
+      this.switching = false;
       this.audio.pause();
       if (this.state.status === "loading") this.set({ status: "paused", error: null });
     }
@@ -1104,6 +1106,7 @@ class Engine {
     this.interruptedWhilePlaying = false;
     if (this.state.fallback) this.fallbackStop?.(false);
     this.token++;
+    this.switching = false;
     void this.playStats.close();
     this.audio.pause();
     this.teardownSource();
@@ -1748,7 +1751,10 @@ class Engine {
     // Пока сети нет — не сжигаем попытки и дедлайн впустую; onRouteChange поднимет эфир при возврате связи.
     if (!connectivity.isOnline() && st.kind !== "lan" && !isLanUrl(st.url)) {
       this.live.cancel();
-      this.set({ status: "buffering" });
+      if (!this.canRefill()) {
+        this.bufferSince = this.bufferSince ?? Date.now();
+        this.set({ status: "buffering" });
+      }
       return true;
     }
     if (this.live.waiting) return true;
@@ -1830,7 +1836,8 @@ class Engine {
     if (status !== "playing" && status !== "loading" && status !== "buffering") return;
     this.routeChangedAt = Date.now();
     this.stream.delayHandle?.networkChanged();
-    if (status === "buffering" && !this.live.active && !this.stream.delayHandle) {
+    const needsDelayRefill = !!this.stream.delayHandle?.disconnected && !this.live.active;
+    if ((status === "buffering" && !this.live.active) || needsDelayRefill) {
       if (!this.retryLive(station, this.token, true)) this.fail("Не удалось восстановить эфир", this.token);
     }
     this.live.expedite();

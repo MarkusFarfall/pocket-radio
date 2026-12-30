@@ -5,6 +5,7 @@ import { provider } from "./index";
 import type { AuthProvider, AuthUser, ResetInput } from "./types";
 import { clearAudioScope } from "../offline";
 import { clearPendingSyncKeys } from "../syncBus";
+import { stopSync } from "../sync";
 import { activateProfilePrefs } from "../syncPrefs";
 import { safeStorage } from "../safeStorage";
 
@@ -189,6 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    stopSync();
     await quiesce();
     await provider.signOut();
     clearPendingSyncKeys();
@@ -204,23 +206,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const u = userRef.current;
     if (!u) return;
     await quiesce();
+    await provider.deleteAccount(u.id, password);
+    stopSync();
     switchDb(null);
-    try {
-      await provider.deleteAccount(u.id, password);
-      await clearAudioScope(userDbName(u.id));
-      clearPendingSyncKeys();
-      activateProfilePrefs("guest", { removeScope: u.id });
-      safeStorage.removeItem(GUEST_KEY);
-      setPhase("auth");
-      setUser(null);
-      setGuest(false);
-    } catch (e) {
-      switchDb(u.id);
-      throw e;
-    }
+    await clearAudioScope(userDbName(u.id));
+    clearPendingSyncKeys();
+    activateProfilePrefs("guest", { removeScope: u.id });
+    safeStorage.removeItem(GUEST_KEY);
+    setPhase("auth");
+    setUser(null);
+    setGuest(false);
   }, []);
 
   const continueAsGuest = useCallback(() => {
+    stopSync();
     clearPendingSyncKeys();
     safeStorage.setItem(GUEST_KEY, "1");
     switchDb(null);

@@ -1,4 +1,5 @@
-import { currentUserId, getAccessToken, supabaseConfig } from "./auth/supabase";
+import { currentUserId, getAccessTokenStrict, supabaseConfig } from "./auth/supabase";
+import { AuthError } from "./auth/types";
 
 /**
  * Тонкий слой над REST Supabase — без SDK.
@@ -30,9 +31,19 @@ function classify(status: number, text: string): CloudError {
 }
 
 async function token(): Promise<string> {
-  const value = await getAccessToken();
-  if (!value) throw new CloudError("Войдите в облачный аккаунт", "auth", 401);
-  return value;
+  try {
+    const value = await getAccessTokenStrict();
+    if (!value) throw new CloudError("Войдите в облачный аккаунт", "auth", 401);
+    return value;
+  } catch (err) {
+    if (err instanceof CloudError) throw err;
+    if (err instanceof AuthError) {
+      if (err.code === "network") throw new CloudError(err.message, "network", 0);
+      if (err.code === "credentials") throw new CloudError(err.message, "auth", 401);
+      throw new CloudError(err.message, "server", 503);
+    }
+    throw new CloudError("Нет соединения с сервером аккаунтов", "network", 0);
+  }
 }
 
 export interface CloudRequest {

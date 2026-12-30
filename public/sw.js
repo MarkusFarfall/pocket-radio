@@ -23,10 +23,14 @@ async function imageStrategy(req) {
     const res = await fetch(req);
     if (res && (res.ok || (res.type === "opaque" && req.mode !== "cors"))) {
       if (res.type !== "opaque" || !hit || hit.type === "opaque") {
-        await cache.put(req, res.clone());
-        const keys = await cache.keys();
-        if (keys.length > IMG_LIMIT) {
-          await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
+        try {
+          await cache.put(req, res.clone());
+          const keys = await cache.keys();
+          if (keys.length > IMG_LIMIT) {
+            await Promise.all(keys.slice(0, keys.length - IMG_LIMIT).map((k) => cache.delete(k)));
+          }
+        } catch {
+          /* переполнение квоты не должно ломать показ обложек в онлайне */
         }
       }
     }
@@ -36,7 +40,7 @@ async function imageStrategy(req) {
   }
 }
 // v34: тяжёлые иконки для установки PWA (512 png) в precache не кладём — манифест тянет их сам при установке.
-const PRECACHE = ["./", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "logo-160.jpg"];
+const PRECACHE = ["./", "manifest-assets.json", "manifest.webmanifest", "favicon-32.png", "apple-touch-icon-180.png", "icon-192.png", "logo-160.jpg"].filter((u) => u !== "manifest-assets.json");
 
 // Список хешированных ассетов сборки инжектится билд-скриптом в dist/manifest-assets.json (аудит №3):
 // без него офлайн-перезагрузка после УСТАНОВКИ показывала белый экран — /assets/* попадали в кэш
@@ -89,6 +93,19 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isExpectedAssetMime(req, url, type) {
+  if (!type) return true;
+  const isHtml = type.includes("text/html");
+  if (req.destination === "script" || /\.m?js$/i.test(url.pathname)) return type.includes("javascript");
+  if (req.destination === "style" || /\.css$/i.test(url.pathname)) return type.includes("css");
+  if (req.destination === "image") return type.startsWith("image/");
+  if (req.destination === "font") return type.includes("font") || type.includes("octet-stream");
+  if (req.destination === "manifest" || /\.webmanifest$|\.json$/i.test(url.pathname)) return type.includes("json");
+  // SPA _redirects отдаёт 200 text/html на отсутствующие ассеты — не кэшируем HTML как статику.
+  if (isHtml && !/\.html?$/i.test(url.pathname) && url.pathname !== "/") return false;
+  return true;
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -108,7 +125,7 @@ self.addEventListener("fetch", (event) => {
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(SHELL).then((c) => c.put("./", copy)).catch(() => undefined);
+            event.waitUntil(caches.open(SHELL).then((c) => c.put("./", copy)).catch(() => undefined));
           }
           return res;
         })
@@ -127,22 +144,10 @@ self.addEventListener("fetch", (event) => {
       cache.match(req, { ignoreVary: true }).then((hit) => {
         const net = fetch(req)
           .then(async (res) => {
-            // Кэш не должен отравляться: 1) volatile-ответы (vite-dev /src/* без хэшей),
-            // 2) ответ не того типа (во время деплоя несуществующий чанк отдаёт HTML
-            // со статусом 404/200-SPA — закэшированный «HTML вместо JS» ломает вкладку
-            // навсегда, пока не сменится VERSION).
             const cc = (res?.headers.get("cache-control") ?? "").toLowerCase();
             const volatile = /no-cache|no-store|max-age\s*=\s*0/.test(cc);
             const type = (res?.headers.get("content-type") ?? "").toLowerCase();
-            const mimeOk =
-              !type ||
-              req.destination === "" ||
-              (req.destination === "script" && type.includes("javascript")) ||
-              (req.destination === "style" && type.includes("css")) ||
-              (req.destination === "image" && type.startsWith("image/")) ||
-              (req.destination === "font" && type.includes("font")) ||
-              (req.destination === "manifest" && type.includes("json")) ||
-              (/\.mjs$|\.js$/.test(url.pathname) ? type.includes("javascript") : true);
+            const mimeOk = isExpectedAssetMime(req, url, type);
             if (res && res.ok && !volatile && mimeOk) {
               try {
                 await cache.put(req, res.clone());
@@ -154,7 +159,11 @@ self.addEventListener("fetch", (event) => {
             return res;
           })
           .catch(() => hit || Response.error());
-        return hit || net;
+        if (hit) {
+          event.waitUntil(net);
+          return hit;
+        }
+        return net;
       })
     )
   );

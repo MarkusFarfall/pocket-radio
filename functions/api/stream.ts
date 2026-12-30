@@ -30,7 +30,7 @@ async function pipeLegacyIcyStream(target: URL): Promise<Response | null> {
 
   let socket: ReturnType<SocketsModule["connect"]>;
   try {
-    socket = sockets.connect({ hostname: target.hostname, port }, { secureTransport: isTls ? "on" : "start", allowHalfOpen: true });
+    socket = sockets.connect({ hostname: target.hostname, port }, { secureTransport: isTls ? "on" : "off", allowHalfOpen: true });
   } catch {
     return null;
   }
@@ -98,6 +98,14 @@ async function pipeLegacyIcyStream(target: URL): Promise<Response | null> {
   for (let i = 1; i < lines.length; i++) {
     const m = /^content-type\s*:\s*(.+)$/i.exec(lines[i]);
     if (m) contentType = m[1].trim();
+  }
+  if (isBlockedProxyType(contentType)) {
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore */
+    }
+    return null;
   }
   const bodyRest = headerBuf.subarray(sepPos + sepLen);
 
@@ -171,7 +179,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
     let warmed = false;
     if (wantSkipAd) {
       try {
-        const warmRes = await fetchWithGuardedRedirects(fetch, target, { headers });
+        const warmRes = await fetchWithGuardedRedirects(fetch, target, { headers, signal: AbortSignal.timeout(3_500) });
         if (warmRes.body) {
           const reader = warmRes.body.getReader();
           const deadline = Date.now() + 1_100;
@@ -198,7 +206,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
     }
 
     // Редиректы — вручную с перепроверкой каждого хопа общим guard'ом (аудит №6).
-    const upstream = await fetchWithGuardedRedirects(fetch, target, { headers });
+    const upstream = await fetchWithGuardedRedirects(fetch, target, { method: request.method, headers });
     const out: Record<string, string> = {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
@@ -217,6 +225,7 @@ export async function onRequest(context: { request: Request }): Promise<Response
       return new Response("not an audio resource", { status: 415, headers: { "content-type": "text/plain" } });
     }
     if (request.method === "HEAD" || !upstream.body) {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
       return new Response(null, { status: upstream.status, headers: out });
     }
     return new Response(upstream.body, { status: upstream.status, headers: out });

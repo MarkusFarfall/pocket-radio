@@ -55,8 +55,9 @@ function withCacheBuster(rawUrl: string): URL {
 }
 
 class Connectivity {
-  // До первой успешной проверки не выдаём браузерный флаг за подтверждённый доступ в интернет.
-  private online = false;
+  // На старте доверяем navigator.onLine, чтобы первые клики пользователя в первые 1-2с
+  // не получали ложный «Нет интернета» до завершения асинхронной пробы.
+  private online = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
   private fast = false;
   private listeners = new Set<() => void>();
   private routes = new Set<() => void>();
@@ -137,8 +138,14 @@ class Connectivity {
         timer = window.setTimeout(() => resolve(false), 8000);
       }),
     ]).then((online) => {
-      // Только победившая проверка меняет статус, включая тайм-аут.
-      if (version !== this.routeVersion) return this.online;
+      // Если во время пробы сеть сменилась/пропала — не отдаём устаревший online=true при offline.
+      if (version !== this.routeVersion) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          this.set(false);
+          return false;
+        }
+        return this.online;
+      }
       this.set(online);
       return online;
     }).finally(() => {

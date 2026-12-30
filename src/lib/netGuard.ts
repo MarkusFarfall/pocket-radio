@@ -179,9 +179,10 @@ export async function fetchWithGuardedRedirects(
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (!isProxyableUrl(current)) throw new Error("forbidden_redirect");
     const res = await fetchImpl(current.href, { ...init, redirect: "manual" });
-    if (res.status >= 301 && res.status <= 308) {
+    if (res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308) {
       const loc = res.headers.get("location");
       if (!loc) return res;
+      void res.body?.cancel().catch(() => undefined);
       let next: URL;
       try {
         next = new URL(loc, current);

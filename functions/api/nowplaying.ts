@@ -107,7 +107,8 @@ async function probeIcecast(origin: string, pathname: string): Promise<{ title: 
     const rawTitle = mount?.title || mount?.yp_currently_playing;
     if (!rawTitle) return null;
     if (mount?.artist && mount.artist.trim()) {
-      const title = rawTitle.replace(new RegExp(`^${mount.artist.trim()}\\s*-\\s*`), "").trim() || rawTitle;
+      const escaped = mount.artist.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const title = rawTitle.replace(new RegExp(`^${escaped}\\s*-\\s*`, "i"), "").trim() || rawTitle;
       return { artist: mount.artist.trim(), title };
     }
     return splitTitle(rawTitle);
@@ -147,19 +148,22 @@ async function probeShoutcast(origin: string): Promise<{ title: string; artist?:
 async function probeIcy(url: string): Promise<{ title: string; artist?: string } | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 7000);
+  let resBody: ReadableStream<Uint8Array> | null = null;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
     const res = await fetchWithGuardedRedirects(fetch, new URL(url), {
       headers: { "User-Agent": UA, "Icy-MetaData": "1", Accept: "*/*" },
       signal: ctl.signal,
     });
+    resBody = res.body;
     const metaint = Number(res.headers.get("icy-metaint") || 0);
     if (!res.ok || !res.body || !Number.isFinite(metaint) || metaint <= 0 || metaint > 64_000) return null;
 
-    const reader = res.body.getReader();
+    reader = res.body.getReader();
     let buffer = new Uint8Array(0);
     const read = async (need: number): Promise<Uint8Array | null> => {
       while (buffer.length < need) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader!.read();
         if (done) return null;
         const merged = new Uint8Array(buffer.length + value.length);
         merged.set(buffer);
@@ -184,25 +188,18 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
       if (!meta) return null;
       const m = decoder.decode(meta).match(/StreamTitle\s*=\s*'([^']*)'/i);
       const raw = m?.[1]?.trim();
-      if (raw) {
-        try {
-          await reader.cancel();
-        } catch {
-          /* ignore */
-        }
-        return splitTitle(raw);
-      }
-    }
-    try {
-      await reader.cancel();
-    } catch {
-      /* ignore */
+      if (raw) return splitTitle(raw);
     }
     return null;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
+    if (reader) {
+      await reader.cancel().catch(() => undefined);
+    } else if (resBody) {
+      await resBody.cancel().catch(() => undefined);
+    }
   }
 }
 

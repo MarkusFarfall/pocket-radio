@@ -8,7 +8,7 @@ declare module "cloudflare:sockets" {
     close(): Promise<void>;
   }
   export interface SocketOptions {
-    secureTransport?: "start" | "on" | "auto";
+    secureTransport?: "off" | "on" | "starttls";
     allowHalfOpen?: boolean;
   }
   export function connect(address: string | { hostname: string; port: number }, options?: SocketOptions): Socket;

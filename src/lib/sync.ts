@@ -7,6 +7,7 @@ import { CloudError, probeDocs, restJson, type CloudReadiness } from "./cloud";
 import { applyDocs, buildAllDocs, buildDoc, metaForDoc, type SyncDoc } from "./syncDocs";
 import { docKind, hashDoc } from "./syncKeys";
 import { consumePendingSyncKeys, markSyncAll, onSyncSignal } from "./syncBus";
+import { connectivity } from "./connectivity";
 import { safeStorage } from "./safeStorage";
 
 /**
@@ -193,6 +194,7 @@ interface Engine {
   cursor: PullCursor | null;
   lastPullCheck: number;
   lastFull: number;
+  consecutiveErrors: number;
   timers: number[];
   unsubscribe: () => void;
   cleanups: (() => void)[];
@@ -205,6 +207,10 @@ let deferredTimer: number | null = null;
 let lastCycleAt = 0;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function isEngineAlive(current: Engine): boolean {
+  return !current.stopped && engine === current && activeDbName() === current.dbName && currentUserId() === current.userId;
+}
 
 export function startSync(userId: string, force = false): () => void {
   if (!force && !syncAvailable()) return () => undefined;
@@ -220,6 +226,7 @@ export function startSync(userId: string, force = false): () => void {
     cursor: readCursor(userId),
     lastPullCheck: 0,
     lastFull: 0,
+    consecutiveErrors: 0,
     timers: [],
     unsubscribe: () => undefined,
     cleanups: [],
@@ -292,7 +299,8 @@ export function stopSync() {
 }
 
 function queueCycle(reason: CycleReason): Promise<void> {
-  if (!engine || engine.stopped) return Promise.resolve();
+  const owner = engine;
+  if (!owner || owner.stopped) return Promise.resolve();
   if (cycleQueued && reason !== "manual") return chain;
   const minGap = reason === "signal" ? SIGNAL_DEBOUNCE_MS : 1000;
   if (reason !== "manual" && reason !== "start" && deferredTimer === null && Date.now() - lastCycleAt < minGap) {
@@ -312,13 +320,24 @@ function queueCycle(reason: CycleReason): Promise<void> {
     .then(() => runCycle(reason))
     .catch(() => undefined)
     .finally(() => {
+      if (engine !== owner) return;
       cycleQueued = false;
-      // Если во время цикла пришли новые локальные правки — сразу планируем короткий пуш.
-      if (engine && !engine.stopped && engine.pending.size && prefOn(AUTO_KEY) && deferredTimer === null) {
+      // Если во время цикла пришли новые локальные правки — планируем пуш, но не спамим в офлайне/фоне.
+      if (
+        !owner.stopped &&
+        owner.pending.size &&
+        prefOn(AUTO_KEY) &&
+        deferredTimer === null &&
+        connectivity.isOnline() &&
+        (typeof document === "undefined" || document.visibilityState === "visible")
+      ) {
+        const delay = owner.consecutiveErrors
+          ? Math.min(60_000, SIGNAL_DEBOUNCE_MS * 2 ** Math.min(7, owner.consecutiveErrors))
+          : SIGNAL_DEBOUNCE_MS;
         deferredTimer = window.setTimeout(() => {
           deferredTimer = null;
           void queueCycle("pending");
-        }, SIGNAL_DEBOUNCE_MS);
+        }, delay);
       }
     });
   return chain;
@@ -349,10 +368,11 @@ async function runCycle(reason: CycleReason) {
     const pullDue = manual || isStart || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS;
     const hadCursorBefore = !!current.cursor;
     const pulled = pullDue ? await pullDocs(current, manual || isStart) : 0;
+    if (!isEngineAlive(current)) return;
     if (pullDue && !state.readiness?.docs) emit({ readiness: { docs: true } });
 
     // Однократный перенос из user_data делаем только если sync_docs реально пуст.
-    if (!current.stopped && !legacyDone(current.userId)) {
+    if (isEngineAlive(current) && !legacyDone(current.userId)) {
       if (hadCursorBefore || current.cursor) markLegacyDone(current.userId);
       else await migrateLegacy(current);
     }
@@ -364,17 +384,19 @@ async function runCycle(reason: CycleReason) {
       !hadCursorBefore ||
       current.pending.has("*") ||
       (current.lastFull > 0 && Date.now() - current.lastFull > 10 * 60_000);
-    if (!current.stopped && (fullScan || current.pending.size)) {
+    if (isEngineAlive(current) && (fullScan || current.pending.size)) {
       await pushDocs(current, fullScan);
       if (fullScan) current.lastFull = Date.now();
     }
-    if (!current.stopped) {
+    if (isEngineAlive(current)) {
+      current.consecutiveErrors = 0;
       const at = Date.now();
       saveAt(current.userId, at);
       emit({ phase: "ready", lastSyncAt: at, pushed: 0, pending: current.pending.size, pulled });
     }
   } catch (error) {
-    if (current.stopped) return;
+    if (!isEngineAlive(current)) return;
+    current.consecutiveErrors = Math.min(10, current.consecutiveErrors + 1);
     if (error instanceof CloudError && error.code === "table") {
       emit({
         phase: "setup",
@@ -402,6 +424,7 @@ async function migrateLegacy(current: Engine) {
   if (legacyDone(current.userId)) return;
   try {
     const rows = await restJson<Array<{ data?: unknown }>>("/user_data?select=data&limit=1");
+    if (!isEngineAlive(current)) return;
     const data = rows?.[0]?.data;
     if (data && typeof data === "object") {
       await importJSON(JSON.stringify(data), { updateExisting: true });
@@ -426,7 +449,7 @@ async function pullDocs(current: Engine, initial: boolean): Promise<number> {
   let pages = 0;
   let cursor = current.cursor ? { ...current.cursor } : null;
 
-  while (!current.stopped && pages < 40) {
+  while (isEngineAlive(current) && pages < 40) {
     pages++;
     let filter = "";
     let pageOffset = offset;
@@ -441,17 +464,20 @@ async function pullDocs(current: Engine, initial: boolean): Promise<number> {
     }
     const path = `/sync_docs?select=key,data,deleted,updated_at&order=updated_at.asc,key.asc&limit=${PAGE}&offset=${pageOffset}${filter}`;
     const rows = await restJson<SyncDoc[]>(path);
+    if (!isEngineAlive(current)) return applied;
     if (!Array.isArray(rows) || !rows.length) break;
 
     const prepared = await selectDocsToApply(rows, initialPull, current.pending);
+    if (!isEngineAlive(current)) return applied;
     if (prepared.docs.length) {
       const outcome = await applyDocs(prepared.docs);
+      if (!isEngineAlive(current)) return applied;
       applied += outcome.keys.length;
       await saveAppliedMeta(outcome.keys, prepared.docs, prepared.at);
       emit({ pulled: state.pulled + outcome.keys.length });
     }
     // Пропущенные документы тоже подтверждаем в журнале, чтобы не сверять их повторно.
-    if (prepared.skipped.length) await rememberRemote(prepared.skipped, prepared.at);
+    if (prepared.skipped.length && isEngineAlive(current)) await rememberRemote(prepared.skipped, prepared.at);
 
     const last = rows[rows.length - 1];
     if (last?.updated_at) {
@@ -676,6 +702,7 @@ async function pushDocs(current: Engine, full: boolean): Promise<void> {
     await pushChunks(current, docs);
   } catch (error) {
     // Не теряем очередь: при следующем цикле эти ключи уйдут повторно.
+    if (full && pending.length === 0) current.pending.add("*");
     pending.forEach((key) => current.pending.add(key));
     emit({ pending: current.pending.size });
     throw error;
@@ -699,13 +726,13 @@ async function pushChunks(current: Engine, docs: SyncDoc[]) {
   if (bucket.length) chunks.push(bucket);
 
   for (let i = 0; i < chunks.length; i += PUSH_CONCURRENCY) {
-    if (current.stopped) return;
+    if (!isEngineAlive(current)) return;
     await Promise.all(chunks.slice(i, i + PUSH_CONCURRENCY).map((chunk) => pushChunk(current, chunk)));
   }
 }
 
 async function pushChunk(current: Engine, docs: SyncDoc[]): Promise<void> {
-  if (!docs.length) return;
+  if (!docs.length || !isEngineAlive(current)) return;
   const body = docs.map((doc) => ({
     user_id: current.userId,
     key: doc.key,
@@ -717,6 +744,7 @@ async function pushChunk(current: Engine, docs: SyncDoc[]): Promise<void> {
       "/sync_docs?on_conflict=user_id,key&select=key,updated_at",
       { method: "POST", body, headers: { Prefer: "resolution=merge-duplicates,return=representation" } }
     );
+    if (!isEngineAlive(current)) return;
     const stamps = new Map((written ?? []).map((row) => [row.key, row.updated_at ? Date.parse(row.updated_at) : Date.now()]));
     const metas: SyncMeta[] = docs.map((doc) => ({
       key: doc.key,

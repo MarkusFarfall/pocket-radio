@@ -110,11 +110,14 @@ function save(s: SbSession | null, remember = true) {
 }
 
 function mapError(status: number, data: unknown): AuthError {
-  const d = (data ?? {}) as { msg?: string; message?: string; error_description?: string; error_code?: string };
-  const raw = d.msg || d.error_description || d.message || "";
+  const d = (data ?? {}) as { msg?: string; message?: string; error?: string; error_description?: string; error_code?: string };
+  const raw = d.msg || d.error_description || d.message || d.error || "";
   const code = d.error_code || "";
   if (/invalid login credentials|invalid recovery/i.test(raw)) return new AuthError("credentials", "Неверный логин или пароль");
   if (/invalid_recovery_code/i.test(raw)) return new AuthError("credentials", "Неверный логин или код восстановления");
+  if (/invalid_grant|invalid refresh token|refresh_token_not_found|session_not_found/i.test(raw) || code === "refresh_token_not_found" || code === "session_not_found") {
+    return new AuthError("credentials", "Сессия недействительна. Войдите снова");
+  }
   if (/email not confirmed/i.test(raw) || code === "email_not_confirmed") {
     return new AuthError("unsupported", "Для входа без почты выполните обновлённый SQL из supabase/schema.sql");
   }
@@ -142,16 +145,21 @@ function mapError(status: number, data: unknown): AuthError {
   return new AuthError("unknown", `Ошибка сервера (${status})`);
 }
 
-async function call<T>(path: string, o: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
+async function call<T>(path: string, o: { method?: string; body?: unknown; token?: string; timeout?: number } = {}): Promise<T> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), o.timeout ?? 15_000);
   let res: Response;
   try {
     res = await fetch(`${URL_}${path}`, {
       method: o.method ?? "GET",
       headers: { apikey: KEY_, "Content-Type": "application/json", ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) },
       body: o.body === undefined ? undefined : JSON.stringify(o.body),
+      signal: ctl.signal,
     });
   } catch {
     throw new AuthError("network", "Нет соединения с сервером аккаунтов");
+  } finally {
+    clearTimeout(timer);
   }
   const text = await res.text();
   let data: unknown = null;
@@ -235,15 +243,24 @@ async function refresh(s: SbSession): Promise<SbSession> {
   }
 }
 
-/** Действующий access-token (при необходимости обновляется). Нужен для запросов к REST API. */
-export async function getAccessToken(): Promise<string | null> {
+/**
+ * Действующий access-token (при необходимости обновляется).
+ * В отличие от getAccessToken(), пробрасывает AuthError при сетевом/серверном сбое обновления,
+ * чтобы cloud.ts и sync.ts не принимали временный офлайн за истёкшую сессию (401).
+ */
+export async function getAccessTokenStrict(): Promise<string | null> {
   const s = load();
   if (!s) return null;
   if (s.expires_at - Math.floor(Date.now() / 1000) > 60) return s.access_token;
   const gen = sessionGen;
+  const next = await refresh(s);
+  return gen === sessionGen ? next.access_token : null;
+}
+
+/** Действующий access-token (при необходимости обновляется). Нужен для запросов к REST API. */
+export async function getAccessToken(): Promise<string | null> {
   try {
-    const next = await refresh(s);
-    return gen === sessionGen ? next.access_token : null;
+    return await getAccessTokenStrict();
   } catch {
     return null;
   }

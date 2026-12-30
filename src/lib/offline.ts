@@ -256,6 +256,10 @@ async function saveVod(station: Station, onProgress: (loaded: number, total: num
     if (!size) {
       throw new Error("Сервер вернул пустой аудиофайл");
     }
+    const encoded = !!res.headers.get("content-encoding");
+    if (total > 0 && !encoded && size < total) {
+      throw new Error(`Загрузка оборвалась (${size} из ${total} байт)`);
+    }
     assertScope(scope);
     await db.offline.put({ stationId: station.id, size, ts: Date.now() });
     return size;

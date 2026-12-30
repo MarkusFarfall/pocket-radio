@@ -547,12 +547,13 @@ async function run(
         consecutiveAppendErrors = 0;
       } catch (e) {
         if ((e as DOMException | undefined)?.name === "QuotaExceededError") {
-          // Экстренная расчистка старого хвоста при нехватке квоты браузера
+          // Экстренная расчистка старого хвоста при нехватке квоты браузера (никогда не режем под головкой!)
           if (!stopped && sb && el.buffered.length) {
             await waitUpdateEnd(sb);
             if (!stopped && sb && el.buffered.length) {
               const s0 = el.buffered.start(0);
-              const emergencyCut = Math.max(s0 + 10, el.currentTime - 32);
+              const safeMax = el.currentTime - 2;
+              const emergencyCut = Math.min(safeMax, Math.max(s0 + 10, el.currentTime - 32));
               if (emergencyCut > s0 + 1) {
                 const buffer = sb;
                 await new Promise<void>((r) => {
@@ -572,9 +573,14 @@ async function run(
               }
             }
           }
-          await appendRaw(data);
-          pushRawChunk(data);
-          consecutiveAppendErrors = 0;
+          try {
+            await appendRaw(data);
+            pushRawChunk(data);
+            consecutiveAppendErrors = 0;
+          } catch (retryErr) {
+            if ((retryErr as DOMException | undefined)?.name !== "QuotaExceededError") throw retryErr;
+            // Квота всё ещё заполнена (например, на паузе/отмоте): пропускаем чанк вместо цикла разрыв↔реконнект.
+          }
           return;
         }
         // На стыке pre-roll рекламы и основного эфира (или при битом фрейме Icecast)
@@ -611,7 +617,8 @@ async function run(
       const probeTimer = window.setTimeout(() => probeAbort.abort(), probeTimeoutMs);
       try {
         await warmPrerollIfNeeded(urls[attempt], probeAbort.signal);
-        if (stopped || probeAbort.signal.aborted) break;
+        if (stopped) break;
+        if (probeAbort.signal.aborted) continue;
         const res = await fetch(urls[attempt], { cache: "no-store", credentials: "omit", signal: probeAbort.signal });
         if (!res.ok || !res.body) throw new TypeError(String(res.status));
         if (res.headers.get("x-preroll-warmed") === "1") {
@@ -706,6 +713,7 @@ async function run(
     let preReconnectEnd = 0;
     const reconnect = async () => {
       if (stopped || !disconnected || reconnecting) throw new Error("Поток уже переключён");
+      if (source.readyState !== "open" || !sb) throw new Error("MediaSource закрыт");
       const request = new AbortController();
       reconnecting = request;
       preReconnectEnd = getBounds().end;
@@ -721,7 +729,8 @@ async function run(
           const attemptTimer = window.setTimeout(() => attemptCtl.abort(), 6500);
           try {
             await warmPrerollIfNeeded(urls[candidateIdx], attemptCtl.signal);
-            if (stopped || request.signal.aborted || attemptCtl.signal.aborted) return;
+            if (stopped || request.signal.aborted) return;
+            if (attemptCtl.signal.aborted) throw new Error("timeout");
             const res = await fetch(urls[candidateIdx], { cache: "no-store", credentials: "omit", signal: attemptCtl.signal });
             if (!res.ok || !res.body) throw new Error(String(res.status));
             const input = res.body.getReader();
