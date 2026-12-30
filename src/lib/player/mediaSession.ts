@@ -71,6 +71,7 @@ export function clearMediaSession() {
   try {
     navigator.mediaSession.metadata = null;
     navigator.mediaSession.playbackState = "none";
+    navigator.mediaSession.setPositionState?.();
   } catch {
     /* ignore */
   }
@@ -78,11 +79,16 @@ export function clearMediaSession() {
 
 /** Сообщает системе текущую позицию, длительность и скорость воспроизведения. */
 export function updateMediaPositionState(duration: number, position: number, playbackRate: number) {
-  if (!("mediaSession" in navigator) || !Number.isFinite(duration) || duration <= 0) return;
+  if (!("mediaSession" in navigator)) return;
   try {
+    if (!Number.isFinite(duration) || duration <= 0) {
+      navigator.mediaSession.setPositionState?.();
+      return;
+    }
+    const safePos = Number.isFinite(position) ? Math.min(duration, Math.max(0, position)) : 0;
     navigator.mediaSession.setPositionState({
       duration,
-      position: Math.min(position, duration),
+      position: safePos,
       playbackRate: playbackRate > 0 ? playbackRate : 1,
     });
   } catch {

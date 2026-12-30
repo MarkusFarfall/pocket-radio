@@ -50,13 +50,13 @@ export function useHotkeys(actions: HotkeyActions) {
           toggleDesktopSidebar();
           break;
         case " ":
-          if (t.closest("button, a")) return;
+          if (e.repeat || t.closest("button, a")) return;
           e.preventDefault();
           player.toggle();
           break;
         case "ArrowRight":
         case "ArrowLeft": {
-          if (!st.station) return;
+          if (!st.station || t.closest('[role="slider"], [role="tab"], [role="radiogroup"]')) return;
           const d = e.key === "ArrowRight" ? 1 : -1;
           e.preventDefault();
           if (!st.isLive) player.skip(d > 0 ? 30 : -15);
@@ -73,28 +73,32 @@ export function useHotkeys(actions: HotkeyActions) {
         case "M":
         case "ь":
         case "Ь":
-          if (!isHardwareVolumeDevice()) player.toggleMute();
+          if (!e.repeat && !isHardwareVolumeDevice()) player.toggleMute();
           break;
         case "f":
         case "F":
         case "а":
         case "А":
-          if (st.station) void toggleFavoriteAny(st.station).then((on) => toast(on ? "Добавлено в избранное" : "Убрано из избранного", "info"));
+          if (!e.repeat && st.station && !st.station.id.startsWith("pli:") && !st.station.id.startsWith("ambient:")) {
+            void toggleFavoriteAny(st.station)
+              .then((on) => toast(on ? "Добавлено в избранное" : "Убрано из избранного", "info"))
+              .catch(() => undefined);
+          }
           break;
         case "p":
         case "P":
         case "з":
         case "З":
-          a.togglePanel();
+          if (!e.repeat) a.togglePanel();
           break;
         case "a":
         case "A":
         case "ф":
         case "Ф":
-          a.openAdd();
+          if (!e.repeat) a.openAdd();
           break;
         case "?":
-          a.openHelp();
+          if (!e.repeat) a.openHelp();
           break;
         default:
           if (/^[1-7]$/.test(e.key)) a.goTab(NAV[Number(e.key) - 1].id); // 7 → Настройки (аудит №49: сайдбар обещает клавишу 7)

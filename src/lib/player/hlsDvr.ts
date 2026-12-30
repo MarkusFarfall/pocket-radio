@@ -19,8 +19,10 @@ export class HlsDvrController {
   /** Отставание позиции HLS от живого края (по подсказке hls.js liveSyncPosition). */
   behind(hls: Hls | null, audio: HTMLAudioElement, pos: number): number {
     const b = audio.buffered;
+    const start = b.length ? b.start(0) : 0;
     const end = b.length ? b.end(b.length - 1) : pos;
-    const edge = hls?.liveSyncPosition ?? Math.max(0, end - 0.5);
+    const syncPos = hls?.liveSyncPosition;
+    const edge = syncPos && syncPos > start + 0.12 ? syncPos : Math.max(start, end - 0.5);
     return Math.max(0, edge - pos);
   }
 
@@ -44,8 +46,9 @@ export class HlsDvrController {
     const start = audio.buffered.start(0);
     const end = audio.buffered.end(audio.buffered.length - 1);
     if (end <= start + 0.5) return false;
-    const edge = hls.liveSyncPosition ?? Math.max(start, end - 0.5);
-    const maxPos = Math.min(end - 0.3, edge);
+    const syncPos = hls.liveSyncPosition;
+    const edge = syncPos && syncPos > start + 0.12 ? syncPos : Math.max(start, end - 0.5);
+    const maxPos = Math.max(start + 0.12, Math.min(end - 0.3, edge));
     const desired = behindSec <= 0 ? maxPos : edge - behindSec;
     const clamped = Math.min(maxPos, Math.max(start + 0.12, desired));
     try {

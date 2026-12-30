@@ -20,14 +20,22 @@ const PLACEHOLDER_SHA = new Set([
 
 // Вердикт по домену (живёт в пределах изолята воркера): false = заглушка.
 const verdicts = new Map<string, boolean>();
+const VERDICT_LIMIT = 500;
+function rememberVerdict(domain: string, ok: boolean) {
+  if (verdicts.size >= VERDICT_LIMIT) {
+    const first = verdicts.keys().next().value;
+    if (first !== undefined) verdicts.delete(first);
+  }
+  verdicts.set(domain, ok);
+}
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", buf);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const notFound = (): Response =>
-  new Response(null, { status: 404, headers: { "Cache-Control": "public, max-age=86400" } });
+const notFound = (cacheable = true): Response =>
+  new Response(null, { status: 404, headers: { "Cache-Control": cacheable ? "public, max-age=86400" : "no-store" } });
 
 export async function onRequest(context: { request: Request }): Promise<Response> {
   const url = new URL(context.request.url);
@@ -38,24 +46,37 @@ export async function onRequest(context: { request: Request }): Promise<Response
   try {
     const upstream = await fetch(
       `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`,
-      { headers: { "User-Agent": UA } },
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8_000) },
     );
+    if (!upstream.ok) {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
+      if (upstream.status === 404) {
+        rememberVerdict(domain, false);
+        return notFound(true);
+      }
+      return notFound(false);
+    }
+    const type = (upstream.headers.get("content-type") ?? "image/png").toLowerCase();
+    if (!type.startsWith("image/")) {
+      try { await upstream.body?.cancel(); } catch { /* ignore */ }
+      rememberVerdict(domain, false);
+      return notFound(true);
+    }
     const body = await upstream.arrayBuffer();
-    if (!upstream.ok || body.byteLength < 24 || body.byteLength > 200_000) {
-      verdicts.set(domain, false);
-      return notFound();
+    if (body.byteLength < 24 || body.byteLength > 200_000) {
+      rememberVerdict(domain, false);
+      return notFound(true);
     }
     if (PLACEHOLDER_SHA.has(await sha256(body))) {
-      verdicts.set(domain, false);
-      return notFound();
+      rememberVerdict(domain, false);
+      return notFound(true);
     }
-    verdicts.set(domain, true);
-    const type = upstream.headers.get("content-type") ?? "image/png";
+    rememberVerdict(domain, true);
     return new Response(body, {
       status: 200,
       headers: { "Content-Type": type, "Cache-Control": "public, max-age=604800" },
     });
   } catch {
-    return notFound();
+    return notFound(false);
   }
 }

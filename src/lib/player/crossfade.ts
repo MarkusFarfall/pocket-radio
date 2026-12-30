@@ -79,6 +79,15 @@ export class CrossfadeController {
     const d = this.deck;
     if (!d) return;
     this.deck = null;
+    if (this._audioParamRampActive && this.activeIncomingGain && this.activeContext) {
+      try {
+        const now = this.activeContext.currentTime;
+        this.activeIncomingGain.gain.cancelScheduledValues(now);
+        this.activeIncomingGain.gain.setValueAtTime(this._incomingFade, now);
+      } catch {
+        /* ignore */
+      }
+    }
     this._audioParamRampActive = false;
     this.activeIncomingGain = null;
     this.activeContext = null;

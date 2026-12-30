@@ -76,7 +76,6 @@ export class PlayStats {
       if (total < 3000) return;
       const delta = total - t.savedMs;
       if (delta <= 0 && t.id !== undefined) return;
-      t.savedMs = total;
       const rec: Session = {
         syncId: t.syncId,
         stationId: t.stationId,
@@ -95,6 +94,7 @@ export class PlayStats {
       try {
         if (t.id === undefined) t.id = await db.sessions.add(rec);
         else await db.sessions.update(t.id, { endedAt: rec.endedAt, seconds: rec.seconds });
+        t.savedMs = total;
         markSyncKey(sessionDocKey(t.syncId));
         const updated =
           delta > 0
@@ -105,7 +105,7 @@ export class PlayStats {
         // Треки плейлистов и временные превью из «Обзора» не станции каталога.
         if (updated > 0 && !t.stationId.startsWith("pli:")) markSyncKey(stationDocKey(t.stationSyncId || t.stationId));
       } catch {
-        /* БД недоступна */
+        /* БД недоступна — savedMs не сдвинут, дозапишется на следующем flush */
       }
     });
     return this.chain;
@@ -140,6 +140,6 @@ export class PlayStats {
       if (updated > 0 && !station.id.startsWith("pli:") && !station.id.startsWith("ambient:")) {
         markSyncKey(stationDocKey(station.syncId ?? station.id));
       }
-    });
+    }).catch(() => undefined);
   }
 }

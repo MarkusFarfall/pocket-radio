@@ -18,7 +18,12 @@ export async function checkStations(list: Station[], onProgress?: (p: CheckProgr
     3,
     async (s) => {
       const r = await probeStream(s.url, s.kind, 9000);
-      await db.stations.update(s.id, { health: { ok: r.ok, ts: Date.now(), ms: r.ms, msg: r.ok ? undefined : r.message } });
+      if (shouldStop?.()) return;
+      try {
+        await db.stations.update(s.id, { health: { ok: r.ok, ts: Date.now(), ms: r.ms, msg: r.ok ? undefined : r.message } });
+      } catch {
+        /* станция могла быть удалена во время проверки */
+      }
       done++;
       if (!r.ok) bad++;
       onProgress?.({ done, total: list.length, bad });

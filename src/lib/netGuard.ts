@@ -98,7 +98,7 @@ const PRIVATE_SUFFIX = /\.(?:local|lan|home|internal|intranet|arpa|localdomain)$
 
 /** Хост (имя или литерал) ведёт в приватную сеть? Для имён — литералы и служебные суффиксы; DNS проверяет рантайм. */
 export function isPrivateHostname(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (h === "localhost" || h.endsWith(".localhost") || h === "localhost.localdomain") return true;
   if (h === "0.0.0.0" || h === "::" || h === "::1") return true;
   if (h.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return isPrivateIpLiteral(h);

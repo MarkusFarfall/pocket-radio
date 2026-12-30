@@ -24,6 +24,7 @@ export class SleepTimer {
       window.clearTimeout(this.timer);
       this.timer = null;
     }
+    this._gain = 1;
   }
 
   set(minutes: number | null, hooks: SleepTimerHooks): void {

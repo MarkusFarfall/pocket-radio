@@ -206,7 +206,11 @@ export async function onRequest(context: { request: Request }): Promise<Response
     }
 
     // Редиректы — вручную с перепроверкой каждого хопа общим guard'ом (аудит №6).
-    const upstream = await fetchWithGuardedRedirects(fetch, target, { method: request.method, headers });
+    const upstream = await fetchWithGuardedRedirects(fetch, target, {
+      method: request.method,
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
     const out: Record<string, string> = {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
@@ -229,9 +233,15 @@ export async function onRequest(context: { request: Request }): Promise<Response
       return new Response(null, { status: upstream.status, headers: out });
     }
     return new Response(upstream.body, { status: upstream.status, headers: out });
-  } catch {
-    const legacy = await pipeLegacyIcyStream(target);
-    if (legacy) return legacy;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg === "forbidden_redirect" || msg === "bad_redirect" || msg === "too_many_redirects") {
+      return new Response("forbidden redirect", { status: 403, headers: { "content-type": "text/plain" } });
+    }
+    if (request.method !== "HEAD") {
+      const legacy = await pipeLegacyIcyStream(target);
+      if (legacy) return legacy;
+    }
     return new Response("upstream failed", { status: 502, headers: { "content-type": "text/plain" } });
   }
 }

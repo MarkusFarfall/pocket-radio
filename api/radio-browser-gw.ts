@@ -304,7 +304,7 @@ function validateAddBody(raw: string): string | URLSearchParams {
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = actionOf(req);
-  const config = action && ACTIONS[action];
+  const config = action && Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!config) return fail(res, 404, "Неизвестная конечная точка каталога");
   // POST разрешён только для add: пользовательский поток уходит в открытый каталог.
   if (req.method !== "GET" && !(action === "add" && req.method === "POST")) {
@@ -313,14 +313,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const query = queryOf(req);
-  const invalid = config.validate?.(query);
-  if (invalid) {
-    const { status, error } = typeof invalid === "string" ? { status: 400, error: invalid } : invalid;
-    return fail(res, status, error);
-  }
-
-  if (config.cache) res.setHeader("Cache-Control", config.cache);
-  const forward = config.rewrite ? config.rewrite(query) : query.toString();
   // add POST: тело — JSON клиента; на upstream уходит form-urlencoded (формат /json/add).
   let postBody: string | null = null;
   if (action === "add" && req.method === "POST") {
@@ -328,7 +320,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const parsed = validateAddBody(raw);
     if (typeof parsed === "string") return fail(res, 400, parsed);
     postBody = parsed.toString();
+  } else {
+    const invalid = config.validate?.(query);
+    if (invalid) {
+      const { status, error } = typeof invalid === "string" ? { status: 400, error: invalid } : invalid;
+      return fail(res, status, error);
+    }
   }
+
+  if (config.cache) res.setHeader("Cache-Control", config.cache);
+  const forward = config.rewrite ? config.rewrite(query) : query.toString();
   // Race зеркал: все запросы уходят одновременно, отвечаем первым живым.
   // Последовательный перебор на деградировавшем зеркале стоил 2,2 с на каждую попытку.
   const path = action === "click" ? `json/url/${query.get("uuid") ?? ""}` : config.upstream;

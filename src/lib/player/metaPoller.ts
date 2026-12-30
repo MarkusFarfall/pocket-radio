@@ -57,11 +57,12 @@ export class MetaPoller {
         const meta = (await fetchMetaViaApi(st)) ?? (current() ? await fetchMeta(st) : null);
         if (!current() || !meta) return;
         const cur = opts.getCurrentMeta();
-        if (cur?.title !== meta.title || cur?.artist !== meta.artist) {
-          const title = fixText(meta.title);
-          if (!title) return;
-          const artist = fixText(meta.artist);
-          opts.onMeta(st, { title, artist: artist || undefined }, title, artist);
+        const title = fixText(meta.title);
+        if (!title) return;
+        const artist = fixText(meta.artist);
+        const normArtist = artist || undefined;
+        if (cur?.title !== title || cur?.artist !== normArtist) {
+          opts.onMeta(st, { title, artist: normArtist }, title, artist);
         }
       } catch {
         // Некоторые серверы обрывают ответ с метаданными, пока сам эфир работает.

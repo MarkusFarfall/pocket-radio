@@ -82,8 +82,12 @@ export const ambientBridge: AmbientEngineHandle = {
     engine?.stop(fadeSec);
   },
   setVolume(v: number) {
-    pendingVolume = v;
-    engine?.setVolume(v);
+    if (engine) {
+      pendingVolume = null;
+      engine.setVolume(v);
+    } else {
+      pendingVolume = v;
+    }
   },
   setEqualizer(settings: EqualizerSettings, bypass = false) {
     pendingEq = { settings, bypass };
