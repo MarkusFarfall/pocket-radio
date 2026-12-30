@@ -1567,7 +1567,7 @@ class Engine {
       ...(this.output.isEqActive && this.state.equalizer.enabled ? { equalizerAvailability: "available" as const } : {}),
     });
     this.playStats.start(st, this.state.fromCache || st.kind === "lan" || isLanUrl(st.url));
-    this.startMetaPolling();
+    this.startMetaPolling(document.hidden ? 60_000 : 1500);
     this.updateMediaSession();
     if (this.stream.delayHandle?.disconnected && !this.live.active) this.retryLive(st, this.token, true);
   };
@@ -1847,7 +1847,14 @@ class Engine {
 
     const st = this.state.station;
     if (this.state.status === "buffering" && this.bufferSince !== null) {
-      if (Date.now() - this.bufferSince > 14_000 && connectivity.isOnline()) {
+      if (!this.audio.paused && this.audio.readyState >= 3 && this.bufferedAhead() > 0.5 && !this.stream.delayHandle?.disconnected) {
+        this.bufferSince = null;
+        this.set({ status: "playing" });
+        this.playStats.start(st, this.state.fromCache || st.kind === "lan" || isLanUrl(st.url));
+        return;
+      }
+      const stallLimit = document.hidden ? 25_000 : 14_000;
+      if (Date.now() - this.bufferSince > stallLimit && connectivity.isOnline()) {
         this.bufferSince = Date.now();
         this.logEvent("error", "Зависание буфера потока");
         if (!this.retryLive(st, this.token)) this.fail("Поток перестал передавать данные", this.token, false);

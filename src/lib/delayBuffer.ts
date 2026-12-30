@@ -88,7 +88,9 @@ const NATURAL_LAG_MAX = 10;
 /** Допуск «слушатель на краю» при перемотке вперёд. */
 const EDGE_SLACK = 1.5;
 /** Насколько естественный запас может превысить измеренный, прежде чем догоняем край. */
-const CATCHUP_EXTRA = 6;
+const CATCHUP_EXTRA = 10;
+/** На скрытой вкладке не делаем жёсткий MSE-seek при обычном дрейфе (только после сна/заморозки). */
+const CATCHUP_EXTRA_HIDDEN = 30;
 
 interface RawChunk {
   /** Монотонное время получения чанка (сек от старта потока). */
@@ -211,7 +213,9 @@ async function run(
     clearHold();
   };
   const onWaiting = () => {
-    if (!played || el.paused || el.seeking || userDetachedFromLive || releaseHold || holdMs) return;
+    // На скрытой вкладке setTimeout может троттлиться браузером до 1–60 с,
+    // что замораживает append() и вызывает цикл буферизации/переподключения.
+    if (document.hidden || !played || el.paused || el.seeking || userDetachedFromLive || releaseHold || holdMs) return;
     if (getBounds().end - el.currentTime < 0.4) holdMs = protection.underrun(performance.now());
   };
   let urlIndex = 0;
@@ -764,15 +768,16 @@ async function run(
     const tick = () => {
       if (stopped) return;
       const now = performance.now();
-      const silenceLimit = lastDataAt <= routeChangedAt ? 2500 : 12000;
-      if (!disconnected && now - lastDataAt > silenceLimit && getBounds().end - el.currentTime < 3) disconnect();
+      const hidden = document.hidden;
+      const silenceLimit = lastDataAt <= routeChangedAt ? 2500 : hidden ? 25000 : 12000;
+      if (!disconnected && !releaseHold && now - lastDataAt > silenceLimit && getBounds().end - el.currentTime < 3) disconnect();
       if (!el.buffered.length) return;
       const start = el.buffered.start(0);
       const end = el.buffered.end(el.buffered.length - 1);
       const ahead = end - el.currentTime;
 
       if (el.paused) {
-        if (!document.hidden) emitSnapshot();
+        if (!hidden) emitSnapshot();
         return;
       }
 
@@ -787,15 +792,16 @@ async function run(
 
       if (!userDetachedFromLive) {
         const reserve = protection.reserve(now);
-        // Калибруем естественный запас впереди, пока слушатель «на краю»: это и есть
-        // точка прямого эфира. Меряем плавно (EMA), чтобы не ловить джитс.
-        if (ahead > 0.2 && ahead < NATURAL_LAG_MAX) {
+        // Калибруем естественный запас впереди, пока слушатель «на краю» на видимой вкладке.
+        if (!hidden && ahead > 0.2 && ahead < NATURAL_LAG_MAX) {
           naturalLag += (ahead - naturalLag) * 0.06;
           lagSamples++;
         }
         // Буфер раздулся сверх обычного запаса (устройство спало, вкладка тормозила) —
-        // подтягиваем к краю. Ручную перемотку назад не трогаем: там userDetachedFromLive.
-        if (lagSamples > 20 && ahead > Math.max(naturalLag, reserve) + CATCHUP_EXTRA && end - reserve > start) {
+        // подтягиваем к краю. На скрытой вкладке допускаем больший запас, чтобы не вызывать
+        // лишних MSE-seek и буферизации из-за фонового троттлинга.
+        const catchupExtra = hidden ? CATCHUP_EXTRA_HIDDEN : CATCHUP_EXTRA;
+        if (lagSamples > 20 && ahead > Math.max(naturalLag, reserve) + catchupExtra && end - reserve > start) {
           try {
             el.currentTime = end - reserve;
           } catch {
@@ -804,10 +810,11 @@ async function run(
         }
       }
 
-      if (!document.hidden) emitSnapshot();
+      if (!hidden) emitSnapshot();
     };
     monitorVisibility = () => {
       clearInterval(monitor);
+      if (document.hidden) clearHold();
       monitor = window.setInterval(tick, document.hidden ? 2000 : POLL_MS);
       if (!document.hidden) emitSnapshot(true);
     };

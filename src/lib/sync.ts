@@ -250,7 +250,9 @@ export function startSync(userId: string, force = false): () => void {
     if (created.stopped || engine !== created) return;
     keys.forEach((key) => created.pending.add(key));
     emit({ pending: created.pending.size });
-    void queueCycle("signal");
+    // В фоновой вкладке плеер каждые 30 с сохраняет статистику — не будим облачный pull+push в фоне,
+    // чтобы не конкурировать с аудиопотоком; накопленное уйдёт при pagehide или возврате на вкладку.
+    if (document.visibilityState === "visible") void queueCycle("signal");
   });
 
   const timer = window.setInterval(() => {
@@ -347,22 +349,21 @@ function queueCycle(reason: CycleReason): Promise<void> {
     .finally(() => {
       if (engine !== owner) return;
       cycleQueued = false;
-      // Если во время цикла пришли новые локальные правки — планируем пуш (в т.ч. фоновую статистику), но не спамим в офлайне.
+      // Если во время цикла пришли новые локальные правки на видимой вкладке — планируем быстрый допуш.
       if (
         !owner.stopped &&
         owner.pending.size &&
         prefOn(AUTO_KEY) &&
         deferredTimer === null &&
-        connectivity.isOnline()
+        connectivity.isOnline() &&
+        (typeof document === "undefined" || document.visibilityState === "visible")
       ) {
-        const hidden = typeof document !== "undefined" && document.visibilityState !== "visible";
-        const baseDelay = hidden ? 2_500 : SIGNAL_DEBOUNCE_MS;
         const delay = owner.consecutiveErrors
-          ? Math.min(60_000, baseDelay * 2 ** Math.min(7, owner.consecutiveErrors))
-          : baseDelay;
+          ? Math.min(60_000, SIGNAL_DEBOUNCE_MS * 2 ** Math.min(7, owner.consecutiveErrors))
+          : SIGNAL_DEBOUNCE_MS;
         deferredTimer = window.setTimeout(() => {
           deferredTimer = null;
-          void queueCycle(hidden ? "flush" : "pending");
+          void queueCycle("pending");
         }, delay);
       }
     });
