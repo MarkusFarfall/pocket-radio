@@ -468,7 +468,17 @@ export function DynamicBackground({
         },
         { passive: true, signal: ctrl.signal }
       );
-      window.addEventListener("pointerdown", markUserActivity, { passive: true, signal: ctrl.signal });
+      window.addEventListener(
+        "pointerdown",
+        (e) => {
+          const c = toLocalCoords(e.clientX, e.clientY);
+          ptrState.targetU = c.u;
+          ptrState.targetV = c.v;
+          markUserActivity();
+          engine.impulse?.(c.nx, c.ny, c.u, c.v, 0.72);
+        },
+        { passive: true, signal: ctrl.signal }
+      );
       window.addEventListener("keydown", markUserActivity, { passive: true, signal: ctrl.signal });
     } else if (variant === "stage") {
       const targetEl = interactiveContainerRef?.current ?? window;

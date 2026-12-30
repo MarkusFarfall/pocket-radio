@@ -24,14 +24,16 @@ const FRAG = /* glsl */ `#version 300 es
 precision highp float;
 
 uniform vec2 uRes;      // размер буфера, px
-uniform vec4 uV[5];     // единый блок скаляров: один uniform4fv за кадр
+uniform vec4 uV[7];     // единый блок скаляров: один uniform4fv за кадр
 uniform vec3 uPal[6];   // 0 base, 1 body, 2 glowA, 3 glowB, 4 highlight, 5 lines
 
 #define uPh uV[0]       // 4 фазы, рад (0..2π)
 #define uP  uV[1]       // x warp, y freq, z bump, w плотность изолиний
 #define uQ  uV[2]       // x яркость линий, y glow, z spec, w амплитуда grain
-#define uA  uV[3]       // bass, mid, treble, beat (после EMA)
-#define uM  uV[4]       // x dark-mix 0..1, y seed зерна, z/w смещение от указателя/наклона
+#define uA  uV[3]       // bass, mid, treble, beat (двухступенчато сглажены)
+#define uM  uV[4]       // x dark-mix 0..1, y presence 0..1, z/w смещение от указателя/наклона
+#define uPtr uV[5]      // x/y позиция курсора (uv 0..1), z/w позиция клика-импульса (uv 0..1)
+#define uImp uV[6]      // x прогресс волны 0..1, y сила волны 0..1, z/w резерв
 
 out vec4 fragColor;
 
@@ -60,6 +62,18 @@ void main() {
   float ref = mix(min(uRes.x, uRes.y), max(uRes.x, uRes.y), 0.35);
   vec2 p = (fc - 0.5 * uRes) / max(1.0, ref) * 3.1 * uP.y + uM.zw;
 
+  // Интерактивное притяжение/рябь стекла вокруг курсора и клика.
+  vec2 dPtr = (uv - uPtr.xy) * vec2(asp, 1.0);
+  float ptrDist2 = dot(dPtr, dPtr);
+  float ptrPull = exp(-ptrDist2 * 7.5) * uM.y;
+  p -= dPtr * (ptrPull * 0.28);
+
+  vec2 dImp = (uv - uPtr.zw) * vec2(asp, 1.0);
+  float impDist = length(dImp);
+  float impRadius = uImp.x * 1.15;
+  float impRing = exp(-pow((impDist - impRadius) * 9.5, 2.0)) * uImp.y;
+  p += normalize(dImp + vec2(0.0001)) * (impRing * 0.22);
+
   const float E = 0.02;
   float h  = field(p);
   float hx = field(p + vec2(E, 0.0));
@@ -67,36 +81,38 @@ void main() {
   vec3 n = normalize(vec3(vec2(h - hx, h - hy) / E * uP.z, 1.0));
   float fold = smoothstep(-0.85, 0.85, h);
 
-  // Медленный дрейфующий источник света.
-  vec3 L  = normalize(vec3(0.60 * sin(uPh.x), 0.50 * cos(uPh.y), 0.70));
+  // Медленный дрейфующий источник света + мягкое смещение к курсору.
+  vec3 L  = normalize(vec3(0.60 * sin(uPh.x) + (uPtr.x - 0.5) * 0.45 * uM.y, 0.50 * cos(uPh.y) + (uPtr.y - 0.5) * 0.45 * uM.y, 0.72));
   vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
   float nh   = max(dot(n, Hv), 0.0001);
-  float spec = pow(nh, 60.0) + 0.10 * pow(nh, 12.0);
-  float sh   = (dot(n, L) - L.z) * 1.6;
+  float spec = pow(nh, 52.0) + 0.12 * pow(nh, 12.0);
+  float sh   = (dot(n, L) - L.z) * 1.65;
 
   // Цветные источники — преломляются через нормаль (линза стекла).
-  // Каждое пятно мягко «дышит» в своём диапазоне (бас / середина / воздух) — живой диалог цветов без стробоскопа.
-  vec2 lens = n.xy * 0.075;
+  // Каждое пятно выразительно и плавно «дышит» в своём диапазоне (бас / середина / воздух).
+  vec2 lens = n.xy * (0.075 + 0.03 * uA.x);
   float beat = uA.w;
   vec2 q1 = (uv + lens - vec2(0.17 + 0.10 * sin(uPh.x + 1.0), 0.82 + 0.07 * cos(uPh.y)))       * vec2(asp, 1.0);
   vec2 q2 = (uv + lens - vec2(0.85 + 0.08 * cos(uPh.z),       0.20 + 0.10 * sin(uPh.w + 2.0))) * vec2(asp, 1.0);
   vec2 q3 = (uv + lens - vec2(0.52 + 0.20 * sin(uPh.y + 3.0), 0.50 + 0.15 * cos(uPh.x + 1.0))) * vec2(asp, 1.0);
-  float g1 = exp(-dot(q1, q1) * (5.2 - 0.65 * uA.x - 0.35 * beat));
-  float g2 = exp(-dot(q2, q2) * (6.2 - 0.70 * uA.y - 0.25 * beat));
-  float g3 = exp(-dot(q3, q3) * (8.6 - 0.60 * uA.z));
+  float g1 = exp(-dot(q1, q1) * max(1.8, 5.4 - 2.1 * uA.x - 1.1 * beat));
+  float g2 = exp(-dot(q2, q2) * max(2.2, 6.4 - 2.2 * uA.y - 0.9 * beat));
+  float g3 = exp(-dot(q3, q3) * max(3.2, 8.5 - 2.5 * uA.z - 1.2 * beat));
+  float gPtr = exp(-ptrDist2 * 5.2) * uM.y * (0.34 + 0.20 * beat);
 
-  // Автономное «дыхание» + бархатная реакция на музыку (двухступенчато сглажена на CPU).
-  float glow = uQ.y * (0.86 + 0.08 * sin(uPh.z) + 0.24 * uA.x + 0.14 * uA.y + 0.14 * beat);
+  // Автономное «дыхание» + выразительная плавная реакция на бас, середину и бит.
+  float glow = uQ.y * (0.76 + 0.08 * sin(uPh.z) + 0.55 * uA.x + 0.30 * uA.y + 0.42 * beat);
 
   // ───── композиция (всё через mix — одинаково работает в тёмной и светлой теме) ─────
   vec3 col = mix(uPal[0], uPal[1], 0.22 + 0.62 * fold);
   col = mix(col, uPal[1], clamp(-sh, 0.0, 1.0) * 0.55);
-  col = mix(col, uPal[2], clamp(g1 * glow * (0.50 + 0.55 * fold), 0.0, 0.88));
-  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.82));
-  col = mix(col, uPal[2], clamp(g3 * glow * (0.28 + 0.16 * uA.z), 0.0, 0.52));
+  col = mix(col, uPal[2], clamp(g1 * glow * (0.50 + 0.55 * fold), 0.0, 0.92));
+  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.88));
+  col = mix(col, uPal[2], clamp(g3 * glow * (0.30 + 0.32 * uA.z), 0.0, 0.64));
+  col = mix(col, uPal[4], clamp((gPtr * 0.42 + impRing * 0.55) * (0.55 + 0.45 * fold), 0.0, 0.65));
 
-  float lit = clamp(g1 + g2 + 0.5 * g3, 0.0, 1.0);
-  col = mix(col, uPal[4], clamp(spec * uQ.z * (0.30 + 0.70 * lit) + clamp(sh, 0.0, 1.0) * 0.035, 0.0, 0.40));
+  float lit = clamp(g1 + g2 + 0.5 * g3 + gPtr + impRing, 0.0, 1.0);
+  col = mix(col, uPal[4], clamp(spec * uQ.z * (0.32 + 0.68 * lit) + clamp(sh, 0.0, 1.0) * 0.04, 0.0, 0.48));
 
   // Изолинии «сетки»: ширина ≈1.4px независимо от разрешения.
   float x  = h * uP.w;
@@ -108,10 +124,10 @@ void main() {
   float vg = smoothstep(0.55, 1.25, length((uv - 0.5) * vec2(asp * 0.65 + 0.35, 1.0)) * 1.05);
   col = mix(col, uPal[0], vg * 0.22);
 
-  // Мягкий потолок яркости (soft knee) в тёмной теме: сохраняет контраст текста, но оставляет цветные переливы живыми.
+  // Мягкий потолок яркости (soft knee) в тёмной теме: сохраняет контраст текста, но даёт музыкальным переливам раскрываться.
   float yl = dot(col * col, vec3(0.2126, 0.7152, 0.0722));
-  float over = max(yl - 0.065, 0.0);
-  float yc = yl - over + over / (1.0 + over / 0.095);
+  float over = max(yl - 0.085, 0.0);
+  float yc = yl - over + over / (1.0 + over / 0.13);
   col *= mix(1.0, sqrt(yc / max(yl, 0.0001)), uM.x);
 
   // Статичный треугольный dither убирает бандинг на градиентах без мерцания «телевизионного шума».
@@ -248,8 +264,8 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private energyEnv = 0;
   private flowSpeed = 1;
   private readonly pal = new Float32Array(18);
-  /** Единый блок uniform-ов (5 × vec4): заполняется на месте, уходит одним uniform4fv. */
-  private readonly uni = new Float32Array(20);
+  /** Единый блок uniform-ов (7 × vec4): заполняется на месте, уходит одним uniform4fv. */
+  private readonly uni = new Float32Array(28);
   private readonly tmpHC = new Float32Array(2);
   private palDirty = true;
   private pkHue = -1;
@@ -262,6 +278,13 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private seeded = false;
   private ptrX = 0;
   private ptrY = 0;
+  private ptrU = 0.5;
+  private ptrV = 0.5;
+  private ptrPresence = 0;
+  private impU = 0.5;
+  private impV = 0.5;
+  private impAge = 10;
+  private impPower = 0;
   private impulseBoost = 0;
 
   constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
@@ -296,8 +319,12 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     return this.sceneIndex;
   }
 
-  impulse(_nx: number, _ny: number, _u: number, _v: number, power: number): void {
+  impulse(_nx: number, _ny: number, u: number, v: number, power: number): void {
     const p = clamp01(power);
+    this.impU = clamp01(u);
+    this.impV = clamp01(1 - v);
+    this.impAge = 0;
+    this.impPower = Math.max(0.45, p);
     if (p > this.impulseBoost) this.impulseBoost = p;
   }
 
@@ -469,51 +496,62 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     const dh = ((((targetHue - this.hue) % 360) + 540) % 360) - 180;
     this.hue = dh < 0.01 && dh > -0.01 ? targetHue : (this.hue + dh * kt + 360) % 360;
 
-    // Двухступенчатое (C¹) сглаживание аудио: убирает острые углы на атаке и рывки —
-    // градиент «плывёт» и мягко дышит в такт музыке, как вязкое жидкое стекло.
+    // Двухступенчатое (C¹) сглаживание аудио: быстрая, но скруглённая атака (~130 мс) + бархатный спад —
+    // реакция на музыку отчётливо живая и выразительная, без резких «углов» и дёргания.
     const audRaw = this.audRaw;
-    const stageGain = opts.variant === "stage" ? 1.12 : 1.0;
-    const target0 = clamp01(Math.max(audio.bass, audio.sub * 0.85, this.impulseBoost * 0.55) * stageGain);
+    const stageGain = opts.variant === "stage" ? 1.2 : 1.05;
+    const target0 = clamp01(Math.max(audio.bass, audio.sub * 0.9, this.impulseBoost * 0.65) * stageGain);
     const target1 = clamp01(audio.mid * stageGain);
     const target2 = clamp01(audio.high * stageGain);
-    // Используем плавную огибающую pulse вместо 1-кадрового boolean-скачка audio.beat.
-    const target3 = clamp01(Math.max(audio.pulse * 0.9, audio.beatPower * 0.65, this.impulseBoost * 0.85) * stageGain);
+    const target3 = clamp01(Math.max(audio.pulse, audio.beatPower * 0.85, this.impulseBoost) * stageGain);
     const targetEnergy = clamp01(audio.energy * stageGain);
-    this.impulseBoost *= Math.exp(-dt * 3.0);
+    this.impulseBoost *= Math.exp(-dt * 2.4);
     if (this.impulseBoost < 0.002) this.impulseBoost = 0;
 
-    // Ступень 1: плавная атака и бархатный спад.
-    audRaw[0] = settle(audRaw[0], target0, ema(dt, target0 > audRaw[0] ? 0.16 : 0.75));
-    audRaw[1] = settle(audRaw[1], target1, ema(dt, target1 > audRaw[1] ? 0.22 : 0.90));
-    audRaw[2] = settle(audRaw[2], target2, ema(dt, target2 > audRaw[2] ? 0.18 : 0.70));
-    audRaw[3] = settle(audRaw[3], target3, ema(dt, target3 > audRaw[3] ? 0.14 : 0.75));
+    // Ступень 1: отзывчивая атака, мягкий спад.
+    audRaw[0] = settle(audRaw[0], target0, ema(dt, target0 > audRaw[0] ? 0.075 : 0.45));
+    audRaw[1] = settle(audRaw[1], target1, ema(dt, target1 > audRaw[1] ? 0.095 : 0.55));
+    audRaw[2] = settle(audRaw[2], target2, ema(dt, target2 > audRaw[2] ? 0.08 : 0.42));
+    audRaw[3] = settle(audRaw[3], target3, ema(dt, target3 > audRaw[3] ? 0.06 : 0.44));
 
-    // Ступень 2: скругляет переломы (S-кривая вместо резкого старта/торможения).
-    aud[0] = settle(aud[0], audRaw[0], ema(dt, 0.18));
-    aud[1] = settle(aud[1], audRaw[1], ema(dt, 0.22));
-    aud[2] = settle(aud[2], audRaw[2], ema(dt, 0.18));
-    aud[3] = settle(aud[3], audRaw[3], ema(dt, 0.16));
+    // Ступень 2: скругляет переломы в S-кривую (плавность жидкого стекла без потери живости).
+    aud[0] = settle(aud[0], audRaw[0], ema(dt, 0.07));
+    aud[1] = settle(aud[1], audRaw[1], ema(dt, 0.085));
+    aud[2] = settle(aud[2], audRaw[2], ema(dt, 0.07));
+    aud[3] = settle(aud[3], audRaw[3], ema(dt, 0.06));
 
     // Медленная огибающая общей энергетики трека (для глубины складок без дрожания).
     this.energyEnv = settle(
       this.energyEnv,
       targetEnergy,
-      ema(dt, targetEnergy > this.energyEnv ? 0.55 : 1.75)
+      ema(dt, targetEnergy > this.energyEnv ? 0.35 : 1.2)
     );
 
-    // Мягкий параллакс от указателя/наклона.
-    const targetPtrX = ((input.nx * 0.08) * input.presence + input.tiltX * 0.06);
-    const targetPtrY = ((input.ny * 0.08) * input.presence + input.tiltY * 0.06);
-    const kp = snap ? 1 : ema(dt, 0.35);
+    // Плавное интерактивное следование за курсором и волна от клика/тапа.
+    const targetPtrX = ((input.nx * 0.22) * input.presence + input.tiltX * 0.08);
+    const targetPtrY = ((input.ny * 0.22) * input.presence + input.tiltY * 0.08);
+    const kp = snap ? 1 : ema(dt, 0.16);
     this.ptrX = settle(this.ptrX, targetPtrX, kp);
     this.ptrY = settle(this.ptrY, targetPtrY, kp);
+    this.ptrU = settle(this.ptrU, clamp01(input.u), snap ? 1 : ema(dt, 0.12));
+    this.ptrV = settle(this.ptrV, clamp01(1 - input.v), snap ? 1 : ema(dt, 0.12));
+    this.ptrPresence = settle(
+      this.ptrPresence,
+      clamp01(input.presence),
+      snap ? 1 : ema(dt, input.presence > this.ptrPresence ? 0.18 : 0.75)
+    );
+    if (this.impAge < 2.2) {
+      this.impAge += dt;
+    } else {
+      this.impPower = 0;
+    }
 
-    // Фазы: инерционная скорость течения (плавно разгоняется на припеве и мягко замедляется на спаде).
-    const targetFlow = 1 + 0.52 * this.energyEnv + 0.24 * aud[1] + 0.16 * aud[3];
+    // Фазы: инерционная скорость течения — ощутимо ускоряется на ритме и плавно замедляется.
+    const targetFlow = 1 + 0.95 * this.energyEnv + 0.65 * aud[0] + 0.55 * aud[3];
     this.flowSpeed = settle(
       this.flowSpeed,
       targetFlow,
-      ema(dt, targetFlow > this.flowSpeed ? 0.5 : 1.5)
+      ema(dt, targetFlow > this.flowSpeed ? 0.2 : 0.75)
     );
     const speed = cur[SPEED] * this.flowSpeed;
     const ph = this.phase;
@@ -558,28 +596,38 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     const dm = this.dm;
     const treble = aud[2];
     const u = this.uni;
+    const impT = clamp01(this.impAge / 1.45);
+    const impStrength = this.impPower > 0 ? this.impPower * Math.sin(impT * Math.PI) * (1 - impT * 0.55) : 0;
 
     u[0] = ph[0];
     u[1] = ph[1];
     u[2] = ph[2];
     u[3] = ph[3];
     // Warp модулируется только медленной энергетикой — никаких рывков координатной сетки на бочке.
-    u[4] = cur[WARP] * (1 + 0.06 * this.energyEnv);
+    u[4] = cur[WARP] * (1 + 0.08 * this.energyEnv);
     u[5] = cur[FREQ];
-    u[6] = cur[BUMP] * (1 + 0.08 * aud[0]);
+    u[6] = cur[BUMP] * (1 + 0.38 * aud[0] + 0.25 * aud[3]);
     u[7] = cur[LDENS];
-    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.28 * treble);
+    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.50 * treble + 0.35 * aud[3]);
     u[9] = cur[GLOW];
-    u[10] = cur[SPEC] * (1 + 0.30 * treble);
+    u[10] = cur[SPEC] * (1 + 0.55 * treble + 0.45 * aud[3]);
     u[11] = 0.009 + 0.009 * dm;
     u[12] = aud[0];
     u[13] = aud[1];
     u[14] = treble;
     u[15] = aud[3];
     u[16] = dm;
-    u[17] = 0;
+    u[17] = this.ptrPresence;
     u[18] = this.ptrX;
     u[19] = this.ptrY;
+    u[20] = this.ptrU;
+    u[21] = this.ptrV;
+    u[22] = this.impU;
+    u[23] = this.impV;
+    u[24] = impT;
+    u[25] = impStrength;
+    u[26] = 0;
+    u[27] = 0;
 
     gl.uniform4fv(this.uV, u);
     if (this.palDirty) {
