@@ -8,7 +8,6 @@ import { HlsDvrController } from "./player/hlsDvr";
 import { StreamCorsProbe } from "./player/corsProxy";
 import { SleepTimer } from "./player/sleepTimer";
 import { PlayerQueue } from "./player/queue";
-import { recordLiveStationQuickRestart, recordLiveStationStart } from "./player/prerollGuard";
 import { AudioOutputGraph, bufferedAheadFor } from "./player/audioGraph";
 import { StreamSourceController, isHlsStream, isInfiniteLiveRadio, type StreamAttachEnv } from "./player/streamAttach";
 import { MetaPoller } from "./player/metaPoller";
@@ -665,9 +664,6 @@ class Engine {
     this.timers.clearInvoluntaryPause();
     const prevSt = this.state.station;
     this.persistResume();
-    if (station.kind !== "vod" && !opts?.autoSkipped && !opts?.fallback) {
-      recordLiveStationStart(station.url);
-    }
     this.lastResumeSave = 0;
     const prevWasAudible =
       this.wasPlaying &&
@@ -1015,7 +1011,6 @@ class Engine {
   async resume() {
     const st = this.state.station;
     if (!st) return;
-    if (this.state.isLive && st.kind !== "vod") recordLiveStationQuickRestart(st.url);
     const my = this.token;
     this.wantsPlayback = true;
     this.hiddenWhilePlaying = false;
