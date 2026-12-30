@@ -98,9 +98,9 @@ test("opens a CUE-indexed raw CD image as separate tracks and requests only the 
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
 
-  const result = page.getByRole("button", { name: /Fixture Audio CD/ });
+  const result = page.getByRole("button", { name: "Открыть релиз «Fixture Audio CD»" });
   await expect(result).toBeVisible();
-  await expect(result.getByText("Альбом", { exact: true })).toBeVisible();
+  await expect(result.locator("..").getByText(/^(2 трека|Сборник)$/)).toBeVisible();
   await result.click();
 
   await expect(page.getByText(/Этот релиз хранится как аудио CD-образ/)).toBeVisible();
@@ -142,7 +142,7 @@ test("unsupported Archive entries show a clear no-audio message instead of a bla
   await page.getByRole("button", { name: "Найти", exact: true }).click();
   await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Джаз 20–50-х" }).click();
-  await page.getByRole("button", { name: /Unsupported archive entry/ }).click();
+  await page.getByRole("button", { name: "Открыть релиз «Unsupported archive entry»" }).click();
 
   await expect(page.getByText("Нет аудио для этого браузера", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Включить/ })).toHaveCount(0);

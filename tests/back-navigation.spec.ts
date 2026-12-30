@@ -83,7 +83,7 @@ test("окно, закрытое переходом в другой раздел
   await tabButton(page, "Найти").click();
   await expect.poll(() => visibleTabs(page)).toEqual(["discover"]);
 
-  if (await page.getByRole("tab", { name: "Музыка офлайн" }).isVisible()) await openDiscoverSection(page, "collections");
+  if (await page.getByRole("tab", { name: "Каталог музыки" }).isVisible()) await openDiscoverSection(page, "collections");
   await page.getByRole("button", { name: "Добавить станцию" }).first().click();
   await expect(page.getByRole("dialog")).toBeVisible();
 
