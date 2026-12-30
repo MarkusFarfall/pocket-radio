@@ -75,24 +75,25 @@ void main() {
   float sh   = (dot(n, L) - L.z) * 1.6;
 
   // Цветные источники — преломляются через нормаль (линза стекла).
+  // Каждое пятно мягко «дышит» в своём диапазоне (бас / середина / воздух) — живой диалог цветов без стробоскопа.
   vec2 lens = n.xy * 0.075;
   float beat = uA.w;
   vec2 q1 = (uv + lens - vec2(0.17 + 0.10 * sin(uPh.x + 1.0), 0.82 + 0.07 * cos(uPh.y)))       * vec2(asp, 1.0);
   vec2 q2 = (uv + lens - vec2(0.85 + 0.08 * cos(uPh.z),       0.20 + 0.10 * sin(uPh.w + 2.0))) * vec2(asp, 1.0);
   vec2 q3 = (uv + lens - vec2(0.52 + 0.20 * sin(uPh.y + 3.0), 0.50 + 0.15 * cos(uPh.x + 1.0))) * vec2(asp, 1.0);
-  float g1 = exp(-dot(q1, q1) * (5.2 - 0.9 * beat));
-  float g2 = exp(-dot(q2, q2) * (6.4 - 0.9 * beat));
-  float g3 = exp(-dot(q3, q3) * 9.0);
+  float g1 = exp(-dot(q1, q1) * (5.2 - 0.65 * uA.x - 0.35 * beat));
+  float g2 = exp(-dot(q2, q2) * (6.2 - 0.70 * uA.y - 0.25 * beat));
+  float g3 = exp(-dot(q3, q3) * (8.6 - 0.60 * uA.z));
 
-  // Автономное «дыхание» + реакция на бас/бит (все значения уже сглажены на CPU).
-  float glow = uQ.y * (0.80 + 0.10 * sin(uPh.z) + 0.50 * uA.x + 0.22 * beat);
+  // Автономное «дыхание» + бархатная реакция на музыку (двухступенчато сглажена на CPU).
+  float glow = uQ.y * (0.86 + 0.08 * sin(uPh.z) + 0.24 * uA.x + 0.14 * uA.y + 0.14 * beat);
 
   // ───── композиция (всё через mix — одинаково работает в тёмной и светлой теме) ─────
   vec3 col = mix(uPal[0], uPal[1], 0.22 + 0.62 * fold);
   col = mix(col, uPal[1], clamp(-sh, 0.0, 1.0) * 0.55);
   col = mix(col, uPal[2], clamp(g1 * glow * (0.50 + 0.55 * fold), 0.0, 0.88));
-  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.80));
-  col = mix(col, uPal[2], clamp(g3 * glow * 0.32, 0.0, 0.50));
+  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.82));
+  col = mix(col, uPal[2], clamp(g3 * glow * (0.28 + 0.16 * uA.z), 0.0, 0.52));
 
   float lit = clamp(g1 + g2 + 0.5 * g3, 0.0, 1.0);
   col = mix(col, uPal[4], clamp(spec * uQ.z * (0.30 + 0.70 * lit) + clamp(sh, 0.0, 1.0) * 0.035, 0.0, 0.40));
@@ -113,9 +114,8 @@ void main() {
   float yc = yl - over + over / (1.0 + over / 0.095);
   col *= mix(1.0, sqrt(yc / max(yl, 0.0001)), uM.x);
 
-  // Dither (треугольный шум) + film grain: монохромное, обновляется 24 раза в секунду.
-  vec2 s = vec2(uM.y * 1.31, uM.y * 2.17);
-  float nz = hash12(fc + s) + hash12(fc * 1.37 + s.yx + 11.0) - 1.0;
+  // Статичный треугольный dither убирает бандинг на градиентах без мерцания «телевизионного шума».
+  float nz = hash12(fc) + hash12(fc * 1.37 + 11.0) - 1.0;
   col += nz * uQ.w;
 
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -243,7 +243,10 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private lastPresetPref: string | undefined;
   private readonly phase = new Float32Array([1.3, 4.1, 2.2, 5.0]);
   private readonly cur = new Float32Array(P_N);
+  private readonly audRaw = new Float32Array(4);
   private readonly aud = new Float32Array(4);
+  private energyEnv = 0;
+  private flowSpeed = 1;
   private readonly pal = new Float32Array(18);
   /** Единый блок uniform-ов (5 × vec4): заполняется на месте, уходит одним uniform4fv. */
   private readonly uni = new Float32Array(20);
@@ -256,7 +259,6 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private dm = 1;
   private hue = 285;
   private chroma = 0.1;
-  private grainT = 0;
   private seeded = false;
   private ptrX = 0;
   private ptrY = 0;
@@ -467,21 +469,37 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     const dh = ((((targetHue - this.hue) % 360) + 540) % 360) - 180;
     this.hue = dh < 0.01 && dh > -0.01 ? targetHue : (this.hue + dh * kt + 360) % 360;
 
-    // Аудио: быстрая атака, медленный release — фон «дышит», а не дёргается.
-    const stageGain = opts.variant === "stage" ? 1.15 : 1.0;
-    const target0 = clamp01(Math.max(audio.bass, audio.sub * 0.88, this.impulseBoost * 0.65) * stageGain);
+    // Двухступенчатое (C¹) сглаживание аудио: убирает острые углы на атаке и рывки —
+    // градиент «плывёт» и мягко дышит в такт музыке, как вязкое жидкое стекло.
+    const audRaw = this.audRaw;
+    const stageGain = opts.variant === "stage" ? 1.12 : 1.0;
+    const target0 = clamp01(Math.max(audio.bass, audio.sub * 0.85, this.impulseBoost * 0.55) * stageGain);
     const target1 = clamp01(audio.mid * stageGain);
     const target2 = clamp01(audio.high * stageGain);
-    const target3 = clamp01(
-      Math.max(audio.beatPower, audio.pulse * 0.85, audio.beat ? 0.9 : 0, this.impulseBoost) * stageGain
-    );
-    this.impulseBoost *= Math.exp(-dt * 4.5);
+    // Используем плавную огибающую pulse вместо 1-кадрового boolean-скачка audio.beat.
+    const target3 = clamp01(Math.max(audio.pulse * 0.9, audio.beatPower * 0.65, this.impulseBoost * 0.85) * stageGain);
+    const targetEnergy = clamp01(audio.energy * stageGain);
+    this.impulseBoost *= Math.exp(-dt * 3.0);
     if (this.impulseBoost < 0.002) this.impulseBoost = 0;
 
-    aud[0] = settle(aud[0], target0, ema(dt, target0 > aud[0] ? 0.07 : 0.5));
-    aud[1] = settle(aud[1], target1, ema(dt, target1 > aud[1] ? 0.12 : 0.65));
-    aud[2] = settle(aud[2], target2, ema(dt, target2 > aud[2] ? 0.05 : 0.35));
-    aud[3] = settle(aud[3], target3, ema(dt, target3 > aud[3] ? 0.04 : 0.3));
+    // Ступень 1: плавная атака и бархатный спад.
+    audRaw[0] = settle(audRaw[0], target0, ema(dt, target0 > audRaw[0] ? 0.16 : 0.75));
+    audRaw[1] = settle(audRaw[1], target1, ema(dt, target1 > audRaw[1] ? 0.22 : 0.90));
+    audRaw[2] = settle(audRaw[2], target2, ema(dt, target2 > audRaw[2] ? 0.18 : 0.70));
+    audRaw[3] = settle(audRaw[3], target3, ema(dt, target3 > audRaw[3] ? 0.14 : 0.75));
+
+    // Ступень 2: скругляет переломы (S-кривая вместо резкого старта/торможения).
+    aud[0] = settle(aud[0], audRaw[0], ema(dt, 0.18));
+    aud[1] = settle(aud[1], audRaw[1], ema(dt, 0.22));
+    aud[2] = settle(aud[2], audRaw[2], ema(dt, 0.18));
+    aud[3] = settle(aud[3], audRaw[3], ema(dt, 0.16));
+
+    // Медленная огибающая общей энергетики трека (для глубины складок без дрожания).
+    this.energyEnv = settle(
+      this.energyEnv,
+      targetEnergy,
+      ema(dt, targetEnergy > this.energyEnv ? 0.55 : 1.75)
+    );
 
     // Мягкий параллакс от указателя/наклона.
     const targetPtrX = ((input.nx * 0.08) * input.presence + input.tiltX * 0.06);
@@ -490,12 +508,16 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     this.ptrX = settle(this.ptrX, targetPtrX, kp);
     this.ptrY = settle(this.ptrY, targetPtrY, kp);
 
-    // Фазы: музыка меняет скорость интеграла → движение остаётся непрерывным.
-    const speed = cur[SPEED] * (1 + 0.85 * aud[1] + 0.45 * aud[0]);
+    // Фазы: инерционная скорость течения (плавно разгоняется на припеве и мягко замедляется на спаде).
+    const targetFlow = 1 + 0.52 * this.energyEnv + 0.24 * aud[1] + 0.16 * aud[3];
+    this.flowSpeed = settle(
+      this.flowSpeed,
+      targetFlow,
+      ema(dt, targetFlow > this.flowSpeed ? 0.5 : 1.5)
+    );
+    const speed = cur[SPEED] * this.flowSpeed;
     const ph = this.phase;
     for (let i = 0; i < 4; i++) ph[i] = (ph[i] + PHASE_RATE[i] * speed * dt) % TAU;
-
-    this.grainT = (this.grainT + dt) % 40;
 
     // Палитра пересчитывается и загружается в GPU только пока тема/акцент/сцена реально «едут».
     const hueB = cur[HUEB];
@@ -541,20 +563,21 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     u[1] = ph[1];
     u[2] = ph[2];
     u[3] = ph[3];
-    u[4] = cur[WARP] * (1 + 0.1 * aud[0]);
+    // Warp модулируется только медленной энергетикой — никаких рывков координатной сетки на бочке.
+    u[4] = cur[WARP] * (1 + 0.06 * this.energyEnv);
     u[5] = cur[FREQ];
-    u[6] = cur[BUMP];
+    u[6] = cur[BUMP] * (1 + 0.08 * aud[0]);
     u[7] = cur[LDENS];
-    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.9 * treble);
+    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.28 * treble);
     u[9] = cur[GLOW];
-    u[10] = cur[SPEC] * (1 + 0.7 * treble);
-    u[11] = 0.012 + 0.012 * dm;
+    u[10] = cur[SPEC] * (1 + 0.30 * treble);
+    u[11] = 0.009 + 0.009 * dm;
     u[12] = aud[0];
     u[13] = aud[1];
     u[14] = treble;
     u[15] = aud[3];
     u[16] = dm;
-    u[17] = Math.floor(this.grainT * 24);
+    u[17] = 0;
     u[18] = this.ptrX;
     u[19] = this.ptrY;
 
@@ -572,6 +595,8 @@ function createMesh2DFallback(canvas: HTMLCanvasElement): DynamicSceneEngine {
   let w = 1;
   let h = 1;
   let mode = 0;
+  let sBass = 0;
+  let sBeat = 0;
 
   return {
     resize(width, height, dpr) {
@@ -584,8 +609,11 @@ function createMesh2DFallback(canvas: HTMLCanvasElement): DynamicSceneEngine {
       mode = (((mode + dir) % 3) + 3) % 3;
       return mode;
     },
-    render(_dt, elapsed, audio, _input, palette) {
+    render(dtIn, elapsed, audio, _input, palette) {
       if (!ctx) return;
+      const dt = dtIn > 0.1 ? 0.1 : dtIn < 0 ? 0 : dtIn;
+      sBass = settle(sBass, clamp01(audio.bass), ema(dt, audio.bass > sBass ? 0.25 : 0.9));
+      sBeat = settle(sBeat, clamp01(audio.pulse), ema(dt, audio.pulse > sBeat ? 0.22 : 0.85));
       const g = ctx.createLinearGradient(0, 0, w, h);
       g.addColorStop(0, `rgb(${Math.round(palette.bg.r)},${Math.round(palette.bg.g)},${Math.round(palette.bg.b)})`);
       g.addColorStop(1, `rgb(${Math.round(palette.bgAlt.r)},${Math.round(palette.bgAlt.g)},${Math.round(palette.bgAlt.b)})`);
@@ -594,11 +622,11 @@ function createMesh2DFallback(canvas: HTMLCanvasElement): DynamicSceneEngine {
 
       const cx = w * (0.3 + Math.sin(elapsed * 0.25) * 0.14);
       const cy = h * (0.35 + Math.cos(elapsed * 0.22) * 0.12);
-      const r = Math.max(w, h) * (0.55 + audio.bass * 0.12);
+      const r = Math.max(w, h) * (0.55 + sBass * 0.09);
       const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
       rg.addColorStop(
         0,
-        `rgba(${Math.round(palette.primary.r)},${Math.round(palette.primary.g)},${Math.round(palette.primary.b)},${(0.32 + audio.beatPower * 0.15).toFixed(3)})`
+        `rgba(${Math.round(palette.primary.r)},${Math.round(palette.primary.g)},${Math.round(palette.primary.b)},${(0.32 + sBeat * 0.11).toFixed(3)})`
       );
       rg.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = rg;
