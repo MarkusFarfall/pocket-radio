@@ -377,10 +377,12 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
   const [scanOpen, setScanOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const closeCmd = useCallback(() => setCmdOpen(false), []);
+  useOverlayStep(cmdOpen, closeCmd);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k" || e.key.toLowerCase() === "л")) {
         e.preventDefault();
         setCmdOpen((v) => !v);
       }
@@ -491,6 +493,7 @@ function AppWorkspace({ onOpenAuth }: { onOpenAuth: () => void }) {
     if (prevTab.current !== tab) {
       prevTab.current = tab;
       setStageOpen(false);
+      setGlobeOpen(false);
       window.dispatchEvent(new Event("pr:tabchange"));
     }
   }, [tab]);

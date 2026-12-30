@@ -925,6 +925,10 @@ function ReleaseModal({
 }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [selecting, setSelecting] = useState(false);
+  useEffect(() => {
+    setSelecting(false);
+    setPicked(new Set());
+  }, [album?.id]);
   const fallbackAlbum: Album = { id: "", title: "", creator: "", year: "", downloads: 0 };
   const cover = useAlbumCover(album ?? fallbackAlbum);
   const snap = usePlayerSelector(selectReleaseModalPlayer, shallowEqual);

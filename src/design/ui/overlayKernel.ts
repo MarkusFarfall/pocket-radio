@@ -62,6 +62,12 @@ export function useOverlayFocus(panelRef: RefObject<HTMLElement | null>, active:
     if (!active || !trap) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !panelRef.current) return;
+      // Если поверх этого диалога открыт другой (например, EqualizerModal поверх Stage или CommandPalette),
+      // не перехватываем Tab — им управляет верхний слой.
+      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((d) => d.isConnected);
+      if (dialogs.length && dialogs[dialogs.length - 1] !== panelRef.current && !panelRef.current.contains(dialogs[dialogs.length - 1])) {
+        return;
+      }
       const nodes = [...panelRef.current.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)].filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
       if (!nodes.length) return;
       const first = nodes[0];

@@ -191,7 +191,8 @@ export function ConfirmDialog({
 /* --------------------------------- Toast --------------------------------- */
 export function Toasts() {
   const dark = useResolvedTheme() === "dark";
-  return (
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <Toaster
       theme={dark ? "dark" : "light"}
       position="bottom-right"
@@ -213,6 +214,7 @@ export function Toasts() {
           error: "!border-bad/35",
         },
       }}
-    />
+    />,
+    document.body
   );
 }

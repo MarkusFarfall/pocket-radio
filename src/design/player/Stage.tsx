@@ -326,6 +326,7 @@ export function Stage(props: StageProps) {
 
   const onDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    if ((root.current?.scrollTop ?? 0) > 2) return;
     if ((e.target as HTMLElement | null)?.closest(INTERACTIVE_SELECTOR)) return;
     drag.current = { startY: e.clientY, pointerId: e.pointerId, captured: false };
   };
@@ -438,7 +439,7 @@ export function Stage(props: StageProps) {
       <div ref={inner} className="relative z-10 mx-auto flex min-h-full max-w-[1240px] flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] lg:px-10">
         {/* верхняя панель (за свободное место тянем вниз, чтобы закрыть) */}
         <header
-          className="sticky top-0 z-20 -mx-5 flex select-none items-center gap-1 px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:-mx-10 lg:px-10 lg:pt-6"
+          className="sticky top-0 z-20 -mx-5 flex select-none touch-none items-center gap-1 bg-[color-mix(in_oklab,var(--st-bg)_72%,transparent)] px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md lg:-mx-10 lg:px-10 lg:pt-6"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -458,7 +459,7 @@ export function Stage(props: StageProps) {
           >
             <ChevronDown size={26} />
           </button>
-          <div className={cn("min-w-0 flex-1 px-2 text-center transition-opacity duration-300", zen && "opacity-0 pointer-events-none")}>
+          <div className={cn("min-w-0 flex-1 px-2 text-center transition-opacity duration-300", zen && stageDynActive && "opacity-0 pointer-events-none")}>
             {props.onGoSource ? (
               <button
                 type="button"
@@ -478,7 +479,7 @@ export function Stage(props: StageProps) {
           </div>
 
           {/* Быстрое управление динамическим фоном прямо из полноэкранного плеера */}
-          <div className="relative z-20" data-dynbg-ui="true">
+          <div className="relative z-20" data-dynbg-ui="true" onPointerDown={(e) => e.stopPropagation()}>
             <button
               type="button"
               className={cn("stage-btn", stageDynActive && "is-on")}
@@ -493,7 +494,9 @@ export function Stage(props: StageProps) {
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setVizMenuOpen(false)} />
                 <div
-                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-[min(21rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:overflow-y-auto max-lg:transform-none"
+                  role="dialog"
+                  aria-label="Настройки динамического фона"
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-20 max-h-[75dvh] w-[min(21rem,calc(100vw-2rem))] overflow-y-auto rounded-3xl border border-line bg-surface/95 p-4 text-ink shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-md max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:top-auto max-lg:max-h-[68dvh] max-lg:w-auto max-lg:transform-none"
                   style={{ animation: "pop-in .18s var(--ease-out) both", transformOrigin: "top right" }}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -503,7 +506,10 @@ export function Stage(props: StageProps) {
                     </div>
                     <Toggle
                       checked={ap.dynamicBg}
-                      onChange={(v) => setAppearance({ dynamicBg: v })}
+                      onChange={(v) => {
+                        if (!v) setZen(false);
+                        setAppearance({ dynamicBg: v });
+                      }}
                       label="Динамический фон"
                     />
                   </div>
@@ -850,30 +856,30 @@ export function Stage(props: StageProps) {
             <div className="flex items-center justify-around gap-1 py-0.5 lg:justify-start lg:gap-3 lg:py-0" style={{ ["--i" as string]: 3 }}>
               <button type="button" className="stage-btn !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={a.prev} aria-label="Предыдущая"><SkipBack size={23} fill="currentColor" strokeWidth={2.2} /></button>
               {!p.isLive ? (
-                <button type="button" className="stage-btn !h-12 !w-12 flex-col text-[0.6rem] font-extrabold lg:!h-14 lg:!w-14" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={21} /><span className="-mt-[21px] text-[0.52rem]">15</span></button>
+                <button type="button" className="stage-btn relative !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={() => a.seekBy(-15)} aria-label="Назад на 15 секунд"><RotateCcw size={21} /><span className="absolute text-[0.52rem] font-extrabold">15</span></button>
               ) : p.delay && p.delay.windowSec >= 3 ? (
                 <button
                   type="button"
-                  className="stage-btn !h-12 !w-12 flex-col text-[0.6rem] font-extrabold disabled:opacity-35 lg:!h-14 lg:!w-14"
+                  className="stage-btn relative !h-12 !w-12 disabled:opacity-35 lg:!h-14 lg:!w-14"
                   onClick={() => a.seekBy(-15)}
                   disabled={p.delay.rewindable < 1}
                   aria-label="Назад на 15 секунд"
                   title="Назад на 15 секунд"
                 >
                   <RotateCcw size={21} />
-                  <span className="-mt-[21px] text-[0.52rem]">15</span>
+                  <span className="absolute text-[0.52rem] font-extrabold">15</span>
                 </button>
               ) : null}
               <button type="button" className="stage-play relative h-[4.4rem] w-[4.4rem] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.5)] ring-1 ring-current/15 lg:h-24 lg:w-24" onClick={error ? a.retry : a.toggle} aria-label={playing ? "Пауза" : "Играть"}>
-                {loading && <span className="absolute -inset-1.5 animate-spin rounded-full border-[3px] border-transparent border-t-current opacity-70" />}
+                {loading && <span className="absolute -inset-1.5 animate-spin rounded-full border-[3px] border-transparent border-t-[var(--st-fg)] opacity-75" />}
                 <PlayPause playing={playing || loading} size={32} />
               </button>
               {!p.isLive ? (
-                <button type="button" className="stage-btn !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={21} /><span className="absolute text-[0.52rem] font-extrabold">30</span></button>
+                <button type="button" className="stage-btn relative !h-12 !w-12 lg:!h-14 lg:!w-14" onClick={() => a.seekBy(30)} aria-label="Вперёд на 30 секунд"><RotateCw size={21} /><span className="absolute text-[0.52rem] font-extrabold">30</span></button>
               ) : p.delay && p.delay.windowSec >= 3 ? (
                 <button
                   type="button"
-                  className="stage-btn !h-12 !w-12 disabled:opacity-35 lg:!h-14 lg:!w-14"
+                  className="stage-btn relative !h-12 !w-12 disabled:opacity-35 lg:!h-14 lg:!w-14"
                   onClick={() => a.seekBy(15)}
                   disabled={p.delay.atLiveEdge}
                   aria-label="Вперёд на 15 секунд"
@@ -938,16 +944,28 @@ function SleepAction({ sleepAt, setSleep }: { sleepAt: number | null; setSleep: 
   const [open, setOpen] = useState(false);
   const now = useNow(!!sleepAt);
   const left = sleepAt ? Math.max(0, Math.ceil((sleepAt - now) / 1000)) : 0;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
   return (
     <div className="relative min-w-0">
-      <button type="button" onClick={() => setOpen(!open)} aria-pressed={!!sleepAt} className="flex w-full min-w-0 flex-col items-center gap-1 rounded-2xl py-1 text-[0.6rem] font-semibold sm:text-[0.68rem] lg:py-1.5">
+      <button type="button" onClick={() => setOpen(!open)} aria-pressed={!!sleepAt} aria-expanded={open} aria-haspopup="dialog" className="flex w-full min-w-0 flex-col items-center gap-1 rounded-2xl py-1 text-[0.6rem] font-semibold sm:text-[0.68rem] lg:py-1.5">
         <span className={cn("stage-btn !h-10 !w-10 lg:!h-11 lg:!w-11", sleepAt && "is-on")}><Moon size={19} fill={sleepAt ? "currentColor" : "none"} /></span>
         <span className="tnum max-w-full truncate whitespace-nowrap opacity-75">{sleepAt ? fmtClock(left) : "Сон"}</span>
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-full left-0 z-20 mb-2 w-60 max-w-[calc(100vw-2rem)] rounded-3xl border border-line bg-surface p-3.5 text-ink shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)] sm:left-1/2 sm:-translate-x-1/2" style={{ animation: "pop-in .4s var(--spring) both", transformOrigin: "bottom center" }}>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div role="dialog" aria-label="Таймер сна" className="absolute bottom-full left-0 z-40 mb-2 w-60 max-w-[calc(100vw-2rem)] rounded-3xl border border-line bg-surface/95 p-3.5 text-ink shadow-[0_24px_60px_-20px_rgb(0_0_0/0.5)] backdrop-blur-md sm:left-1/2 sm:-translate-x-1/2" style={{ animation: "pop-in .4s var(--spring) both", transformOrigin: "bottom center" }}>
             <div className="eyebrow mb-2.5 px-1">Таймер сна</div>
             <div className="grid grid-cols-3 gap-1.5">
               {[15, 30, 45, 60, 90, 120].map((m) => (

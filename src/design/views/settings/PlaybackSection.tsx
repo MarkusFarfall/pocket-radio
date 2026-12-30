@@ -105,7 +105,7 @@ export function Playback({ onEqualizer }: { onEqualizer: () => void }) {
               value={auddKey}
               onChange={(e) => setAuddKey(e.target.value)}
               placeholder="Токен audd.io (необязательно)"
-              className="field flex-1 text-sm"
+              className="input flex-1 text-sm"
             />
             <button
               type="button"

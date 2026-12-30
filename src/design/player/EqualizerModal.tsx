@@ -38,8 +38,14 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
   const top = ((MAX - value) / (2 * MAX)) * 100;
   return (
     <div
-      ref={ref} role="slider" aria-label={label} aria-valuemin={-MAX} aria-valuemax={MAX} aria-valuenow={value} tabIndex={0}
-      className="relative mx-auto h-full w-full max-w-10 cursor-ns-resize touch-none before:absolute before:inset-y-0 before:-inset-x-2 before:content-[&quot;&quot;]"
+      ref={ref}
+      role="slider"
+      aria-label={label}
+      aria-valuemin={-MAX}
+      aria-valuemax={MAX}
+      aria-valuenow={value}
+      tabIndex={0}
+      className="relative mx-auto h-full w-full max-w-10 cursor-ns-resize touch-none before:absolute before:inset-y-0 before:-inset-x-0.5 before:content-[&quot;&quot;] sm:before:-inset-x-2"
       title="Двойной клик — сброс в 0 дБ"
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); set(e); }}
       onPointerMove={(e) => e.buttons && set(e)}
@@ -55,8 +61,8 @@ function Fader({ value, onChange, label }: { value: number; onChange: (v: number
     >
       <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-surface-2" />
       <span className="absolute left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-tint transition-[top,height] duration-150" style={{ top: `${value >= 0 ? top : 50}%`, height: `${(Math.abs(value) / (2 * MAX)) * 100}%` }} />
-      <span className="absolute left-1/2 h-6 w-9 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface shadow-[0_4px_12px_-2px_rgb(0_0_0/0.25)] transition-[top] duration-150" style={{ top: `${top}%` }}>
-        <span className="absolute inset-x-2 top-1/2 h-0.5 -translate-y-1/2 rounded bg-accent" />
+      <span className="absolute left-1/2 h-5 w-6 -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-surface shadow-[0_4px_12px_-2px_rgb(0_0_0/0.25)] transition-[top] duration-150 sm:h-6 sm:w-9 sm:rounded-lg" style={{ top: `${top}%` }}>
+        <span className="absolute inset-x-1.5 top-1/2 h-0.5 -translate-y-1/2 rounded bg-accent sm:inset-x-2" />
       </span>
     </div>
   );
@@ -104,24 +110,25 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
       eyebrow="Обработка тембра"
       title="Эквалайзер"
       footer={
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <button className="btn btn-ghost" onClick={() => { player.selectEqualizerPreset("flat"); player.setEqualizerPreamp(0); }}>
-              <RotateCcw size={16} /> Сбросить
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button type="button" className="btn btn-ghost btn-sm sm:h-10 sm:px-4" onClick={() => { player.selectEqualizerPreset("flat"); player.setEqualizerPreamp(0); }}>
+              <RotateCcw size={15} /> Сбросить
             </button>
             {eq.enabled && (
               <button
-                className={cn("btn", p.equalizerBypass ? "btn-tint" : "btn-ghost")}
+                type="button"
+                className={cn("btn btn-sm sm:h-10 sm:px-4", p.equalizerBypass ? "btn-tint" : "btn-ghost")}
                 aria-pressed={p.equalizerBypass}
                 disabled={p.equalizerAvailability === "unsupported" || p.equalizerAvailability === "unavailable"}
                 title={p.equalizerAvailability === "unsupported" || p.equalizerAvailability === "unavailable" ? "Этот поток не проходит через эквалайзер" : undefined}
                 onClick={() => player.setEqualizerBypass(!p.equalizerBypass)}
               >
-                <Ear size={16} /> {p.equalizerBypass ? "Вернуть EQ" : "Сравнить без EQ"}
+                <Ear size={15} /> {p.equalizerBypass ? "Вернуть EQ" : "Сравнить без EQ"}
               </button>
             )}
           </div>
-          <button className="btn btn-tint" onClick={handleClose}>Готово</button>
+          <button type="button" className="btn btn-tint btn-sm ml-auto sm:h-10 sm:px-5" onClick={handleClose}>Готово</button>
         </div>
       }
     >
@@ -137,9 +144,10 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
 
         <div>
           <div className="eyebrow mb-2">Профили звучания</div>
-          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 no-scrollbar md:mx-0 md:flex-wrap md:px-0">
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 pt-2 no-scrollbar md:mx-0 md:flex-wrap md:px-0">
             {EQUALIZER_PRESETS.map((pr) => (
               <button
+                type="button"
                 key={pr.id}
                 aria-pressed={eq.presetId === pr.id}
                 className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")}
@@ -151,10 +159,11 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             ))}
             {eq.savedPresets.map((pr) => (
               <span key={pr.id} className="relative inline-flex">
-                <button aria-pressed={eq.presetId === pr.id} className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
+                <button type="button" aria-pressed={eq.presetId === pr.id} className={cn("chip !min-h-[2.5rem]", eq.presetId === pr.id && "is-on")} onClick={() => player.selectEqualizerPreset(pr.id)}>
                   {pr.name}
                 </button>
                 <button
+                  type="button"
                   aria-label="Удалить профиль"
                   title="Удалить профиль"
                   className="before:absolute before:inset-0 before:-m-2.5 before:content-[&quot;&quot;] absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-bad text-white"
@@ -179,8 +188,8 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
             <div className="eyebrow">Частотные полосы (Гц)</div>
             <div className="text-xs text-muted">Тяните фейдер · двойной клик — 0 дБ</div>
           </div>
-          <div className="card relative p-3 pb-2">
-            <div className="relative grid grid-cols-10 gap-1">
+          <div className="card relative p-2.5 pb-2 sm:p-3 sm:pb-2">
+            <div className="relative grid grid-cols-10 gap-0.5 sm:gap-1">
               <div className="pointer-events-none absolute inset-x-0 top-[1.9rem] h-[13.5rem]">
                 {[0, 25, 50, 75, 100].map((t) => (
                   <span key={t} className={cn("absolute inset-x-0 border-t", t === 50 ? "border-line" : "border-dashed border-current/25")} style={{ top: `${t}%` }} />
@@ -194,25 +203,25 @@ export function EqualizerModal({ open, onClose }: { open: boolean; onClose: () =
                 const val = eq.gainsDb[i] ?? 0;
                 return (
                   <div key={band.hz} className="flex flex-col items-center gap-2">
-                    <span className={cn("h-5 text-[0.7rem] font-bold tnum", val === 0 ? "text-muted" : "text-accent")}>{fmt(val)}</span>
+                    <span className={cn("h-5 text-[0.62rem] font-bold tnum sm:text-[0.7rem]", val === 0 ? "text-muted" : "text-accent")}>{fmt(val)}</span>
                     <div className="h-[13.5rem] w-full">
                       <Fader
-                      label={`Полоса ${band.label} Гц`}
-                      value={val}
-                      onChange={(v) => {
-                        // Правка полосы — слушатель вернулся к обработке: сравнение больше не актуально
-                        if (p.equalizerBypass) player.setEqualizerBypass(false);
-                        player.setEqualizerBand(i, v);
-                      }}
-                    />
+                        label={`Полоса ${band.label} Гц`}
+                        value={val}
+                        onChange={(v) => {
+                          // Правка полосы — слушатель вернулся к обработке: сравнение больше не актуально
+                          if (p.equalizerBypass) player.setEqualizerBypass(false);
+                          player.setEqualizerBand(i, v);
+                        }}
+                      />
                     </div>
-                    <span className="text-[0.72rem] font-semibold text-ink/85">{band.label}</span>
+                    <span className="text-[0.64rem] font-semibold text-ink/85 sm:text-[0.72rem]">{band.label}</span>
                   </div>
                 );
               })}
             </div>
-            <div className="pointer-events-none absolute left-1 top-12 text-[0.58rem] font-bold text-ink/85">+12</div>
-            <div className="pointer-events-none absolute bottom-[3.2rem] left-1 text-[0.58rem] font-bold text-ink/85">−12</div>
+            <div className="pointer-events-none absolute left-1 top-12 text-[0.55rem] font-bold text-ink/70">+12</div>
+            <div className="pointer-events-none absolute bottom-[3.2rem] left-1 text-[0.55rem] font-bold text-ink/70">−12</div>
           </div>
         </div>
 

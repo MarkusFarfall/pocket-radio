@@ -658,7 +658,11 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
             nowPlayingHubId={host.nowPlaying?.hubId}
             status={host.status}
             isSaved={host.isSaved}
-            onPlay={(s) => (s.id === playingId ? host.togglePlay() : playStation(s, cityHub))}
+            onPlay={(s) => {
+              const norm = (x?: string | null) => (x ?? "").replace(/^globest:/, "").replace(/\/+$/, "");
+              if (norm(s.id) === norm(playingId)) host.togglePlay();
+              else playStation(s, cityHub);
+            }}
             onToggleSave={(s) => host.toggleSave(s, originOf(cityHub))}
             onStationInfo={(s) => setInfoStation({ s, hub: cityHub })}
             onRandom={randomWave}
@@ -676,10 +680,14 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
           hub={infoStation.hub}
           status={host.status}
           now={now}
-          isPlaying={infoStation.s.id === playingId && host.status !== "idle"}
+          isPlaying={
+            infoStation.s.id.replace(/^globest:/, "").replace(/\/+$/, "") === (playingId ?? "").replace(/^globest:/, "").replace(/\/+$/, "") &&
+            (host.status === "playing" || host.status === "buffering")
+          }
           isSaved={host.isSaved(infoStation.s.id)}
           onToggle={() => {
-            if (infoStation.s.id === playingId) host.togglePlay();
+            const norm = (x?: string | null) => (x ?? "").replace(/^globest:/, "").replace(/\/+$/, "");
+            if (norm(infoStation.s.id) === norm(playingId)) host.togglePlay();
             else playStation(infoStation.s, infoStation.hub);
             setInfoStation(null);
           }}
@@ -693,7 +701,7 @@ export default function WorldGlobeView({ host, fullscreen, onToggleFullscreen, o
         <button
           type="button"
           onClick={() => host.togglePlay()}
-          className={cx("absolute bottom-4 left-1/2 z-10 flex max-w-[min(420px,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-2 pr-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/70", GLASS, showCard && "max-md:hidden")}
+          className={cx("absolute bottom-16 left-1/2 z-10 flex max-w-[min(420px,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 rounded-full py-2 pl-2 pr-5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:bottom-4", GLASS, showCard && "max-md:hidden")}
         >
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--tint)_30%,transparent)] text-white">
             {host.status === "buffering" ? (

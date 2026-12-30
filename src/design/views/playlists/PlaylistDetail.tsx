@@ -764,7 +764,7 @@ export function PlaylistDetail({
           {reorder && (
             <div className="island sticky bottom-[var(--dock)] z-20 flex items-center justify-between gap-3 p-2 pl-4">
               <span className="text-sm text-muted">Перетаскивайте или двигайте стрелками</span>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setReorder(false)}>
+              <button type="button" className="btn btn-tint btn-sm" onClick={() => setReorder(false)}>
                 <Check size={16} /> Готово
               </button>
             </div>

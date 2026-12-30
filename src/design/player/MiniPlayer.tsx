@@ -94,21 +94,27 @@ function VolumePopoverButton({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setOpen(false);
+      }
     };
     const onResize = () => updatePos();
+    const onTab = () => setOpen(false);
     window.addEventListener("pointerdown", onPointer);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
+    window.addEventListener("pr:tabchange", onTab);
     return () => {
       window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("pr:tabchange", onTab);
     };
   }, [open]);
 
   const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
     e.stopPropagation();
     const base = muted ? 0 : volume;
     const step = e.deltaY < 0 ? 0.05 : -0.05;
@@ -143,7 +149,7 @@ function VolumePopoverButton({
               animation: "island-in .3s cubic-bezier(0.22, 1, 0.36, 1) both",
               transformOrigin: "bottom center",
             }}
-            className="z-[85] flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3 py-2.5 text-ink shadow-[0_20px_50px_-15px_rgb(0_0_0/0.55)]"
+            className="z-[60] flex items-center gap-2.5 rounded-2xl border border-line bg-surface px-3 py-2.5 text-ink shadow-[0_20px_50px_-15px_rgb(0_0_0/0.55)]"
           >
             <button
               type="button"
@@ -438,10 +444,11 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
         <button
           type="button"
           onClick={a.jumpToLive}
+          aria-label="Вернуться в прямой эфир"
           title="Вернуться в прямой эфир"
           className="inline-flex shrink-0 items-center gap-1 rounded-full bg-tint px-2.5 py-1 text-[0.65rem] font-extrabold uppercase tracking-wider text-tint-ink transition hover:opacity-90 active:scale-95"
         >
-          <span className="sm:hidden">●</span>
+          <span className="sm:hidden" aria-hidden="true">●</span>
           <span className="hidden sm:inline">● В эфир</span>
         </button>
       )}
@@ -455,7 +462,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
             muted={p.muted}
             setVolume={a.setVolume}
             toggleMute={a.toggleMute}
-            className="!h-9 !w-9 hidden sm:block md:hidden"
+            className="!h-9 !w-9 grid md:hidden"
             iconSize={18}
           />
           {/* Начиная с md (включая компактное десктопное окно) — встроенная кнопка + ползунок */}
@@ -517,7 +524,7 @@ export const MiniPlayer = memo(function MiniPlayer({ p, a, onOpen, onEqualizer, 
               }}
               onPointerCancel={() => setScrub(null)}
               onBlur={() => setScrub(null)}
-              className="absolute -inset-y-2 inset-x-0 h-[22px] w-full cursor-pointer opacity-0"
+              className="absolute -inset-y-1.5 inset-x-0 h-[16px] w-full cursor-pointer touch-none opacity-0"
             />
           </div>
         ) : (

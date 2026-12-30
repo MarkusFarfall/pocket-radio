@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PlayStatus } from "../contracts";
 import type { Station } from "../../lib/types";
 import { deleteStation, saveStation } from "../../lib/db";
@@ -155,11 +156,11 @@ export function GlobeOverlay({
     // lastGlobe — реф; stations/lib — снапшоты состояния оверлея
   }, [p.station, p.status, stations, lib]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[85] flex flex-col"
+      className="fixed inset-0 z-[65] flex flex-col"
       style={{
         ["--bg-0" as string]: "oklch(0.14 0.02 var(--tint-h, 260))",
         ["--tint-2" as string]: "color-mix(in oklab, var(--tint) 55%, #8b9dff)",
@@ -174,6 +175,7 @@ export function GlobeOverlay({
           <WorldGlobeView key={initialQuery ?? ""} host={host} fullscreen={fs} onToggleFullscreen={toggleFs} onClose={onClose} initialQuery={initialQuery} />
         </Suspense>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

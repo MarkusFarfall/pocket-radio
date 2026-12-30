@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { scrollMainToTop } from "../../lib/mainScroll";
+import { useOverlayStep } from "../../lib/appHistory";
 import { PageHeader } from "../ui/primitives";
 import { INDEX, SECTIONS, revealAdvanced, type Section, type SettingsProps } from "./settings/shared";
 import { Profile } from "./settings/ProfileSection";
@@ -15,6 +16,8 @@ export type { SettingsProps };
 export const Settings = memo(function Settings(p: SettingsProps) {
   const [section, setSection] = useState<Section>(p.initialSection ?? "appearance");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+  useOverlayStep(mobileOpen, closeMobile);
   const [q, setQ] = useState("");
 
   useEffect(() => {

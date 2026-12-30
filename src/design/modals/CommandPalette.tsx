@@ -259,7 +259,7 @@ export default function CommandPalette({
                 {visibleStations.map((s) => (
                   <Command.Item
                     key={s.id}
-                    value={`${s.name} ${s.genre ?? ""} ${s.country ?? ""} ${s.city ?? ""}`}
+                    value={`${s.name} ${s.genre ?? ""} ${s.country ?? ""} ${s.city ?? ""} ${(Array.isArray(s.tags) ? s.tags : []).join(" ")}`}
                     onSelect={() => run(() => onPlayStation(s))}
                     className={itemCls}
                   >

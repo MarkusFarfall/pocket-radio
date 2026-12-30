@@ -95,7 +95,7 @@ export function StationModal({ station, hub, status, now, isPlaying, isSaved, on
             </svg>
           </button>
 
-          <div className="relative flex items-start gap-3.5">
+          <div className="relative flex items-start gap-3.5 pr-9">
             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-white/[0.07] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)]">
               <StationArt station={station} letterClass="text-xl" />
               {isPlaying && (

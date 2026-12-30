@@ -347,7 +347,7 @@ export const Home = memo(function Home(props: HomeProps) {
   }, [lastPlayed, recent, findCatalogMatch, playlists]);
 
   const hero = liveCandidate ?? lastCandidate ?? favs[0] ?? stations[0];
-  if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onSurprise={props.onSurprise} />;
+  if (!hero) return <HomeEmpty onAdd={onAdd} onScan={onScan} onDemo={onDemo} onFind={() => go("discover")} onSurprise={props.onSurprise} />;
 
   const heroCatalogStation = findCatalogMatch(hero);
   const heroInCatalog = !!heroCatalogStation;

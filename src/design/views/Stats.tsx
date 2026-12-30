@@ -431,6 +431,7 @@ export const Stats = memo(function Stats({ sessions, events, stations = [], onPl
 
   const handlePeriodChange = (next: Period) => {
     setPeriod(next);
+    setGranularity("auto");
     setWindowOffset(0);
     setPinnedIdx(null);
     setHoverIdx(null);

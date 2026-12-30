@@ -26,6 +26,7 @@ export function PlaylistPicker({
   const [name, setName] = useState(suggest ?? "");
   const [done, setDone] = useState<string | null>(null);
   const pick = (id: string) => {
+    if (done) return;
     setDone(id);
     setTimeout(() => {
       onPick(id);
@@ -40,7 +41,7 @@ export function PlaylistPicker({
         <ul className="space-y-1">
           {playlists.map((pl, i) => (
             <li key={pl.id} style={{ animation: `rise .45s var(--ease) ${i * 40}ms both` }}>
-              <button onClick={() => pick(pl.id)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-surface-2 active:scale-[0.98]">
+              <button type="button" disabled={!!done} onClick={() => pick(pl.id)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-surface-2 active:scale-[0.98] disabled:pointer-events-none">
                 <PlCover pl={pl} size={48} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[0.95rem] font-semibold">{pl.name}</span>

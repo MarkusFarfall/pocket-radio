@@ -274,7 +274,7 @@ export function Packs(p: DiscoverProps) {
 
       <div className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
         {list.map((pk, i) => {
-          const isOpen = open === pk.id || (mode === "countries" && selectedCountry === pk.id);
+          const isOpen = open === pk.id;
           const have = pk.stations.filter((s) => p.isAdded(s)).length;
           const kind = packKind(pk);
           const topGenres = packTopGenres(pk, 3);

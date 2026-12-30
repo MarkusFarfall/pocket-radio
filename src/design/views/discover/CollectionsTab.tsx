@@ -161,9 +161,10 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
             total++;
             return pr.catch((e: unknown) => { failed++; lastErr = e; return [] as DiscoveredMusicTrack[]; });
           };
-          if (src === "all" || src === "audius") jobs.push(job(searchAudiusTracks({ text: term, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
-          if (src === "all" || src === "openverse") jobs.push(job(searchOpenverseTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
-          if (src === "all" || src === "commons") jobs.push(job(searchCommonsTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
+          const useAllDirect = src === "all" || src === "ia";
+          if (useAllDirect || src === "audius") jobs.push(job(searchAudiusTracks({ text: term, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
+          if (useAllDirect || src === "openverse") jobs.push(job(searchOpenverseTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
+          if (useAllDirect || src === "commons") jobs.push(job(searchCommonsTracks({ text: term, scope, page: 1, signal: ctl.signal }).then((r) => r.tracks)));
           const merged = (await Promise.all(jobs)).flat();
           if (!ctl.signal.aborted) {
             // Аудит №19/106: все выбранные источники не ответили — явное состояние с «Повторить»
@@ -337,7 +338,7 @@ export function Collections(p: DiscoverProps & { onOpenFeed?: () => void }) {
   return (
     <div className="space-y-4">
       {/* Единая ровная стеклянная панель поиска (в 1 строку на ПК, компактно на телефоне) */}
-      <div className="card sticky top-0 z-20 space-y-2.5 p-2.5 backdrop-blur-2xl lg:static lg:p-3">
+      <div className="card sticky top-0 z-20 space-y-2.5 p-2.5 backdrop-blur-2xl md:top-[3.7rem] lg:static lg:p-3">
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <SearchInput
             className="min-w-0 flex-1"
