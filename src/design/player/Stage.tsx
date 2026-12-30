@@ -115,6 +115,7 @@ export function Stage(props: StageProps) {
   const [zen, setZen] = useState(false);
   const [vizMenuOpen, setVizMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const ran = useRef(false);
   const [dy, setDy] = useState(0);
   const dyRef = useRef(0);
@@ -401,6 +402,10 @@ export function Stage(props: StageProps) {
       data-dynbg-light={stageDynActive && dynPalette.isLight ? "true" : "false"}
       className={cn("stage fixed inset-0 z-[70] overflow-y-auto overflow-x-hidden", !open && "pointer-events-none")}
       style={stageStyle}
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 12;
+        setScrolled((prev) => (prev === next ? prev : next));
+      }}
     >
       {stageDynActive ? (
         <>
@@ -439,7 +444,10 @@ export function Stage(props: StageProps) {
       <div ref={inner} className="relative z-10 mx-auto flex min-h-full max-w-[1240px] flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] lg:px-10">
         {/* верхняя панель (за свободное место тянем вниз, чтобы закрыть) */}
         <header
-          className="sticky top-0 z-20 -mx-5 flex select-none touch-none items-center gap-1 bg-[color-mix(in_oklab,var(--st-bg)_72%,transparent)] px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur-md lg:-mx-10 lg:px-10 lg:pt-6"
+          className={cn(
+            "sticky top-0 z-20 -mx-5 flex select-none touch-none items-center gap-1 px-5 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] transition-[background-color,backdrop-filter,box-shadow] duration-200 lg:-mx-10 lg:px-10 lg:pt-6",
+            scrolled && "rounded-b-3xl bg-[color-mix(in_oklab,var(--st-bg)_68%,transparent)] shadow-[0_10px_28px_-14px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          )}
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
