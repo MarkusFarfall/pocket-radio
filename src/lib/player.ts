@@ -1242,15 +1242,17 @@ class Engine {
     const clean = Math.min(8, Math.max(0, Math.round(sec * 2) / 2));
     if (clean === this.state.crossfadeSec) return;
     try { safeStorage.setItem("radio.crossfade", String(clean)); } catch { /* ignore */ }
+    markSyncKey(prefDocKey("app"));
     this.set({ crossfadeSec: clean });
   }
 
-  setTimeMachine(enabled: boolean) {
+  setTimeMachine(enabled: boolean, reconnectIfLive = true) {
     if (enabled === this.state.timeMachine) return;
     try { safeStorage.setItem("radio.timeMachine", enabled ? "1" : "0"); } catch { /* ignore */ }
+    markSyncKey(prefDocKey("app"));
     this.set({ timeMachine: enabled });
     const s = this.state;
-    if (s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
+    if (reconnectIfLive && s.station && s.isLive && s.status !== "idle" && !s.fallback && (s.status === "playing" || s.status === "loading" || s.status === "buffering")) {
       void this.play(s.station, s.queue, { sourcePlaylistId: s.sourcePlaylistId, sourceContext: s.sourceContext });
     }
   }

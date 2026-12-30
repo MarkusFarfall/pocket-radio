@@ -22,6 +22,9 @@ export type PrefDocName = "appearance" | "app" | "resilience" | "equalizer";
 
 export interface AppSyncData extends AppPrefs {
   dataSaver: boolean;
+  noAutoSkip: boolean;
+  crossfadeSec: number;
+  timeMachine: boolean;
 }
 
 export interface ProfilePrefsSnapshot {
@@ -34,7 +37,7 @@ export interface ProfilePrefsSnapshot {
 
 const PROFILE_KEY_PREFIX = "pr.profilePrefs.v2";
 const ACTIVE_SCOPE_KEY = "pr.profilePrefs.active";
-const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "settings"];
+const TABS: Tab[] = ["home", "catalog", "playlists", "discover", "stats", "tracks", "settings"];
 const RECOVERY_MODES: RecoveryMode[] = ["return", "stay", "ask"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -43,11 +46,15 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 function normalizeAppData(value: unknown, fallback: AppSyncData): AppSyncData {
   if (!isRecord(value)) return fallback;
+  const rawCrossfade = typeof value.crossfadeSec === "number" && Number.isFinite(value.crossfadeSec) ? value.crossfadeSec : fallback.crossfadeSec;
   return {
     wake: bool(value.wake, fallback.wake),
     autoplay: bool(value.autoplay, fallback.autoplay),
     startTab: TABS.includes(value.startTab as Tab) ? (value.startTab as Tab) : fallback.startTab,
     dataSaver: bool(value.dataSaver, fallback.dataSaver),
+    noAutoSkip: bool(value.noAutoSkip, fallback.noAutoSkip),
+    crossfadeSec: Math.round(clamp(rawCrossfade, 0, 8) * 2) / 2,
+    timeMachine: bool(value.timeMachine, fallback.timeMachine),
   };
 }
 
@@ -65,7 +72,7 @@ export function defaultProfilePrefs(): ProfilePrefsSnapshot {
   return {
     version: 2,
     appearance: { ...DEFAULT_APPEARANCE },
-    app: { ...DEFAULT_APP_PREFS, dataSaver: false },
+    app: { ...DEFAULT_APP_PREFS, dataSaver: false, noAutoSkip: false, crossfadeSec: 0, timeMachine: true },
     resilience: { scene: "auto", volume: 0.6, recovery: "return" },
     equalizer: defaultEqualizerSettings(),
   };
@@ -76,7 +83,13 @@ export function captureProfilePrefs(): ProfilePrefsSnapshot {
   return {
     version: 2,
     appearance: { ...getAppearance() },
-    app: { ...getAppPrefs(), dataSaver: playerState.dataSaver },
+    app: {
+      ...getAppPrefs(),
+      dataSaver: playerState.dataSaver,
+      noAutoSkip: playerState.noAutoSkip,
+      crossfadeSec: playerState.crossfadeSec,
+      timeMachine: playerState.timeMachine,
+    },
     resilience: getResilienceSettings(),
     equalizer: normalizeEqualizerSettings(playerState.equalizer),
   };
@@ -139,6 +152,9 @@ export function applyProfilePrefs(snapshot: ProfilePrefsSnapshot) {
     setAppearance(snapshot.appearance, { sync: false });
     setAppPrefs({ wake: snapshot.app.wake, autoplay: snapshot.app.autoplay, startTab: snapshot.app.startTab });
     player.setDataSaver(snapshot.app.dataSaver);
+    player.setNoAutoSkip(snapshot.app.noAutoSkip);
+    player.setCrossfade(snapshot.app.crossfadeSec);
+    player.setTimeMachine(snapshot.app.timeMachine, false);
     setResilience(snapshot.resilience);
     player.updateEqualizer(snapshot.equalizer);
   });
@@ -208,6 +224,9 @@ export function applyPrefDoc(name: string, data: unknown): boolean {
         const next = normalizeAppData(data, cur);
         setAppPrefs({ wake: next.wake, autoplay: next.autoplay, startTab: next.startTab });
         player.setDataSaver(next.dataSaver);
+        player.setNoAutoSkip(next.noAutoSkip);
+        player.setCrossfade(next.crossfadeSec);
+        player.setTimeMachine(next.timeMachine, false);
         applied = true;
         break;
       }

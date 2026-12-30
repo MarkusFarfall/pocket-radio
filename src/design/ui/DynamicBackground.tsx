@@ -284,7 +284,7 @@ export function DynamicBackground({
   useEffect(() => {
     syncQualityModeRef.current?.(qualityMode);
     wakeLoopRef.current?.();
-  }, [qualityMode, ap.dynamicBgFps, ap.reduceMotion]);
+  }, [qualityMode, ap.dynamicBgFps, ap.reduceMotion, pulsarShape, meshPreset, reactivity]);
 
   useEffect(() => {
     if (paused) return;

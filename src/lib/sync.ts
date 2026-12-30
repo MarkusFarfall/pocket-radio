@@ -57,6 +57,8 @@ const PULL_EVERY_MS = 4_000;
 const FOCUS_PULL_MS = 1_500;
 /** Короткий дебаунс локальных правок перед отправкой в облако (мс). */
 const SIGNAL_DEBOUNCE_MS = 450;
+/** Перекрытие курсора при pull (мс): защищает от пропуска параллельных транзакций PostgreSQL. */
+const CURSOR_OVERLAP_MS = 5_000;
 
 interface PullCursor {
   stamp: string;
@@ -261,20 +263,43 @@ export function startSync(userId: string, force = false): () => void {
   created.timers.push(timer);
 
   const onVisible = () => {
-    if (document.visibilityState === "visible") void queueCycle("timer");
+    if (!engine || engine.stopped) return;
+    if (document.visibilityState === "visible") {
+      void queueCycle("timer");
+    } else if (engine.pending.size && prefOn(AUTO_KEY)) {
+      // На мобиле при сворачивании PWA/переключении приложения немедленно досылаем накопленные правки.
+      void queueCycle("flush");
+    }
   };
-  // Возврат к окну без смены вкладки (два окна рядом) — сразу сверяемся.
+  // Возврат к окну без смены вкладки (два окна рядом: Vercel и CF) — сразу сверяемся.
   const onFocus = () => {
     if (!engine || engine.stopped) return;
     if (Date.now() - engine.lastPullCheck > FOCUS_PULL_MS) void queueCycle("timer");
   };
+  const onPageHide = () => {
+    if (!engine || engine.stopped) return;
+    if (engine.pending.size && prefOn(AUTO_KEY)) void queueCycle("flush");
+  };
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (!engine || engine.stopped) return;
+    if (event.persisted) void queueCycle("timer");
+  };
   const onOnline = () => void queueCycle("manual");
+  const unsubRoute = connectivity.onRouteChange(() => {
+    if (!engine || engine.stopped) return;
+    if (prefOn(AUTO_KEY)) void queueCycle("timer");
+  });
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("focus", onFocus);
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   window.addEventListener("online", onOnline);
   created.cleanups.push(() => document.removeEventListener("visibilitychange", onVisible));
   created.cleanups.push(() => window.removeEventListener("focus", onFocus));
+  created.cleanups.push(() => window.removeEventListener("pagehide", onPageHide));
+  created.cleanups.push(() => window.removeEventListener("pageshow", onPageShow));
   created.cleanups.push(() => window.removeEventListener("online", onOnline));
+  created.cleanups.push(unsubRoute);
 
   void queueCycle("start");
   return () => stopSync();
@@ -301,9 +326,9 @@ export function stopSync() {
 function queueCycle(reason: CycleReason): Promise<void> {
   const owner = engine;
   if (!owner || owner.stopped) return Promise.resolve();
-  if (cycleQueued && reason !== "manual") return chain;
+  if (cycleQueued && reason !== "manual" && reason !== "flush") return chain;
   const minGap = reason === "signal" ? SIGNAL_DEBOUNCE_MS : 1000;
-  if (reason !== "manual" && reason !== "start" && deferredTimer === null && Date.now() - lastCycleAt < minGap) {
+  if (reason !== "manual" && reason !== "start" && reason !== "flush" && deferredTimer === null && Date.now() - lastCycleAt < minGap) {
     deferredTimer = window.setTimeout(() => {
       deferredTimer = null;
       void queueCycle(reason);
@@ -322,28 +347,29 @@ function queueCycle(reason: CycleReason): Promise<void> {
     .finally(() => {
       if (engine !== owner) return;
       cycleQueued = false;
-      // Если во время цикла пришли новые локальные правки — планируем пуш, но не спамим в офлайне/фоне.
+      // Если во время цикла пришли новые локальные правки — планируем пуш (в т.ч. фоновую статистику), но не спамим в офлайне.
       if (
         !owner.stopped &&
         owner.pending.size &&
         prefOn(AUTO_KEY) &&
         deferredTimer === null &&
-        connectivity.isOnline() &&
-        (typeof document === "undefined" || document.visibilityState === "visible")
+        connectivity.isOnline()
       ) {
+        const hidden = typeof document !== "undefined" && document.visibilityState !== "visible";
+        const baseDelay = hidden ? 2_500 : SIGNAL_DEBOUNCE_MS;
         const delay = owner.consecutiveErrors
-          ? Math.min(60_000, SIGNAL_DEBOUNCE_MS * 2 ** Math.min(7, owner.consecutiveErrors))
-          : SIGNAL_DEBOUNCE_MS;
+          ? Math.min(60_000, baseDelay * 2 ** Math.min(7, owner.consecutiveErrors))
+          : baseDelay;
         deferredTimer = window.setTimeout(() => {
           deferredTimer = null;
-          void queueCycle("pending");
+          void queueCycle(hidden ? "flush" : "pending");
         }, delay);
       }
     });
   return chain;
 }
 
-type CycleReason = "start" | "signal" | "pending" | "timer" | "manual";
+type CycleReason = "start" | "signal" | "pending" | "timer" | "manual" | "flush";
 
 async function runCycle(reason: CycleReason) {
   const current = engine;
@@ -359,20 +385,22 @@ async function runCycle(reason: CycleReason) {
   }
   const manual = reason === "manual";
   const isStart = reason === "start";
+  const isFlush = reason === "flush";
   const auto = prefOn(AUTO_KEY);
   if (!auto && !manual && !isStart) return;
   if (state.readiness?.docs === false && !manual) return;
 
-  if (reason !== "timer") emit({ phase: "syncing", error: null });
+  if (reason !== "timer" && !isFlush) emit({ phase: "syncing", error: null });
   try {
-    const pullDue = manual || isStart || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS;
+    // При уходе в фон / закрытии вкладки (flush) не тратим время на pull — сразу досылаем pending с keepalive.
+    const pullDue = !isFlush && (manual || isStart || reason === "timer" || Date.now() - current.lastPullCheck > PULL_EVERY_MS);
     const hadCursorBefore = !!current.cursor;
     const pulled = pullDue ? await pullDocs(current, manual || isStart) : 0;
     if (!isEngineAlive(current)) return;
     if (pullDue && !state.readiness?.docs) emit({ readiness: { docs: true } });
 
     // Однократный перенос из user_data делаем только если sync_docs реально пуст.
-    if (isEngineAlive(current) && !legacyDone(current.userId)) {
+    if (!isFlush && isEngineAlive(current) && !legacyDone(current.userId)) {
       if (hadCursorBefore || current.cursor) markLegacyDone(current.userId);
       else await migrateLegacy(current);
     }
@@ -380,12 +408,13 @@ async function runCycle(reason: CycleReason) {
     // При повторном открытии вкладки (cursor уже есть) не гоняем тяжёлый fullScan:
     // хватает инкрементального pull + пуша только по pending.
     const fullScan =
-      manual ||
-      !hadCursorBefore ||
-      current.pending.has("*") ||
-      (current.lastFull > 0 && Date.now() - current.lastFull > 10 * 60_000);
+      !isFlush &&
+      (manual ||
+        !hadCursorBefore ||
+        current.pending.has("*") ||
+        (current.lastFull > 0 && Date.now() - current.lastFull > 10 * 60_000));
     if (isEngineAlive(current) && (fullScan || current.pending.size)) {
-      await pushDocs(current, fullScan);
+      await pushDocs(current, fullScan, isFlush);
       if (fullScan) current.lastFull = Date.now();
     }
     if (isEngineAlive(current)) {
@@ -441,13 +470,28 @@ async function migrateLegacy(current: Engine) {
 
 const pgQuote = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
+function cursorIsNewer(next: PullCursor, prev: PullCursor | null): boolean {
+  if (!prev) return true;
+  if (next.stamp !== prev.stamp) return next.stamp > prev.stamp;
+  return next.key > prev.key;
+}
+
+function lookbackStamp(stamp: string): string | null {
+  const ms = Date.parse(stamp);
+  if (!Number.isFinite(ms) || ms <= CURSOR_OVERLAP_MS) return null;
+  return new Date(ms - CURSOR_OVERLAP_MS).toISOString();
+}
+
 async function pullDocs(current: Engine, initial: boolean): Promise<number> {
   current.lastPullCheck = Date.now();
   const initialPull = initial && !current.cursor;
   let applied = 0;
   let offset = 0;
   let pages = 0;
-  let cursor = current.cursor ? { ...current.cursor } : null;
+  // Начинаем первую страницу с небольшим откатом (5 с), чтобы не пропустить параллельные транзакции
+  // PostgreSQL (now() = время старта транзакции, а не коммита). Дубли идемпотентно отсечёт meta.hash.
+  const overlap = current.cursor?.stamp ? lookbackStamp(current.cursor.stamp) : null;
+  let cursor: PullCursor | null = overlap ? { stamp: overlap, key: "" } : current.cursor ? { ...current.cursor } : null;
 
   while (isEngineAlive(current) && pages < 40) {
     pages++;
@@ -481,11 +525,13 @@ async function pullDocs(current: Engine, initial: boolean): Promise<number> {
 
     const last = rows[rows.length - 1];
     if (last?.updated_at) {
-      const nextKey = last.key ?? "";
-      const unchanged = cursor !== null && cursor.stamp === last.updated_at && cursor.key === nextKey;
-      cursor = { stamp: last.updated_at, key: nextKey };
-      current.cursor = cursor;
-      saveCursor(current.userId, cursor);
+      const nextCursor: PullCursor = { stamp: last.updated_at, key: last.key ?? "" };
+      const unchanged = cursor !== null && cursor.stamp === nextCursor.stamp && cursor.key === nextCursor.key;
+      cursor = nextCursor;
+      if (cursorIsNewer(nextCursor, current.cursor)) {
+        current.cursor = nextCursor;
+        saveCursor(current.userId, nextCursor);
+      }
       if (unchanged) break;
     } else {
       offset += rows.length;
@@ -650,7 +696,7 @@ async function rememberRemote(rows: SyncDoc[], at: number) {
 
 /* ----------------------------------- push ----------------------------------- */
 
-async function pushDocs(current: Engine, full: boolean): Promise<void> {
+async function pushDocs(current: Engine, full: boolean, keepalive = false): Promise<void> {
   const pending = [...current.pending];
   current.pending.clear();
   emit({ pending: 0 });
@@ -699,7 +745,7 @@ async function pushDocs(current: Engine, full: boolean): Promise<void> {
     }
 
     if (!docs.length) return;
-    await pushChunks(current, docs);
+    await pushChunks(current, docs, keepalive);
   } catch (error) {
     // Не теряем очередь: при следующем цикле эти ключи уйдут повторно.
     if (full && pending.length === 0) current.pending.add("*");
@@ -709,13 +755,14 @@ async function pushDocs(current: Engine, full: boolean): Promise<void> {
   }
 }
 
-async function pushChunks(current: Engine, docs: SyncDoc[]) {
+async function pushChunks(current: Engine, docs: SyncDoc[], keepalive = false) {
   const chunks: SyncDoc[][] = [];
   let size = 2;
   let bucket: SyncDoc[] = [];
+  const limit = keepalive ? 50_000 : PUSH_BYTES;
   for (const doc of docs) {
     const docSize = JSON.stringify(doc).length + 80;
-    if (bucket.length && size + docSize > PUSH_BYTES) {
+    if (bucket.length && size + docSize > limit) {
       chunks.push(bucket);
       bucket = [];
       size = 2;
@@ -727,11 +774,11 @@ async function pushChunks(current: Engine, docs: SyncDoc[]) {
 
   for (let i = 0; i < chunks.length; i += PUSH_CONCURRENCY) {
     if (!isEngineAlive(current)) return;
-    await Promise.all(chunks.slice(i, i + PUSH_CONCURRENCY).map((chunk) => pushChunk(current, chunk)));
+    await Promise.all(chunks.slice(i, i + PUSH_CONCURRENCY).map((chunk) => pushChunk(current, chunk, keepalive)));
   }
 }
 
-async function pushChunk(current: Engine, docs: SyncDoc[]): Promise<void> {
+async function pushChunk(current: Engine, docs: SyncDoc[], keepalive = false): Promise<void> {
   if (!docs.length || !isEngineAlive(current)) return;
   const body = docs.map((doc) => ({
     user_id: current.userId,
@@ -742,7 +789,7 @@ async function pushChunk(current: Engine, docs: SyncDoc[]): Promise<void> {
   try {
     const written = await restJson<Array<{ key: string; updated_at?: string }>>(
       "/sync_docs?on_conflict=user_id,key&select=key,updated_at",
-      { method: "POST", body, headers: { Prefer: "resolution=merge-duplicates,return=representation" } }
+      { method: "POST", body, headers: { Prefer: "resolution=merge-duplicates,return=representation" }, keepalive }
     );
     if (!isEngineAlive(current)) return;
     const stamps = new Map((written ?? []).map((row) => [row.key, row.updated_at ? Date.parse(row.updated_at) : Date.now()]));
@@ -904,6 +951,7 @@ export async function pullFromCloud(): Promise<ImportJSONResult | null> {
   const snapshot = await getCloudSnapshot();
   if (!snapshot) return null;
   const result = await importJSON(JSON.stringify(snapshot.data), { updateExisting: true });
+  markSyncAll();
   const remoteAt = Date.parse(snapshot.updated_at);
   saveSyncAt(userId, Number.isFinite(remoteAt) ? remoteAt : Date.now());
   return result;

@@ -257,6 +257,15 @@ export async function getAccessTokenStrict(): Promise<string | null> {
   return gen === sessionGen ? next.access_token : null;
 }
 
+/** Принудительно обновляет access-token по refresh_token (например, при 401 после сна устройства). */
+export async function forceRefreshAccessToken(): Promise<string | null> {
+  const s = load();
+  if (!s?.refresh_token) return null;
+  const gen = sessionGen;
+  const next = await refresh(s);
+  return gen === sessionGen ? next.access_token : null;
+}
+
 /** Действующий access-token (при необходимости обновляется). Нужен для запросов к REST API. */
 export async function getAccessToken(): Promise<string | null> {
   try {

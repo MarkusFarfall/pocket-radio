@@ -191,6 +191,7 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
       tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === "string") : [],
       icon: typeof value.icon === "string" ? value.icon : undefined,
       logo: typeof value.logo === "string" ? value.logo : undefined,
+      homepage: typeof value.homepage === "string" && validUrl(value.homepage) ? value.homepage : undefined,
       note: typeof value.note === "string" ? value.note : undefined,
       bitrate: finiteNumber(value.bitrate) ? value.bitrate : undefined,
       // Для облака отсутствие groupIds у более новой копии = «станция ни в одной папке».
@@ -393,6 +394,7 @@ export async function importJSON(text: string, options: ImportJSONOptions = {}):
           url: typeof value.url === "string" && value.url ? value.url : undefined,
           source,
           album: typeof value.album === "string" ? value.album : undefined,
+          ts: finiteNumber(value.ts) ? value.ts : undefined,
         })
       )
         tracks++;

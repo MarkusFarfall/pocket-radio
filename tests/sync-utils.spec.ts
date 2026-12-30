@@ -275,3 +275,89 @@ test("saving a track during applyDocs still queues the user track while suppress
   expect(result.queued).toContain(result.userTrackKey);
   expect(result.queued).not.toContain(result.cloudPlaylistKey);
 });
+
+test("pref:app round-trips startTab=tracks, noAutoSkip, crossfadeSec, and timeMachine", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { applyPrefDoc, buildPrefDoc } = await import("/src/lib/syncPrefs.ts");
+    const { player } = await import("/src/lib/player.ts");
+    const { getAppPrefs } = await import("/src/lib/appPrefs.ts");
+
+    const applied = applyPrefDoc("app", {
+      wake: true,
+      autoplay: true,
+      startTab: "tracks",
+      dataSaver: true,
+      noAutoSkip: true,
+      crossfadeSec: 3.5,
+      timeMachine: false,
+    });
+    const built = buildPrefDoc("app") as Record<string, unknown>;
+    const ps = player.getState();
+    const ap = getAppPrefs();
+    return { applied, built, ps: { dataSaver: ps.dataSaver, noAutoSkip: ps.noAutoSkip, crossfadeSec: ps.crossfadeSec, timeMachine: ps.timeMachine }, startTab: ap.startTab };
+  });
+  expect(result.applied).toBe(true);
+  expect(result.startTab).toBe("tracks");
+  expect(result.ps).toEqual({ dataSaver: true, noAutoSkip: true, crossfadeSec: 3.5, timeMachine: false });
+  expect(result.built).toMatchObject({ startTab: "tracks", noAutoSkip: true, crossfadeSec: 3.5, timeMachine: false });
+});
+
+test("applyDocs preserves station.homepage and track ts/hash (no ping-pong) plus /api/ track logo", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const { db } = await import("/src/lib/db.ts");
+    const { applyDocs, buildDoc } = await import("/src/lib/syncDocs.ts");
+    const { hashDoc, stationDocKey, trackDocKey } = await import("/src/lib/syncKeys.ts");
+
+    await Promise.all([db.stations.clear(), db.tracks.clear(), db.syncMeta.clear()]);
+
+    const remoteTrack = {
+      title: "Midnight City",
+      artist: "M83",
+      station: "DFM",
+      stationId: "st-home",
+      logo: "/api/logo?d=dfm.ru",
+      url: "https://example.test/m83.mp3",
+      source: "radio",
+      ts: 1700000123456,
+    };
+    const trackKey = trackDocKey(remoteTrack.title, remoteTrack.artist);
+    const stationKey = stationDocKey("st-home");
+
+    await applyDocs([
+      {
+        key: stationKey,
+        data: {
+          id: "st-home",
+          syncId: "st-home",
+          name: "Homepage FM",
+          url: "https://example.test/home.mp3",
+          kind: "http",
+          homepage: "https://homepage.example.test",
+          favorite: false,
+          tags: [],
+          createdAt: 100,
+          updatedAt: 200,
+          plays: 0,
+          totalSeconds: 0,
+        },
+      },
+      { key: trackKey, data: remoteTrack },
+    ]);
+
+    const rebuiltStation = await buildDoc(stationKey);
+    const rebuiltTrack = await buildDoc(trackKey);
+    return {
+      homepage: (rebuiltStation?.data as { homepage?: string } | null)?.homepage,
+      trackLogo: (rebuiltTrack?.data as { logo?: string } | null)?.logo,
+      trackTs: (rebuiltTrack?.data as { ts?: number } | null)?.ts,
+      sameTrackHash: rebuiltTrack ? hashDoc(rebuiltTrack.data) === hashDoc(remoteTrack) : false,
+    };
+  });
+  expect(result.homepage).toBe("https://homepage.example.test");
+  expect(result.trackLogo).toBe("/api/logo?d=dfm.ru");
+  expect(result.trackTs).toBe(1700000123456);
+  expect(result.sameTrackHash).toBe(true);
+});
+

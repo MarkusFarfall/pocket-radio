@@ -464,8 +464,9 @@ export async function saveToLibrary(s: Station) {
   const dup = (await db.stations.toArray()).find((x) => x.url === s.url);
   if (dup) return false;
   const now = Date.now();
-  await db.stations.put({ ...s, createdAt: now, updatedAt: now });
-  markSyncKey(stationDocKey(s.syncId ?? s.id));
+  const syncId = s.syncId ?? s.id;
+  await db.stations.put({ ...s, syncId, createdAt: now, updatedAt: now });
+  markSyncKey(stationDocKey(syncId));
   return true;
 }
 
@@ -519,11 +520,12 @@ export async function clearHistory() {
 
 /* ------------------------------- треки ------------------------------- */
 
-export async function saveTrack(t: Omit<SavedTrack, "id" | "ts">): Promise<boolean> {
-  const logo = t.logo && /^(https:\/\/|data:image\/)/i.test(t.logo) ? t.logo : undefined;
-  const dup = await db.tracks
-    .filter((x) => x.title === t.title && (x.artist ?? "") === (t.artist ?? ""))
-    .first();
+const isSafeTrackLogo = (logo?: string) => !!logo && /^(https:\/\/|data:image\/|\/api\/)/i.test(logo);
+
+export async function saveTrack(t: Omit<SavedTrack, "id" | "ts"> & { ts?: number }): Promise<boolean> {
+  const logo = isSafeTrackLogo(t.logo) ? t.logo : undefined;
+  const key = trackDocKey(t.title, t.artist);
+  const dup = await db.tracks.filter((x) => trackDocKey(x.title, x.artist) === key).first();
   if (dup) {
     // до-принимаем то, чего у дубликата не было (например, url из Archive.org после радио-варианта)
     const patch: Partial<SavedTrack> = {};
@@ -531,12 +533,15 @@ export async function saveTrack(t: Omit<SavedTrack, "id" | "ts">): Promise<boole
     if (!dup.url && t.url) patch.url = t.url;
     if (!dup.source && t.source) patch.source = t.source;
     if (!dup.album && t.album) patch.album = t.album;
-    if (Object.keys(patch).length && dup.id !== undefined) await db.tracks.update(dup.id, patch);
-    markSyncKey(trackDocKey(t.title, t.artist));
+    if (Object.keys(patch).length && dup.id !== undefined) {
+      await db.tracks.update(dup.id, patch);
+      markSyncKey(key);
+    }
     return false;
   }
-  await db.tracks.add({ ...t, logo, ts: Date.now() });
-  markSyncKey(trackDocKey(t.title, t.artist));
+  const ts = typeof t.ts === "number" && Number.isFinite(t.ts) && t.ts > 0 ? t.ts : Date.now();
+  await db.tracks.add({ ...t, logo, ts });
+  markSyncKey(key);
   return true;
 }
 
@@ -546,7 +551,7 @@ export async function updateSavedTrack(
 ): Promise<boolean> {
   const track = await db.tracks.get(id);
   if (!track) return false;
-  const cleanLogo = patch.logo && /^(https:\/\/|data:image\/)/i.test(patch.logo) ? patch.logo : undefined;
+  const cleanLogo = isSafeTrackLogo(patch.logo) ? patch.logo : undefined;
   const nextPatch: Partial<SavedTrack> = {};
   if (patch.url) nextPatch.url = patch.url;
   if (cleanLogo) nextPatch.logo = cleanLogo;

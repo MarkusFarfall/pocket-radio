@@ -1,4 +1,4 @@
-import { currentUserId, getAccessTokenStrict, supabaseConfig } from "./auth/supabase";
+import { currentUserId, forceRefreshAccessToken, getAccessTokenStrict, supabaseConfig } from "./auth/supabase";
 import { AuthError } from "./auth/types";
 
 /**
@@ -30,9 +30,9 @@ function classify(status: number, text: string): CloudError {
   return new CloudError(text || `Ошибка облака (${status})`, "server", status);
 }
 
-async function token(): Promise<string> {
+async function token(forceRefresh = false): Promise<string> {
   try {
-    const value = await getAccessTokenStrict();
+    const value = forceRefresh ? await forceRefreshAccessToken() : await getAccessTokenStrict();
     if (!value) throw new CloudError("Войдите в облачный аккаунт", "auth", 401);
     return value;
   } catch (err) {
@@ -51,19 +51,24 @@ export interface CloudRequest {
   body?: unknown;
   headers?: Record<string, string>;
   timeout?: number;
+  keepalive?: boolean;
 }
 
-async function request(path: string, init: CloudRequest = {}): Promise<Response> {
+async function request(path: string, init: CloudRequest = {}, retriedAuth = false): Promise<Response> {
   if (!supabaseConfig.url) {
     throw new CloudError("Облачный адрес не настроен (VITE_SUPABASE_URL)", "table", 0);
   }
-  const access = await token();
+  const access = await token(retriedAuth);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), init.timeout ?? TIMEOUT);
   try {
+    const serialized = init.body === undefined ? undefined : typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+    // keepalive в браузерах ограничен 64 КБ — включаем его только для небольших запросов (например, при pagehide).
+    const useKeepalive = Boolean(init.keepalive && (!serialized || serialized.length <= 56_000));
     const res = await fetch(`${supabaseConfig.url}${path}`, {
       method: init.method ?? "GET",
-      body: init.body === undefined ? undefined : typeof init.body === "string" ? init.body : JSON.stringify(init.body),
+      body: serialized,
+      keepalive: useKeepalive || undefined,
       headers: {
         apikey: supabaseConfig.key,
         Authorization: `Bearer ${access}`,
@@ -72,6 +77,11 @@ async function request(path: string, init: CloudRequest = {}): Promise<Response>
       },
       signal: controller.signal,
     });
+    if (res.status === 401 && !retriedAuth) {
+      void res.body?.cancel().catch(() => undefined);
+      clearTimeout(timer);
+      return request(path, init, true);
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
       throw classify(res.status, text);
