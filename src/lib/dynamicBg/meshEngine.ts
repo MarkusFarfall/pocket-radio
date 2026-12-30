@@ -33,7 +33,7 @@ uniform vec3 uPal[6];   // 0 base, 1 body, 2 glowA, 3 glowB, 4 highlight, 5 line
 #define uA  uV[3]       // bass, mid, treble, beat (двухступенчато сглажены)
 #define uM  uV[4]       // x dark-mix 0..1, y presence 0..1, z/w смещение от указателя/наклона
 #define uPtr uV[5]      // x/y позиция курсора (uv 0..1), z/w позиция клика-импульса (uv 0..1)
-#define uImp uV[6]      // x прогресс волны 0..1, y сила волны 0..1, z/w резерв
+#define uImp uV[6]      // x/y волна клика (прогресс, сила), z/w акустическая волна бита (прогресс, сила)
 
 out vec4 fragColor;
 
@@ -58,9 +58,10 @@ void main() {
   vec2 fc  = gl_FragCoord.xy;
   vec2 uv  = fc / uRes;
   float asp = uRes.x / max(1.0, uRes.y);
-  // Масштаб привязан к «смешанной» стороне: на телефоне и на ultrawide складки одного размера.
+  // Масштаб привязан к «смешанной» стороне + плавное «дыхание» (зум) от баса и бита без тряски сетки.
   float ref = mix(min(uRes.x, uRes.y), max(uRes.x, uRes.y), 0.35);
-  vec2 p = (fc - 0.5 * uRes) / max(1.0, ref) * 3.1 * uP.y + uM.zw;
+  float breathScale = 1.0 - 0.085 * uA.x - 0.045 * uA.w;
+  vec2 p = (fc - 0.5 * uRes) / max(1.0, ref) * 3.1 * uP.y * breathScale + uM.zw;
 
   // Интерактивное притяжение/рябь стекла вокруг курсора и клика.
   vec2 dPtr = (uv - uPtr.xy) * vec2(asp, 1.0);
@@ -74,6 +75,13 @@ void main() {
   float impRing = exp(-pow((impDist - impRadius) * 9.5, 2.0)) * uImp.y;
   p += normalize(dImp + vec2(0.0001)) * (impRing * 0.22);
 
+  // Акустическая волна от удара бита: плавное световое кольцо расходится по жидкому стеклу из центра.
+  vec2 dBeat = (uv - vec2(0.5 + 0.14 * sin(uPh.y), 0.5 + 0.10 * cos(uPh.x))) * vec2(asp, 1.0);
+  float beatDist = length(dBeat);
+  float beatRadius = uImp.z * 1.25;
+  float beatRing = exp(-pow((beatDist - beatRadius) * 5.8, 2.0)) * uImp.w;
+  p += normalize(dBeat + vec2(0.0001)) * (beatRing * 0.16);
+
   const float E = 0.02;
   float h  = field(p);
   float hx = field(p + vec2(E, 0.0));
@@ -85,34 +93,40 @@ void main() {
   vec3 L  = normalize(vec3(0.60 * sin(uPh.x) + (uPtr.x - 0.5) * 0.45 * uM.y, 0.50 * cos(uPh.y) + (uPtr.y - 0.5) * 0.45 * uM.y, 0.72));
   vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
   float nh   = max(dot(n, Hv), 0.0001);
-  float spec = pow(nh, 52.0) + 0.12 * pow(nh, 12.0);
-  float sh   = (dot(n, L) - L.z) * 1.65;
+  float spec = pow(nh, 44.0) + 0.14 * pow(nh, 10.0);
+  float sh   = (dot(n, L) - L.z) * 1.75;
 
   // Цветные источники — преломляются через нормаль (линза стекла).
   // Каждое пятно выразительно и плавно «дышит» в своём диапазоне (бас / середина / воздух).
-  vec2 lens = n.xy * (0.075 + 0.03 * uA.x);
+  vec2 lens = n.xy * (0.075 + 0.045 * uA.x + 0.03 * uA.w);
   float beat = uA.w;
-  vec2 q1 = (uv + lens - vec2(0.17 + 0.10 * sin(uPh.x + 1.0), 0.82 + 0.07 * cos(uPh.y)))       * vec2(asp, 1.0);
-  vec2 q2 = (uv + lens - vec2(0.85 + 0.08 * cos(uPh.z),       0.20 + 0.10 * sin(uPh.w + 2.0))) * vec2(asp, 1.0);
-  vec2 q3 = (uv + lens - vec2(0.52 + 0.20 * sin(uPh.y + 3.0), 0.50 + 0.15 * cos(uPh.x + 1.0))) * vec2(asp, 1.0);
-  float g1 = exp(-dot(q1, q1) * max(1.8, 5.4 - 2.1 * uA.x - 1.1 * beat));
-  float g2 = exp(-dot(q2, q2) * max(2.2, 6.4 - 2.2 * uA.y - 0.9 * beat));
-  float g3 = exp(-dot(q3, q3) * max(3.2, 8.5 - 2.5 * uA.z - 1.2 * beat));
+  vec2 q1 = (uv + lens - vec2(0.18 + 0.12 * sin(uPh.x + 1.0), 0.80 + 0.09 * cos(uPh.y)))       * vec2(asp, 1.0);
+  vec2 q2 = (uv + lens - vec2(0.84 + 0.10 * cos(uPh.z),       0.22 + 0.11 * sin(uPh.w + 2.0))) * vec2(asp, 1.0);
+  vec2 q3 = (uv + lens - vec2(0.50 + 0.22 * sin(uPh.y + 3.0), 0.50 + 0.16 * cos(uPh.x + 1.0))) * vec2(asp, 1.0);
+  float g1 = exp(-dot(q1, q1) * max(1.4, 5.2 - 2.4 * uA.x - 1.3 * beat));
+  float g2 = exp(-dot(q2, q2) * max(1.7, 6.2 - 2.5 * uA.y - 1.1 * beat));
+  float g3 = exp(-dot(q3, q3) * max(2.4, 8.4 - 3.0 * uA.z - 1.6 * beat));
   float gPtr = exp(-ptrDist2 * 5.2) * uM.y * (0.34 + 0.20 * beat);
 
-  // Автономное «дыхание» + выразительная плавная реакция на бас, середину и бит.
-  float glow = uQ.y * (0.76 + 0.08 * sin(uPh.z) + 0.55 * uA.x + 0.30 * uA.y + 0.42 * beat);
+  // Автономное «дыхание» + динамический контраст от музыки.
+  float glow = uQ.y * (0.68 + 0.08 * sin(uPh.z) + 0.65 * uA.x + 0.35 * uA.y + 0.55 * beat);
 
-  // ───── композиция (всё через mix — одинаково работает в тёмной и светлой теме) ─────
-  vec3 col = mix(uPal[0], uPal[1], 0.22 + 0.62 * fold);
+  // ───── композиция (всё через mix + аддитивный bloom на музыкальных пиках) ─────
+  vec3 col = mix(uPal[0], uPal[1], 0.20 + 0.64 * fold);
   col = mix(col, uPal[1], clamp(-sh, 0.0, 1.0) * 0.55);
-  col = mix(col, uPal[2], clamp(g1 * glow * (0.50 + 0.55 * fold), 0.0, 0.92));
-  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.88));
-  col = mix(col, uPal[2], clamp(g3 * glow * (0.30 + 0.32 * uA.z), 0.0, 0.64));
-  col = mix(col, uPal[4], clamp((gPtr * 0.42 + impRing * 0.55) * (0.55 + 0.45 * fold), 0.0, 0.65));
+  col = mix(col, uPal[2], clamp(g1 * glow * (0.48 + 0.55 * fold), 0.0, 0.94));
+  col = mix(col, uPal[3], clamp(g2 * glow * (0.95 - 0.45 * fold), 0.0, 0.90));
+  col = mix(col, uPal[2], clamp(g3 * glow * (0.28 + 0.42 * uA.z), 0.0, 0.72));
+  col = mix(col, uPal[4], clamp((gPtr * 0.42 + impRing * 0.55) * (0.55 + 0.45 * fold), 0.0, 0.68));
 
-  float lit = clamp(g1 + g2 + 0.5 * g3 + gPtr + impRing, 0.0, 1.0);
-  col = mix(col, uPal[4], clamp(spec * uQ.z * (0.32 + 0.68 * lit) + clamp(sh, 0.0, 1.0) * 0.04, 0.0, 0.48));
+  // Аддитивное музыкальное свечение в тёмной теме: делает бас, вокал и волну бита по-настоящему живыми.
+  float darkGlow = uM.x * uQ.y;
+  col += uPal[2] * g1 * (0.34 * uA.x + 0.28 * beat) * (0.45 + 0.55 * fold) * darkGlow;
+  col += uPal[3] * g2 * (0.32 * uA.y + 0.24 * beat) * (0.85 - 0.35 * fold) * darkGlow;
+  col += mix(uPal[2], uPal[4], 0.45) * beatRing * (0.42 + 0.35 * fold) * (0.35 + 0.65 * uM.x);
+
+  float lit = clamp(g1 + g2 + 0.5 * g3 + gPtr + impRing + beatRing * 0.85, 0.0, 1.0);
+  col = mix(col, uPal[4], clamp(spec * uQ.z * (0.32 + 0.68 * lit) + clamp(sh, 0.0, 1.0) * 0.045, 0.0, 0.56));
 
   // Изолинии «сетки»: ширина ≈1.4px независимо от разрешения.
   float x  = h * uP.w;
@@ -122,12 +136,12 @@ void main() {
 
   // Лёгкая виньетка только по самым краям — фон остаётся объёмным и не «проваливается» в темноту.
   float vg = smoothstep(0.55, 1.25, length((uv - 0.5) * vec2(asp * 0.65 + 0.35, 1.0)) * 1.05);
-  col = mix(col, uPal[0], vg * 0.22);
+  col = mix(col, uPal[0], vg * 0.20);
 
-  // Мягкий потолок яркости (soft knee) в тёмной теме: сохраняет контраст текста, но даёт музыкальным переливам раскрываться.
+  // Мягкий потолок яркости (soft knee) в тёмной теме: бережёт контраст текста, но не «съедает» музыкальные пики.
   float yl = dot(col * col, vec3(0.2126, 0.7152, 0.0722));
-  float over = max(yl - 0.085, 0.0);
-  float yc = yl - over + over / (1.0 + over / 0.13);
+  float over = max(yl - 0.12, 0.0);
+  float yc = yl - over + over / (1.0 + over / 0.22);
   col *= mix(1.0, sqrt(yc / max(yl, 0.0001)), uM.x);
 
   // Статичный треугольный dither убирает бандинг на градиентах без мерцания «телевизионного шума».
@@ -161,8 +175,8 @@ const SCENE_PARAMS: readonly (readonly number[])[] = [
   /* 2: contour  */ [0.85, 1.3, 1.15, 26, 0.2, 0.6, 0.4, 0.38, -38],
 ];
 
-/** Скорость каждой фазы, рад/с (при speed=1). Периоды ≈ 57…134 с — «медленная жидкость». */
-const PHASE_RATE: readonly number[] = [0.11, 0.083, 0.061, 0.047];
+/** Скорость каждой фазы, рад/с (при speed=1). */
+const PHASE_RATE: readonly number[] = [0.16, 0.12, 0.09, 0.07];
 
 /**
  * Палитра в OKLCH — одинаковая воспринимаемая яркость при любом акценте,
@@ -285,6 +299,8 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
   private impV = 0.5;
   private impAge = 10;
   private impPower = 0;
+  private beatWaveAge = 10;
+  private beatWavePower = 0;
   private impulseBoost = 0;
 
   constructor(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
@@ -545,13 +561,22 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     } else {
       this.impPower = 0;
     }
+    if (this.beatWaveAge < 2.2) {
+      this.beatWaveAge += dt;
+    } else {
+      this.beatWavePower = 0;
+    }
+    if (audio.beat && this.beatWaveAge > 0.34) {
+      this.beatWaveAge = 0;
+      this.beatWavePower = clamp01(Math.max(0.45, audio.beatPower * 0.95) * stageGain);
+    }
 
     // Фазы: инерционная скорость течения — ощутимо ускоряется на ритме и плавно замедляется.
-    const targetFlow = 1 + 0.95 * this.energyEnv + 0.65 * aud[0] + 0.55 * aud[3];
+    const targetFlow = 1 + 1.15 * this.energyEnv + 0.95 * aud[0] + 0.85 * aud[3];
     this.flowSpeed = settle(
       this.flowSpeed,
       targetFlow,
-      ema(dt, targetFlow > this.flowSpeed ? 0.2 : 0.75)
+      ema(dt, targetFlow > this.flowSpeed ? 0.16 : 0.65)
     );
     const speed = cur[SPEED] * this.flowSpeed;
     const ph = this.phase;
@@ -598,6 +623,8 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     const u = this.uni;
     const impT = clamp01(this.impAge / 1.45);
     const impStrength = this.impPower > 0 ? this.impPower * Math.sin(impT * Math.PI) * (1 - impT * 0.55) : 0;
+    const beatT = clamp01(this.beatWaveAge / 1.35);
+    const beatStrength = this.beatWavePower > 0 ? this.beatWavePower * Math.sin(beatT * Math.PI) * (1 - beatT * 0.45) : 0;
 
     u[0] = ph[0];
     u[1] = ph[1];
@@ -606,11 +633,11 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     // Warp модулируется только медленной энергетикой — никаких рывков координатной сетки на бочке.
     u[4] = cur[WARP] * (1 + 0.08 * this.energyEnv);
     u[5] = cur[FREQ];
-    u[6] = cur[BUMP] * (1 + 0.38 * aud[0] + 0.25 * aud[3]);
+    u[6] = cur[BUMP] * (1 + 0.45 * aud[0] + 0.30 * aud[3]);
     u[7] = cur[LDENS];
-    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.50 * treble + 0.35 * aud[3]);
+    u[8] = cur[LAMT] * (0.55 + 0.45 * dm) * (1 + 0.55 * treble + 0.40 * aud[3]);
     u[9] = cur[GLOW];
-    u[10] = cur[SPEC] * (1 + 0.55 * treble + 0.45 * aud[3]);
+    u[10] = cur[SPEC] * (1 + 0.65 * treble + 0.50 * aud[3]);
     u[11] = 0.009 + 0.009 * dm;
     u[12] = aud[0];
     u[13] = aud[1];
@@ -626,8 +653,8 @@ class ObsidianLiquidMeshEngine implements DynamicSceneEngine {
     u[23] = this.impV;
     u[24] = impT;
     u[25] = impStrength;
-    u[26] = 0;
-    u[27] = 0;
+    u[26] = beatT;
+    u[27] = beatStrength;
 
     gl.uniform4fv(this.uV, u);
     if (this.palDirty) {
