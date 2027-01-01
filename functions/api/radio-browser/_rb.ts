@@ -4,14 +4,9 @@
 // Зеркала: официальная рекомендация API — не хардкодить один сервер, пробовать
 // несколько (в октябре 2026 одновременно 503 отдавали all/de1/de2). all.api — пул
 // round-robin, держим последним: его IPv4 известен блокировкам из отдельных стран.
-export const MIRRORS = [
-  "https://de1.api.radio-browser.info",
-  "https://de2.api.radio-browser.info",
-  "https://nl1.api.radio-browser.info",
-  "https://at1.api.radio-browser.info",
-  "https://fi1.api.radio-browser.info",
-  "https://all.api.radio-browser.info",
-];
+export { MIRRORS };
+
+import { MIRRORS } from "../../../src/lib/rbMirrors";
 
 const UA = "PocketRadio/1.0 (radio discovery)";
 

@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/api/v1/:path*", "destination": "/api/v1?__path=:path*" },
     { "source": "/api/radio-browser/:path*", "destination": "/api/radio-browser-gw?path=:path*" },
     { "source": "/((?!api/|assets/|fonts/|data/|avatars/|.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
   ],

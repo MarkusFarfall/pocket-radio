@@ -1,6 +1,6 @@
 import type { Draft, Station } from "./types";
-import { guessKind, validUrl } from "./templates";
-import { guessGenre } from "./genres";
+import { guessKind, validUrl } from "./templates.js";
+import { guessGenre } from "./genres.js";
 
 function isAbsoluteStreamUrl(raw: string): boolean {
   return /^https?:\/\/\S+$/i.test(raw) && validUrl(raw);

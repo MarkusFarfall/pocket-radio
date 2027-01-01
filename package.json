@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "stress": "node stress/stress.mjs",
-    "lint": "eslint src tests"
+    "lint": "eslint src tests server api/v1 functions/api/v1 scripts/api-smoke.mjs",
+    "test:api": "playwright test tests/api-v1.spec.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

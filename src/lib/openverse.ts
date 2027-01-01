@@ -1,4 +1,4 @@
-import { fixText } from "./text";
+import { fixText } from "./text.js";
 import {
   genreSearchTerm,
   licenseLabel,
@@ -9,14 +9,14 @@ import {
   type DiscoveredMusicPage,
   type DiscoveredMusicTrack,
   type DiscoveredMusicSearch,
-} from "./discoveredMusic";
+} from "./discoveredMusic.js";
 
 // Аудит №18: Openverse только через same-origin прокси (api/openverse.ts)
 const API = "/api/openverse";
 const PAGE_SIZE = 20;
 const SUPPORTED_FORMATS = new Set(["mp3", "mp31", "mp32", "mpeg", "ogg", "oga", "opus", "wav", "flac", "m4a", "aac"]);
 
-interface OpenverseAudio {
+export interface OpenverseAudio {
   id?: string;
   title?: string;
   creator?: string;
@@ -62,7 +62,7 @@ function supportedFormat(audio: OpenverseAudio, url: string): string {
   }
 }
 
-function mapResult(audio: OpenverseAudio): DiscoveredMusicTrack | null {
+export function mapResult(audio: OpenverseAudio): DiscoveredMusicTrack | null {
   const url = safeHttpsUrl(audio.url);
   const landingUrl = safeHttpsUrl(audio.foreign_landing_url);
   if (!url || !landingUrl || !audio.id || !audio.title || !audio.license?.trim()) return null;

@@ -1,9 +1,9 @@
 import type { PlaylistItem } from "./types";
-import { lookupArchiveAlbumBriefly } from "./albumArt";
-import { CDDA_SECTOR_BYTES, CDDA_SECTORS_PER_SECOND, makeCddaTrackUrl, parseCueSheet, type CueAudioTrack } from "./cdda";
-import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipUrl";
-import { safeStorage } from "./safeStorage";
-import { fixText } from "./text";
+import { lookupArchiveAlbumBriefly } from "./albumArt.js";
+import { CDDA_SECTOR_BYTES, CDDA_SECTORS_PER_SECOND, makeCddaTrackUrl, parseCueSheet, type CueAudioTrack } from "./cdda.js";
+import { estimate7zAudioDuration, make7zTrackUrl } from "./sevenZipUrl.js";
+import { safeStorage } from "./safeStorage.js";
+import { fixText } from "./text.js";
 
 /**
  * Internet Archive (archive.org) — публичная библиотека с открытым API без ключа.
@@ -826,7 +826,7 @@ export async function searchTextAlbums(text: string, scope: AlbumSearchScope, pa
   return out;
 }
 
-interface FileRow {
+export interface FileRow {
   name: string;
   format?: string;
   title?: string;
@@ -834,15 +834,18 @@ interface FileRow {
   artist?: string;
   original?: string | string[];
   private?: boolean | string;
+  album?: string;
+  bitrate?: string;
   length?: string;
   track?: string;
   size?: string;
 }
 
-interface MetaData {
+export interface MetaData {
   title: string;
   album?: string;
   creator: string;
+  year?: string;
   files: FileRow[];
   restricted?: boolean;
 }
@@ -854,7 +857,7 @@ interface AudioFormat {
   priority: number;
 }
 
-function audioFormat(file: FileRow): AudioFormat | null {
+export function audioFormat(file: FileRow): AudioFormat | null {
   const name = file.name.toLowerCase();
   const format = (file.format ?? "").toLowerCase();
   // IA calls some ZIP bundles "VBR MP3" or "64Kbps MP3". A format label is not proof
@@ -921,15 +924,15 @@ function audioFiles(files: FileRow[]): FileRow[] {
 
 interface RawMetadata {
   is_dark?: boolean;
-  metadata?: { title?: string | string[]; creator?: string | string[]; artist?: string | string[]; album?: string | string[]; "access-restricted-item"?: string | boolean };
+  metadata?: { title?: string | string[]; creator?: string | string[]; artist?: string | string[]; album?: string | string[]; year?: string; date?: string; "access-restricted-item"?: string | boolean };
   files?: FileRow[];
 }
 function parseMetadata(j: RawMetadata, id: string): MetaData {
   const restricted = j.is_dark === true || [true, "true", "1"].includes(j.metadata?.["access-restricted-item"] ?? false);
-  return { title: one(j.metadata?.title) || id, album: one(j.metadata?.album) || undefined, creator: one(j.metadata?.creator) || one(j.metadata?.artist), files: Array.isArray(j.files) ? j.files : [], restricted };
+  return { title: one(j.metadata?.title) || id, album: one(j.metadata?.album) || undefined, creator: one(j.metadata?.creator) || one(j.metadata?.artist), year: j.metadata?.year || j.metadata?.date?.slice(0, 4) || undefined, files: Array.isArray(j.files) ? j.files : [], restricted };
 }
 
-async function fetchMetadata(id: string, signal?: AbortSignal): Promise<MetaData> {
+export async function fetchMetadata(id: string, signal?: AbortSignal): Promise<MetaData> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", abort, { once: true });

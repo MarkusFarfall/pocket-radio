@@ -3,6 +3,9 @@ import { generateRecoveryCode, normalizeRecovery } from "./crypto";
 import { AuthError, type AuthProvider, type AuthUser } from "./types";
 import { validateLogin, validatePassword } from "./validation";
 import { safeStorage } from "../safeStorage";
+import { SYNTHETIC_DOMAIN, loginToAuthIdentifier } from "./identifier";
+
+export { loginToAuthIdentifier };
 
 /**
  * Supabase Auth через открытый REST (GoTrue), без SDK.
@@ -20,8 +23,6 @@ import { safeStorage } from "../safeStorage";
  */
 const DEFAULT_URL = "";
 const DEFAULT_ANON = "";
-
-const SYNTHETIC_DOMAIN = "login.pocketradio.app";
 
 const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? "";
 const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? "";
@@ -44,21 +45,6 @@ const hasPlaceholder = (value: string) => /(?:xxxx|your[-_ ]?(?:project|url|key)
 export const supabaseConfigured =
   validEndpoint(URL_) && KEY_.length > 20 && !hasPlaceholder(URL_) && !hasPlaceholder(KEY_);
 export const supabaseConfig = { url: URL_, key: KEY_ };
-
-/**
- * Преобразует пользовательский логин во внутренний GoTrue-идентификатор.
- * Если в логине уже есть `@` (старый аккаунт, зарегистрированный по почте), используется как есть.
- */
-export function loginToAuthIdentifier(rawLogin: string): string {
-  const clean = rawLogin.trim().toLowerCase();
-  if (clean.includes("@")) return clean;
-  if (/^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$/.test(clean) && !clean.includes("..") && !clean.startsWith("u-")) {
-    return `${clean}@${SYNTHETIC_DOMAIN}`;
-  }
-  const bytes = new TextEncoder().encode(clean);
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `u-${hex}@${SYNTHETIC_DOMAIN}`;
-}
 
 function decodeSyntheticLocalPart(localPart: string): string {
   if (localPart.startsWith("u-") && /^[0-9a-f]+$/.test(localPart.slice(2)) && localPart.length % 2 === 0) {

@@ -1,10 +1,10 @@
 import type { Draft } from "./types";
-import { guessGenre } from "./genres";
-import { parseM3U } from "./m3u";
-import { countryName } from "./regionNames";
+import { guessGenre } from "./genres.js";
+import { parseM3U } from "./m3u.js";
+import { countryName } from "./regionNames.js";
 import type { Found } from "./radiobrowser";
-import { fixText } from "./text";
-import { safeStorage } from "./safeStorage";
+import { fixText } from "./text.js";
+import { safeStorage } from "./safeStorage.js";
 
 /* ============================ SomaFM (живой список) ============================ */
 

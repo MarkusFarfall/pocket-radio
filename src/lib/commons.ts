@@ -1,4 +1,4 @@
-import { fixText } from "./text";
+import { fixText } from "./text.js";
 import {
   genreSearchTerm,
   licenseNote,
@@ -8,7 +8,7 @@ import {
   type DiscoveredMusicPage,
   type DiscoveredMusicTrack,
   type DiscoveredMusicSearch,
-} from "./discoveredMusic";
+} from "./discoveredMusic.js";
 
 const API = "https://commons.wikimedia.org/w/api.php";
 const PAGE_SIZE = 50;
@@ -22,7 +22,7 @@ interface CommonsImageInfo {
   mediatype?: string;
   extmetadata?: Record<string, MetaValue>;
 }
-interface CommonsPage {
+export interface CommonsPage {
   pageid?: number;
   title?: string;
   imageinfo?: CommonsImageInfo[];
@@ -73,7 +73,7 @@ function isClearlySpeech(text: string): boolean {
   ].some((marker) => value.includes(normalizeCatalogText(marker)));
 }
 
-function mapPage(page: CommonsPage): DiscoveredMusicTrack | null {
+export function mapPage(page: CommonsPage): DiscoveredMusicTrack | null {
   const info = page.imageinfo?.[0];
   const url = safeHttpsUrl(info?.url);
   if (!info || !url || !page.pageid || info.mediatype !== "AUDIO") return null;

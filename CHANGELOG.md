@@ -2,6 +2,11 @@
 
 Формат — по мотивам Keep a Changelog; версия = `VERSION` сервис-воркера (`public/sw.js`), т.к. деплой на CF Pages привязан к пушу в `main`.
 
+## Не выпущено
+
+### API для голосового ассистента
+- Публичный REST API `/api/v1/*` (вход, станции, плейлисты, каталог музыки, radio, resolve) на Cloudflare Pages и Vercel, общий код в `server/v1/`. См. `docs/api-ai-speaker.md`.
+
 ## v34 — 16.12.2026
 
 ### Performance — меньше трафика

@@ -1,5 +1,5 @@
-import { fixText } from "./text";
-import { normalizeCatalogText, type DiscoveredMusicPage, type DiscoveredMusicTrack } from "./discoveredMusic";
+import { fixText } from "./text.js";
+import { normalizeCatalogText, type DiscoveredMusicPage, type DiscoveredMusicTrack } from "./discoveredMusic.js";
 
 /**
  * Audius — открытая музыкальная сеть: поиск и прослушивание без ключа и регистрации.
@@ -17,7 +17,7 @@ interface AudiusUser {
   handle?: string;
 }
 
-interface AudiusTrack {
+export interface AudiusTrack {
   id: string;
   title?: string;
   duration?: number;
@@ -69,7 +69,7 @@ export function isJunkAudiusTitle(title: string): boolean {
   return JUNK_TITLE.test(title);
 }
 
-function mapTrack(track: AudiusTrack): DiscoveredMusicTrack | null {
+export function mapTrack(track: AudiusTrack): DiscoveredMusicTrack | null {
   if (!track?.id || !track.title) return null;
   if (track.is_streamable === false || track.is_unlisted === true || track.is_delete === true || track.is_available === false) return null;
   const creator = creatorOf(track);
@@ -105,6 +105,8 @@ export interface AudiusSearchOptions {
   text: string;
   page: number;
   limit?: number;
+  /** Произвольное смещение (серверный API); по умолчанию вычисляется из page. */
+  offset?: number;
   /** Для поиска релиза: названия треков должны пересечься с названием альбома. */
   strict?: { artist: string; title: string };
   /** Ранжирование у Audius: popular (по прослушиваниям) — по умолчанию, relevant — для strict-поиска релиза. */
@@ -140,7 +142,7 @@ export async function searchAudiusTracks(options: AudiusSearchOptions): Promise<
     query,
     app_name: APP,
     limit: String(limit),
-    offset: String((page - 1) * limit),
+    offset: String(options.offset ?? (page - 1) * limit),
     // Лента: популярные треки вместо «relevant» — иначе в топе случайные type beat'ы.
     sort_method: options.sort ?? (options.strict ? "relevant" : "popular"),
   });

@@ -1,5 +1,5 @@
-import { itunes } from "./sources";
-import { fixText } from "./text";
+import { itunes } from "./sources.js";
+import { fixText } from "./text.js";
 
 interface AppleMusicResult {
   wrapperType?: string;

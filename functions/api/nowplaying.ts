@@ -203,6 +203,23 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
   }
 }
 
+/** Каскад проб «что в эфире». Общий для этого обработчика и /api/v1/stations/{id}/now. */
+export async function probeNowPlaying(u: URL): Promise<{ title: string; artist?: string; source: "stream" | "guide" } | null> {
+  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
+    u.protocol === "https:"
+      ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)]
+      : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
+
+  for (const p of probes) {
+    const meta = await p;
+    if (meta?.title && !junkTitle(meta.title, u.hostname)) return { title: meta.title, artist: meta.artist, source: "stream" };
+  }
+  // Поток без метаданных — спрашиваем «гид» станции (KEXP, SomaFM), если он есть
+  const guided = await probeJsonMeta(u);
+  if (guided?.title && !junkTitle(guided.title, u.hostname)) return { title: guided.title, artist: guided.artist, source: "guide" };
+  return null;
+}
+
 export async function onRequest(context: { request: Request }): Promise<Response> {
   const { request } = context;
   if (request.method === "OPTIONS") return onRequestOptions();
@@ -238,21 +255,6 @@ export async function onRequest(context: { request: Request }): Promise<Response
     return json({ status: "error", message: "unreachable_url" }, 422);
   }
 
-  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
-    u.protocol === "https:"
-      ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)]
-      : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
-
-  for (const p of probes) {
-    const meta = await p;
-    if (meta?.title && !junkTitle(meta.title, u.hostname)) {
-      return json({ status: "ok", title: meta.title, artist: meta.artist, source: "stream" });
-    }
-  }
-  // Поток без метаданных — спрашиваем «гид» станции (KEXP, SomaFM), если он есть
-  const guided = await probeJsonMeta(u);
-  if (guided?.title && !junkTitle(guided.title, u.hostname)) {
-    return json({ status: "ok", title: guided.title, artist: guided.artist, source: "guide" });
-  }
-  return json({ status: "no_meta" });
+  const meta = await probeNowPlaying(u);
+  return json(meta ? { status: "ok", ...meta } : { status: "no_meta" });
 }

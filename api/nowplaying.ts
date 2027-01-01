@@ -241,6 +241,23 @@ async function probeIcy(url: string): Promise<{ title: string; artist?: string }
   }
 }
 
+/** Каскад проб «что в эфире». Общий для этого обработчика и /api/v1/stations/{id}/now. */
+export async function probeNowPlaying(u: URL): Promise<{ title: string; artist?: string; source: "stream" | "guide" } | null> {
+  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
+    u.protocol === "https:"
+      ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)]
+      : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
+
+  for (const p of probes) {
+    const meta = await p;
+    if (meta?.title && !junkTitle(meta.title, u.hostname)) return { title: meta.title, artist: meta.artist, source: "stream" };
+  }
+  // Поток без метаданных — спрашиваем «гид» станции (KEXP, SomaFM), если он есть
+  const guided = await probeJsonMeta(u);
+  if (guided?.title && !junkTitle(guided.title, u.hostname)) return { title: guided.title, artist: guided.artist, source: "guide" };
+  return null;
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Только POST+JSON с нашего сайта: GET-форма вызывалась чужими <img> без preflight (аудит №2).
   if (req.method !== "POST") {
@@ -280,21 +297,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const probes: Array<Promise<{ title: string; artist?: string } | null>> =
-    u.protocol === "https:" ? [probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin), probeIcy(u.href)] : [probeIcy(u.href), probeIcecast(u.origin, u.pathname), probeShoutcast(u.origin)];
-
-  for (const p of probes) {
-    const meta = await p;
-    if (meta?.title && !junkTitle(meta.title, u.hostname)) {
-      sendJson(res, 200, { status: "ok", title: meta.title, artist: meta.artist, source: "stream" });
-      return;
-    }
-  }
-  // Поток без метаданных — спрашиваем «гид» станции (KEXP, SomaFM), если он есть
-  const guided = await probeJsonMeta(u);
-  if (guided?.title && !junkTitle(guided.title, u.hostname)) {
-    sendJson(res, 200, { status: "ok", title: guided.title, artist: guided.artist, source: "guide" });
-    return;
-  }
-  sendJson(res, 200, { status: "no_meta" });
+  const meta = await probeNowPlaying(u);
+  sendJson(res, 200, meta ? { status: "ok", ...meta } : { status: "no_meta" });
 }

@@ -6,6 +6,7 @@ import streamHandler from "./api/stream";
 import recognizeHandler from "./api/recognize";
 import nowPlayingHandler from "./api/nowplaying";
 import logoHandler from "./api/logo";
+import { createNodeHandler } from "./server/v1/node";
 
 const radioGardenProxy = {
   target: "https://radio.garden",
@@ -79,8 +80,16 @@ const proxy = {
   "/api/archive-file": archiveFileProxy,
 };
 
+// Переменные .env.local попадают в API так же, как process.env на хостинге.
+let apiEnv: Record<string, string | undefined> = process.env;
+const apiV1Handler = createNodeHandler(() => apiEnv);
+
 async function localApiMiddleware(req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction): Promise<void> {
   const url = req.url ?? "";
+  if (url.startsWith("/api/v1/")) {
+    await apiV1Handler(req, res);
+    return;
+  }
   if (url.startsWith("/api/stream")) {
     await streamHandler(req, res);
     return;
@@ -104,9 +113,11 @@ function localApiPlugin(): Plugin {
   return {
     name: "pr-local-api",
     configureServer(server) {
+      apiEnv = { ...server.config.env, ...process.env };
       server.middlewares.use(localApiMiddleware);
     },
     configurePreviewServer(server) {
+      apiEnv = { ...server.config.env, ...process.env };
       server.middlewares.use(localApiMiddleware);
     },
   };
