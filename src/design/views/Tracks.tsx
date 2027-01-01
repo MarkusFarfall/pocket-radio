@@ -879,6 +879,44 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                   </button>
                 </>
               )}
+              {t.url ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo });
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <ListPlus size={18} className="text-muted" />
+                    <span>В плейлист</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      openPicker({ items: [savedToItem(t)], suggest: t.artist || t.title, cover: t.logo, downloadAfterAdd: true });
+                    }}
+                    className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                  >
+                    <Download size={18} className="text-muted" />
+                    <span>Скачать офлайн</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    void findForTrack(t);
+                  }}
+                  className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-medium transition hover:bg-surface-2"
+                >
+                  <Link2 size={18} className="text-muted" />
+                  <span>Найти и привязать на Archive.org</span>
+                </button>
+              )}
               <a
                 href={`https://www.youtube.com/results?search_query=${extQ}`}
                 target="_blank"
@@ -920,6 +958,19 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                 <Copy size={18} className="text-muted" />
                 <span>Копировать название</span>
               </button>
+              {t.id !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onRemoveTrack(t.id!);
+                  }}
+                  className="flex w-full items-center gap-3.5 rounded-2xl px-3.5 py-3 text-left text-[0.94rem] font-semibold text-bad transition hover:bg-bad/10"
+                >
+                  <Trash2 size={18} />
+                  <span>Удалить из Треков</span>
+                </button>
+              )}
             </div>
           );
         })()}
@@ -1363,7 +1414,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
         </span>
 
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-[0.95rem] font-semibold", current && "text-tint")}>{t.title}</span>
+          <span className={cn("line-clamp-2 break-words text-[0.95rem] font-semibold leading-snug sm:line-clamp-1", current && "text-tint")}>{t.title}</span>
           <span className="block truncate text-xs text-muted">
             {[t.artist, t.album, t.station !== "Archive.org" ? `с эфира · ${t.station}` : "Archive.org"].filter(Boolean).join(" · ")}
           </span>
@@ -1377,7 +1428,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
               <button
                 type="button"
                 onClick={onAddToPlaylist}
-                className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+                className="btn btn-ghost btn-icon btn-sm hidden shrink-0 rounded-full sm:inline-flex"
                 aria-label={`В плейлист: ${t.title}`}
                 title="В плейлист"
               >
@@ -1386,7 +1437,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
               <button
                 type="button"
                 onClick={onDownloadOffline}
-                className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full"
+                className="btn btn-ghost btn-icon btn-sm hidden shrink-0 rounded-full sm:inline-flex"
                 aria-label={`Скачать офлайн: ${t.title}`}
                 title="Скачать офлайн"
               >
@@ -1398,10 +1449,10 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
               <button
                 type="button"
                 onClick={onFind}
-                className="btn btn-sm btn-pill btn-soft shrink-0"
+                className="btn btn-sm btn-pill btn-soft hidden shrink-0 sm:inline-flex"
                 title="Найти и привязать аудио на Archive.org"
               >
-                <Link2 size={13} /> <span className="max-sm:hidden">Привязать</span>
+                <Link2 size={13} /> Привязать
               </button>
               <div className="hidden items-center gap-1 md:flex">
                 <a
@@ -1455,7 +1506,7 @@ const SavedTrackRowView = memo(function SavedTrackRowView({
           <button
             type="button"
             onClick={onRemove}
-            className="btn btn-ghost btn-icon btn-sm shrink-0 rounded-full hover:text-bad"
+            className="btn btn-ghost btn-icon btn-sm hidden shrink-0 rounded-full hover:text-bad sm:inline-flex"
             aria-label={`Удалить из Треков: ${t.title}`}
             title="Удалить"
           >

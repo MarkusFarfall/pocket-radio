@@ -16,12 +16,35 @@ import { useEffect, useRef, type RefObject } from "react";
  */
 
 let lockCount = 0;
+let rootReturnFocus: HTMLElement | null = null;
+
+interface FocusEntry {
+  panel: HTMLElement | null;
+  restoreTo: HTMLElement | null;
+  restore: boolean;
+}
+
+const focusStack: FocusEntry[] = [];
+
+function isRestorableTarget(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el || !el.isConnected) return false;
+  if (el.closest("[inert]")) return false;
+  if (el.closest('[role="dialog"][data-closing="true"]')) return false;
+  return true;
+}
 
 /** Блокировка фона на время жизни оверлея: root.inert + body.overflow. */
 export function useOverlayLock(active: boolean): void {
   useEffect(() => {
     if (!active) return;
     const shell = document.getElementById("root");
+    if (lockCount === 0) {
+      const activeEl = document.activeElement;
+      rootReturnFocus =
+        activeEl instanceof HTMLElement && activeEl !== document.body && activeEl !== document.documentElement
+          ? activeEl
+          : null;
+    }
     lockCount += 1;
     if (shell) shell.inert = true;
     document.body.style.overflow = "hidden";
@@ -37,22 +60,57 @@ export function useOverlayLock(active: boolean): void {
 
 export const INTERACTIVE_SELECTOR = "button, a, input, select, textarea, [role='button'], [role='slider']";
 
-/** Фокус оверлея: вход в окно, Tab-цикл внутри, возврат к инициатору при закрытии. */
+/** Фокус оверлея: вход в окно, Tab-цикл внутри, возврат к инициатору при закрытии (в т.ч. для цепочек A → B). */
 export function useOverlayFocus(panelRef: RefObject<HTMLElement | null>, active: boolean, opts?: { trap?: boolean; restore?: boolean }): void {
   const trap = opts?.trap ?? true;
   const restore = opts?.restore ?? true;
-  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const entryRef = useRef<FocusEntry | null>(null);
 
   useEffect(() => {
     if (!active) return;
-    prevFocusRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
+    const rawPrev = document.activeElement as HTMLElement | null;
+    let restoreTo: HTMLElement | null =
+      rawPrev instanceof HTMLElement && rawPrev !== document.body && rawPrev !== document.documentElement
+        ? rawPrev
+        : null;
+    // Если новое окно открылось из другого уже закрывающегося диалога — наследуем его инициатор.
+    if (restoreTo) {
+      const closingDialog = restoreTo.closest('[role="dialog"][data-closing="true"]');
+      if (closingDialog) {
+        const owner = [...focusStack].reverse().find((item) => item.panel === closingDialog);
+        restoreTo = owner?.restoreTo ?? rootReturnFocus;
+      }
+    }
+    const entry: FocusEntry = { panel, restoreTo, restore };
+    entryRef.current = entry;
+    focusStack.push(entry);
     // Фокус на самом диалоге сохраняет Tab-навигацию и не открывает клавиатуру.
     if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     return () => {
-      if (restore) {
-        const prev = prevFocusRef.current;
-        if (prev && prev.isConnected) prev.focus();
+      const idx = focusStack.lastIndexOf(entry);
+      const wasTop = idx === focusStack.length - 1;
+      if (idx >= 0) focusStack.splice(idx, 1);
+      entryRef.current = null;
+      // Если поверх этого окна уже открылось следующее (A → B), передаём ему инициатор A
+      // и не пытаемся вернуть фокус в инертный фон.
+      if (entry.panel) {
+        for (const other of focusStack) {
+          if (other.restoreTo && entry.panel.contains(other.restoreTo)) {
+            other.restoreTo = entry.restoreTo;
+          }
+        }
+      }
+      if (entry.restore && wasTop) {
+        const candidate = isRestorableTarget(entry.restoreTo)
+          ? entry.restoreTo
+          : isRestorableTarget(rootReturnFocus)
+            ? rootReturnFocus
+            : null;
+        if (candidate) candidate.focus({ preventScroll: true });
+      }
+      if (lockCount === 0 && focusStack.length === 0) {
+        rootReturnFocus = null;
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,7 +122,7 @@ export function useOverlayFocus(panelRef: RefObject<HTMLElement | null>, active:
       if (e.key !== "Tab" || !panelRef.current) return;
       // Если поверх этого диалога открыт другой (например, EqualizerModal поверх Stage или CommandPalette),
       // не перехватываем Tab — им управляет верхний слой.
-      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter((d) => d.isConnected);
+      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-closing="true"])')].filter((d) => d.isConnected);
       if (dialogs.length && dialogs[dialogs.length - 1] !== panelRef.current && !panelRef.current.contains(dialogs[dialogs.length - 1])) {
         return;
       }
