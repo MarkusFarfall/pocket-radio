@@ -132,3 +132,77 @@ test("restores the last playlist track, queue, and position after a PWA reload",
     position: 87,
   });
 });
+
+test("preserves manually enqueued tracks when restoring a playlist queue after reload", async ({ page }) => {
+  await openAsGuest(page);
+  await page.evaluate(async () => {
+    const { db, setSetting } = await import("/src/lib/db.ts");
+    const { player } = await import("/src/lib/player.ts");
+    const { itemToStation } = await import("/src/lib/playlistModel.ts");
+    await Promise.all([db.stations.clear(), db.settings.clear(), db.tracks.clear()]);
+    const playlist = {
+      id: "enq-playlist",
+      name: "Enqueue Mix",
+      desc: "",
+      items: [
+        { id: "enq-first", title: "First track", url: "https://example.test/enq-1.mp3", kind: "vod" as const, addedAt: 1 },
+        { id: "enq-second", title: "Second track", url: "https://example.test/enq-2.mp3", kind: "vod" as const, addedAt: 2 },
+      ],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    await db.settings.put({ key: "pl:enq-playlist", value: playlist });
+    const trkId = await db.tracks.add({
+      title: "Queued Next",
+      artist: "Guest",
+      station: "Archive.org",
+      stationId: "archive",
+      url: "https://example.test/queued-next.mp3",
+      source: "archive",
+      ts: 100,
+    });
+    const first = itemToStation(playlist.items[0]);
+    const second = itemToStation(playlist.items[1]);
+    player.pin([first, second]);
+    await player.play(first, [first.id, second.id], { sourcePlaylistId: playlist.id });
+    const extra = itemToStation({
+      id: `trk:${trkId}`,
+      title: "Queued Next",
+      subtitle: "Guest",
+      url: "https://example.test/queued-next.mp3",
+      kind: "vod",
+      addedAt: 100,
+    });
+    if (!player.enqueue(extra, true)) throw new Error("enqueue failed");
+    await setSetting("lastSourcePlaylistId", playlist.id);
+    // give IndexedDB a moment to commit the bulk write
+    await new Promise((r) => setTimeout(r, 150));
+  });
+
+  const readQueue = () =>
+    page.evaluate(async () => {
+      const { player } = await import("/src/lib/player.ts");
+      return player.queueItems().map((s) => s.name);
+    });
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Быстрый старт|Открыть плеер/ }).first()).toBeVisible({ timeout: 45_000 });
+  await expect.poll(readQueue, { timeout: 45_000, intervals: [500, 1000] }).toEqual([
+    "First track",
+    "Queued Next",
+    "Second track",
+  ]);
+
+  // Also verify legacy fallback when lastQueueSnapshots is absent.
+  await page.evaluate(async () => {
+    const { setSetting } = await import("/src/lib/db.ts");
+    await setSetting("lastQueueSnapshots", []);
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Быстрый старт|Открыть плеер/ }).first()).toBeVisible({ timeout: 45_000 });
+  await expect.poll(readQueue, { timeout: 45_000, intervals: [500, 1000] }).toEqual([
+    "First track",
+    "Queued Next",
+    "Second track",
+  ]);
+});

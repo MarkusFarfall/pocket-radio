@@ -93,6 +93,7 @@ function copyText(text: string, okMsg: string) {
 export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRemoveTrack }: TracksViewProps) {
   const [localQuery, setLocalQuery] = useState("");
   const deferredLocalQuery = useDeferredValue(localQuery);
+  const [artistFilter, setArtistFilter] = useState<string | null>(null);
   const [filter, setFilter] = useState<TrackFilter>("all");
   const [sortBy, setSortBy] = useState<TrackSort>("recent");
   const [viewMode, setViewMode] = useState<TrackView>("list");
@@ -133,22 +134,24 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
       if (filter === "no_audio" && !!t.url) return false;
       if (filter === "radio" && t.station === "Archive.org") return false;
       if (filter === "archive" && t.station !== "Archive.org" && t.source !== "archive") return false;
+      if (artistFilter !== null && (t.artist?.trim() || "") !== artistFilter) return false;
       if (!q) return true;
       return `${t.title} ${t.artist ?? ""} ${t.album ?? ""} ${t.station}`.toLowerCase().includes(q);
     });
     if (sortBy === "title") return list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
     if (sortBy === "artist") return list.sort((a, b) => (a.artist || "я").localeCompare(b.artist || "я", "ru"));
     return list.sort((a, b) => b.ts - a.ts);
-  }, [tracks, deferredLocalQuery, filter, sortBy]);
+  }, [tracks, deferredLocalQuery, artistFilter, filter, sortBy]);
 
   const artistGroups = useMemo(() => {
-    const map = new Map<string, { name: string; tracks: SavedTrack[]; playable: SavedTrack[]; cover?: string }>();
+    const map = new Map<string, { key: string; name: string; tracks: SavedTrack[]; playable: SavedTrack[]; cover?: string }>();
     for (const t of filteredTracks) {
-      const name = t.artist?.trim() || "Без исполнителя";
-      let g = map.get(name);
+      const key = t.artist?.trim() || "";
+      const name = key || "Без исполнителя";
+      let g = map.get(key);
       if (!g) {
-        g = { name, tracks: [], playable: [], cover: t.logo };
-        map.set(name, g);
+        g = { key, name, tracks: [], playable: [], cover: t.logo };
+        map.set(key, g);
       }
       g.tracks.push(t);
       if (t.url) g.playable.push(t);
@@ -503,7 +506,13 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
                 <Segmented
                   ariaLabel="Режим отображения"
                   value={viewMode}
-                  onChange={setViewMode}
+                  onChange={(next) => {
+                    setViewMode(next);
+                    if (next === "artists") {
+                      setArtistFilter(null);
+                      setSelectedIds(new Set());
+                    }
+                  }}
                   options={[
                     { id: "list", label: "Список" },
                     { id: "artists", label: "Артисты" },
@@ -525,6 +534,17 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {artistFilter !== null && (
+                <Chip
+                  active
+                  onClick={() => {
+                    setArtistFilter(null);
+                    setSelectedIds(new Set());
+                  }}
+                >
+                  Артист: {artistFilter || "Без исполнителя"} <X size={12} className="ml-0.5 opacity-80" />
+                </Chip>
+              )}
               <Chip active={filter === "all"} onClick={() => setFilter("all")}>
                 Все <span className="opacity-60">{tracks.length}</span>
               </Chip>
@@ -600,11 +620,13 @@ export const Tracks = memo(function Tracks({ online, tracks, activeStation, onRe
             ) : viewMode === "artists" ? (
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {artistGroups.map((g) => (
-                  <div key={g.name} className="card card-hover flex items-center gap-3 p-3">
+                  <div key={g.key} className="card card-hover flex items-center gap-3 p-3">
                     <button
                       type="button"
                       onClick={() => {
-                        setLocalQuery(g.name === "Без исполнителя" ? "" : g.name);
+                        setArtistFilter(g.key);
+                        setLocalQuery("");
+                        setSelectedIds(new Set());
                         setViewMode("list");
                       }}
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"

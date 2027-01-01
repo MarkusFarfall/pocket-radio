@@ -420,6 +420,14 @@ class Engine {
     }
   };
 
+  private persistQueueNow(queue: string[]) {
+    this.lastSavedQueueRef = queue;
+    void setSettingsBulk([
+      ["lastQueue", queue],
+      ["lastQueueSnapshots", this.queueStore.extraSnapshots(queue)],
+    ]);
+  }
+
   private scheduleLastQueueSave(queue: string[]) {
     this.pendingLastQueue = queue;
     if (this.lastQueueTimer !== null) clearTimeout(this.lastQueueTimer);
@@ -427,10 +435,7 @@ class Engine {
       this.lastQueueTimer = null;
       const q = this.pendingLastQueue;
       this.pendingLastQueue = null;
-      if (q !== null) {
-        this.lastSavedQueueRef = q;
-        void setSetting("lastQueue", q);
-      }
+      if (q !== null) this.persistQueueNow(q);
     }, 600);
   }
 
@@ -442,8 +447,7 @@ class Engine {
     if (this.pendingLastQueue !== null) {
       const q = this.pendingLastQueue;
       this.pendingLastQueue = null;
-      this.lastSavedQueueRef = q;
-      void setSetting("lastQueue", q);
+      this.persistQueueNow(q);
     }
   }
 
@@ -1127,6 +1131,7 @@ class Engine {
     void setSetting("lastStationId", null);
     void setSetting("lastStationSnapshot", null);
     void setSetting("lastQueue", []);
+    void setSetting("lastQueueSnapshots", []);
     void setSetting("lastSourcePlaylistId", null);
     void setSetting("lastSourceContext", null);
   }
@@ -1186,6 +1191,7 @@ class Engine {
       : [...(curIdx >= 0 ? without : [curId, ...without]), s.id];
     this.set({ queue: nextQueue });
     this.scheduleLastQueueSave(nextQueue);
+    this.flushLastQueueSave();
     return true;
   }
 
