@@ -203,8 +203,15 @@ async function searchWikimedia(ctx: Context, q: string, offset: number, limit: n
     gsrlimit: String(Math.min(limit, 50)),
     gsroffset: String(offset),
   });
-  const data = await upstreamJson<{ query?: { pages?: Record<string, CommonsPage> }; continue?: { gsroffset?: number }; error?: unknown }>(`${COMMONS}?${params}`);
-  // Перегрузку поиска Commons отдаёт с HTTP 200 — это ошибка, а не «ничего не найдено».
+  type CommonsResp = { query?: { pages?: Record<string, CommonsPage> }; continue?: { gsroffset?: number }; error?: { code?: string } };
+  const url = `${COMMONS}?${params}`;
+  let data = await upstreamJson<CommonsResp>(url);
+  // Перегрузку поиска Commons отдаёт с HTTP 200 (cirrussearch-too-busy-error) — это ошибка,
+  // а не «ничего не найдено»; один короткий повтор обычно проходит.
+  if (data.error) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    data = await upstreamJson<CommonsResp>(url);
+  }
   if (data.error) throw new ApiError(502, "upstream_error", "Wikimedia Commons временно не отвечает на поиск");
   const pages = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
   const items = pages.flatMap((p) => commonsDto(ctx, p) ?? []);
