@@ -14,10 +14,10 @@ interface NowPlayingBody {
 async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string } | null> {
   const host = u.hostname.toLowerCase();
   if (/(?:^|\.)kexp\./i.test(host)) { // api.kexp.org и потоки kexp.streamguys*.com
-    const res = await fetchTimeout("https://api.kexp.org/v2/plays/?limit=10", 6000);
-    if (res) {
+    const body = await fetchTextTimeout("https://api.kexp.org/v2/plays/?limit=10", 6000);
+    if (body) {
       try {
-        const j = (await res.json()) as { results?: Array<{ play_type?: string; song?: string; artist?: string }> };
+        const j = JSON.parse(body) as { results?: Array<{ play_type?: string; song?: string; artist?: string }> };
         // первый play_type=trackplay (последней записью бывает airbreak — диджей без песни)
         const song = j.results?.find((r) => (!r.play_type || r.play_type === "trackplay") && r.song);
         if (song?.song) return { title: song.song, artist: song.artist || undefined };
@@ -30,10 +30,10 @@ async function probeJsonMeta(u: URL): Promise<{ title: string; artist?: string }
   if (/(?:^|\.)somafm\.com$/i.test(host)) {
     const m = u.pathname.match(/([a-z0-9]+?)\d*\.(?:pls|m3u)$/i);
     if (m) {
-      const res = await fetchTimeout(`https://somafm.com/songs/${m[1].toLowerCase()}.json`, 6000);
-      if (res) {
+      const body = await fetchTextTimeout(`https://somafm.com/songs/${m[1].toLowerCase()}.json`, 6000);
+      if (body) {
         try {
-          const j = (await res.json()) as { songs?: Array<{ title?: string; artist?: string }> };
+          const j = JSON.parse(body) as { songs?: Array<{ title?: string; artist?: string }> };
           const song = j.songs?.[0];
           if (song?.title) return { title: song.title, artist: song.artist || undefined };
         } catch {
