@@ -81,13 +81,15 @@ function junkTitle(t: string, hostname: string): boolean {
   return s === hostname.toLowerCase() || s.endsWith(`.${hostname.toLowerCase()}`);
 }
 
-async function fetchTimeout(url: string, ms: number, headers?: Record<string, string>): Promise<Response | null> {
+/** Таймаут покрывает и чтение тела: иначе сервер, отдавший заголовки и зависший на теле,
+ * вешал /stations/{id}/now и /api/nowplaying (таймер снимался сразу после заголовков). */
+async function fetchTextTimeout(url: string, ms: number, headers?: Record<string, string>): Promise<string | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
     const res = await fetchWithGuardedRedirects(fetch, new URL(url), { headers: { "User-Agent": UA, Accept: "*/*", ...headers }, signal: ctl.signal });
     if (!res.ok) return null;
-    return res;
+    return await res.text();
   } catch {
     return null;
   } finally {
@@ -96,10 +98,10 @@ async function fetchTimeout(url: string, ms: number, headers?: Record<string, st
 }
 
 async function probeIcecast(origin: string, pathname: string): Promise<{ title: string; artist?: string } | null> {
-  const res = await fetchTimeout(`${origin}/status-json.xsl`, 4500);
-  if (!res) return null;
+  const body = await fetchTextTimeout(`${origin}/status-json.xsl`, 4500);
+  if (!body) return null;
   try {
-    const j = (await res.json()) as { icestats?: { source?: unknown } };
+    const j = JSON.parse(body) as { icestats?: { source?: unknown } };
     const src = j?.icestats?.source;
     const arr = Array.isArray(src) ? src : src ? [src] : [];
     const mounts = arr as Array<{ listenurl?: string; title?: string; artist?: string; yp_currently_playing?: string }>;
@@ -118,20 +120,20 @@ async function probeIcecast(origin: string, pathname: string): Promise<{ title: 
 }
 
 async function probeShoutcast(origin: string): Promise<{ title: string; artist?: string } | null> {
-  const stats = await fetchTimeout(`${origin}/stats?sid=1&json=1`, 4000);
-  if (stats) {
+  const statsBody = await fetchTextTimeout(`${origin}/stats?sid=1&json=1`, 4000);
+  if (statsBody) {
     try {
-      const j = (await stats.json()) as { currentSong?: string; songtitle?: string };
+      const j = JSON.parse(statsBody) as { currentSong?: string; songtitle?: string };
       const raw = (j.currentSong || j.songtitle || "").trim();
       if (raw && !raw.includes("<")) return splitTitle(raw);
     } catch {
       /* не JSON — идём дальше */
     }
   }
-  const v1 = await fetchTimeout(`${origin}/7.html`, 4000);
-  if (v1) {
+  const v1Body = await fetchTextTimeout(`${origin}/7.html`, 4000);
+  if (v1Body) {
     try {
-      const body = (await v1.text()).replace(/<[^>]*>/g, " ").trim();
+      const body = v1Body.replace(/<[^>]*>/g, " ").trim();
       const parts = body.split(",");
       if (parts.length >= 7) {
         const raw = parts.slice(6).join(",").trim();
